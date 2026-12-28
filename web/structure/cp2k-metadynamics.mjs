@@ -2,7 +2,7 @@ import {hartreeEv} from './cp2k-neb.mjs';
 const real=value=>value?.trim() ? Number(value.replace(/[dD]/,'e')) : NaN;
 const finite=Number.isFinite;
 
-function table(text,width,columns) {
+function table(text,width,columns,allowPartialTail=true) {
   const rows=[];
   const lines=text.split(/\r\n|\r|\n/);
   for (const [index,raw] of lines.entries()) {
@@ -10,7 +10,7 @@ function table(text,width,columns) {
     if (!line || line.startsWith('#')) continue;
     const data=line.split(/\s+/).map(real);
     if (data.length!==width || !data.every(finite)) {
-      if (index===lines.length-1) break;
+      if (allowPartialTail && index===lines.length-1) break;
       throw Error('第 '+(index+1)+' 行的列数或数值不符，应有 '+width+' 列。请核对输出类型和 CV 个数。');
     }
     if (rows.length>=500000) throw Error('记录超过 50 万行，请先选取所需时间区间。');
@@ -48,7 +48,7 @@ export function parseCp2kHills(text,dimensions) {
   if (![1,2].includes(dimensions)) throw Error('第一版支持 1 或 2 个集体变量的原生 CP2K HILLS。');
   if (/^#!\s*FIELDS/m.test(text)) throw Error('该文件是 PLUMED HILLS，需使用相应的 PLUMED 重建流程。');
   const rows=table(text,2+2*dimensions,([time,...fields])=>({time,center:fields.slice(0,dimensions),
-    width:fields.slice(dimensions,dimensions*2),height:fields.at(-1)}));
+    width:fields.slice(dimensions,dimensions*2),height:fields.at(-1)}),false);
   if (rows.some((row,i)=>row.height<=0 || row.width.some(width=>width<0) || i && row.time<=rows[i-1].time))
     throw Error('HILLS 含重复或回卷时间、非法宽度或高度。请使用同一连续单 walker 的完整历史。');
   return rows;
@@ -69,13 +69,32 @@ export function cvHistogram(rows,x,y,bins=45) {
   return {xr,yr,bins,values,quantity:'样本计数'};
 }
 
-export function reconstructCp2kFes(hills,{mode,temperature,deltaTemperature,periods=[],counts=80,ranges}={}) {
+// CP2K src/metadynamics.F (add_hill_single and dfunc) writes WT hills on
+// the free-energy scale. The ratio converts the *bias* to that scale.
+function biasToFesRatio({mode,temperature,deltaTemperature,wtGamma}) {
+  if (mode==='standard') return 1;
+  if (mode==='well-tempered') {
+    if (wtGamma!==undefined) {
+      if (deltaTemperature===undefined && finite(wtGamma) && wtGamma>1) {
+        const ratio=1+1/(wtGamma-1);
+        if (finite(ratio)) return ratio;
+      }
+      throw Error('WTGAMMA 须大于 1，且不能同时指定 DELTA_T。');
+    }
+    if (finite(temperature) && temperature>0 && finite(deltaTemperature) && deltaTemperature>0) {
+      const ratio=1+temperature/deltaTemperature;
+      if (finite(ratio)) return ratio;
+    }
+  }
+  throw Error('请核对方法、体系温度和偏置温升。');
+}
+
+export function reconstructCp2kFes(hills,settings={}) {
+  const {periods=[],counts=80,ranges}=settings;
   const dimensions=hills[0]?.center.length;
   if (![1,2].includes(dimensions) || !Number.isSafeInteger(counts) || counts<5 || counts>200 ||
       periods.some(period=>!finite(period) || period<0)) throw Error('自由能采样范围、维度或周期无效。');
-  const factor=mode==='well-tempered' ? 1+temperature/deltaTemperature : 1;
-  if (!['standard','well-tempered'].includes(mode) || !finite(factor) || factor<1 || mode==='well-tempered' &&
-      (!(temperature>0) || !(deltaTemperature>0))) throw Error('请核对方法、体系温度和偏置温升。');
+  const factor=biasToFesRatio(settings);
   const range=Array.from({length:dimensions},(_,axis)=>{
     if (ranges?.[axis]) return ranges[axis];
     const [lo,hi]=spanOf(hills.map(row=>row.center[axis]));
@@ -91,7 +110,7 @@ export function reconstructCp2kFes(hills,{mode,temperature,deltaTemperature,peri
   for (let point=0;point<size;point++) {
     const n=[point%counts,Math.floor(point/counts)];
     const coords=range.map(([lo,hi],axis)=>lo+(hi-lo)*n[axis]/(counts-1));
-    let bias=0,earlyBias=0,support=0;
+    let hillSum=0,earlySum=0,support=0;
     for (const [index,hill] of hills.entries()) {
       let exponent=0;
       for (let axis=0;axis<dimensions;axis++) {
@@ -102,20 +121,20 @@ export function reconstructCp2kFes(hills,{mode,temperature,deltaTemperature,peri
         exponent+=(distance/width)**2;
       }
       const energy=hill.height*hartreeEv*Math.exp(-.5*exponent);
-      bias+=energy;if (index<splits) earlyBias+=energy;
+      hillSum+=energy;if (index<splits) earlySum+=energy;
       if (exponent<=4) support++;
     }
-    // In well-tempered metadynamics V = -F ΔT / (T + ΔT), up to a constant.
-    const fes=-bias*factor,early=-earlyBias*factor;
+    if (!finite(hillSum)) throw Error('高斯累加超出数值范围，请核对 HILLS 与周期。');
+    const fes=-hillSum,early=-earlySum,bias=hillSum/factor;
     minimum=Math.min(minimum,fes);earlierMinimum=Math.min(earlierMinimum,early);
-    rows.push({coords,fes,early,bias,support});
+    rows.push({coords,fes,early,bias,hillSum,support});
   }
   let compared=0,sum=0;
   for (const [index,row] of rows.entries()) {
     row.fes-=minimum;row.early-=earlierMinimum;values[index]=row.fes;
     if (row.support>=2) {sum+=(row.fes-row.early)**2;compared++;}
   }
-  return {rows,values,xr:range[0],yr:range[1],bins:counts,quantity:'相对自由能（eV）',factor,
+  return {rows,values,xr:range[0],yr:range[1],bins:counts,quantity:'相对自由能（eV）',factor,biasToFes:factor,
     nHills:hills.length,compared,rms:compared ? Math.sqrt(sum/compared) : undefined};
 }
 

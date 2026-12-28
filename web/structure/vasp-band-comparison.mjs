@@ -89,16 +89,22 @@ export function mountBandComparison({el,button,field,select,saveData,saveChart,d
     const summary=el('div','electronic-comparison-info'), notes=el('p','vout-caption');
     const measurements=el('div','electronic-edge-content electronic-band-difference');
     const data=button('导出能带对比 DAT',async()=>{
+        if (!exportable || !model) return;
         try {
             const result=await saveData('bands-compare',bandComparisonDat(model));
             notice(result?.cancelled ? '已取消保存。' : '能带对比数据已保存。');
         } catch(error) {notice(error.message);}
     });
-    const exportBox=mountFigureExport(doc,()=>model && ({kind:'bands-compare',renderSvg:settings=>bandComparisonFigure(markedComparison(model,selected),settings)}),saveChart,{studio:false});
+    const exportBox=mountFigureExport(doc,()=>exportable && model && ({kind:'bands-compare',renderSvg:settings=>bandComparisonFigure(markedComparison(model,selected),settings)}),saveChart,{studio:false});
     panel.append(el('summary','','能带对比'),field('对比能带文件',path),field('对比布局',mode),notes,summary,measurements,picture,data,exportBox);
     mode.addEventListener('change',update);
     panel.addEventListener('toggle',update);
-    let model,url,selected,sourceId;
+    let model,url,selected,sourceId,exportable=true;
+    function setExportable(enabled) {
+        exportable=enabled;
+        data.disabled=!enabled || !model;
+        exportBox.hidden=!enabled || !model || !saveChart;
+    }
     function drawFigure() {
         release();
         if (!model || !panel.open) return;
@@ -135,7 +141,7 @@ export function mountBandComparison({el,button,field,select,saveData,saveChart,d
         table.append(head,body);measurements.replaceChildren(table);
     }
     const release=()=>{if (url) URL.revokeObjectURL(url);url=undefined;};
-    return {panel,path,mode,dispose:release,render(main,peer,style,range,reason) {
+    return {panel,path,mode,setExportable,dispose:release,render(main,peer,style,range,reason) {
         const nextId=main && peer ? JSON.stringify([main.source.path,peer.source.path]) : '';
         const nextKey=sourceId===nextId ? selected?.key : undefined;sourceId=nextId;
         model=main && peer ? comparedBands(main,peer,style,range,mode.value) : undefined;
@@ -144,7 +150,7 @@ export function mountBandComparison({el,button,field,select,saveData,saveChart,d
             '两组能带共享能量范围，分别保留自身的 k 轴。' : '两组 k 路径或晶胞不同，采用并排显示。' :
             '填写对比文件后，点击顶部「读取数据」。');
         if (model && !main.reference.source && !peer.reference.source) notes.textContent+=' 当前显示文件的原始能量，可在「能量零点」分别对齐。';
-        picture.hidden=!model;data.disabled=!model;
+        picture.hidden=!model;setExportable(exportable);
         summary.replaceChildren(...[main,peer].filter(Boolean).map(entry=>el('p','vout-caption',describeComparedBand(entry))));
         drawMeasurements();drawFigure();
     }};

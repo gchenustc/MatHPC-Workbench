@@ -81,7 +81,10 @@ async function runRenderer({evaluate,until,expect,frame=fixture,extended=false})
         await evaluate(language=>window.rdtLocale.setLanguage(language),step.language);
         await activate('.swb-inspector-shell','[data-work-panel=calculation] [data-engine='+step.engine+']');
         await until(step.engine+' editor',()=>evaluate(scope=>!!document.querySelector(scope)?.getClientRects().length,step.scope));
-        if(step.engine==='cp2k')await activate(step.scope,'项目导出');
+        if(step.engine==='cp2k'){
+            await activate(step.scope,'其他');
+            await activate(step.scope,'项目导出');
+        }
         if(step.engine==='vasp'){
             await activate(step.scope,'[data-rs=vg-potential]');
             assert.equal(await evaluate(scope=>
@@ -127,7 +130,12 @@ function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port}){
         if(error)report.stage=stage;
         try {
             fs.writeFileSync(path.join(scratchDir,'input-zip-report.json'),JSON.stringify(report,null,2),{flag:'wx'});
-        } finally {app.quit();}
+        } finally {
+            // A failed step can leave this hidden QA window at the unsaved
+            // draft prompt. Only the guarded disposable copy may exit this way.
+            if(error && !nativeDialogs && checked(main)) main.destroy();
+            app.quit();
+        }
     }
     const checked=win=>win&&!win.isDestroyed()&&win.webContents.getURL()===origin;
     async function until(name,check,limit=25000){

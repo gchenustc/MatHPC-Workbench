@@ -1,6 +1,7 @@
 // Internal convention: eV, Å, and GPa positive in compression (potential contribution).
 import {insist,decimal,bounded} from './cp2k-lab-source.mjs';
 import {matrix,vec} from './cp2k-lab-sampling.mjs';
+import {confirmedBlock} from './vasp-scf-check.mjs';
 import {cp2kProbeTables} from './cp2k-output.mjs';
 import {observedSettings} from './cp2k-lab-experiments.mjs';
 import {methodCheck} from './cp2k-lab-evidence.mjs';
@@ -65,7 +66,7 @@ function vasp(job,text){
   const index=lines.findIndex(l=>/^POSITION\s+TOTAL-FORCE\s+\(eV\/Angst\)/i.test(l));
   const isStatic=exact(/^SYSTEM\s*=\s*(\S+)\s*$/,id)&&exact(/^NSW\s*=\s*(\d+)/,0)&&exact(/^ISIF\s*=\s*(\d+)/,2);
   insist(isStatic&&index>0&&lines.filter(l=>/TOTAL-FORCE\s+\(/.test(l)).length===1&&
-    lines.filter(l=>/^vasp\.\d/i.test(l)).length===1&&lines.some((l,i)=>i<index&&/aborting loop because EDIFF is reached/i.test(l))&&
+    lines.filter(l=>/^vasp\.\d/i.test(l)).length===1&&confirmedBlock(lines.slice(0,index),lines.slice(0,index).join('\n'))&&
     lines.some((l,i)=>i>index&&/^Elapsed time \(sec\):\s*[\d.]+/.test(l)),
     '需要编号一致、达到 EDIFF 且正常结束的 VASP 静态 OUTCAR。','Expected one matching static OUTCAR with EDIFF reached and normal termination.');
   insist(elements.length===groups.length&&counts.length===groups.length&&titles.length===groups.length&&

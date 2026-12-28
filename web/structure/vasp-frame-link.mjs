@@ -1,12 +1,15 @@
 import {nearestImageSolver} from './visual/bonds.mjs';
+import {usesIonicNumbers} from './vasp-md-evidence.mjs';
 
 const tolerance=0.002;
-export function trajectoryStepCandidates(ionic,block) {
+export function trajectoryStepCandidates(ionic,block,run,sampling) {
+    if (usesIonicNumbers(run,sampling)) return ionic>0 && ionic<=run.count && ionic%sampling.stride===0 ? [ionic] : [];
     const steps=[ionic];
     if (Number.isSafeInteger(block) && block>1 && ionic%block===0) steps.push(ionic/block);
     return steps;
 }
-export function ionicStepCandidates(configuration,block) {
+export function ionicStepCandidates(configuration,block,run,sampling) {
+    if (usesIonicNumbers(run,sampling)) return configuration>0 && configuration<=run.count && configuration%sampling.stride===0 ? [configuration] : [];
     const steps=[configuration];
     if (Number.isSafeInteger(block) && block>1 && Number.isSafeInteger(configuration*block)) steps.push(configuration*block);
     return steps;

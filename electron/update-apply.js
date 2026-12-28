@@ -2,6 +2,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
+const {canUpgrade}=require('./update-release.js');
 
 const launcher='MatHPC-Workbench.exe';
 const owner='c49f8413-8b23-4d79-91c5-d0e0cfc70da9';
@@ -42,6 +43,7 @@ function createWindowsUpdate({app,isSafe,backendPid,language,scriptsDir=__dirnam
     async function prepare({installation:edition,target,hash,version,signal}) {
         const current=await installation();
         if(!current||current.mode!==edition.mode||current.root!==edition.root||!versionPattern.test(version)||
+            !canUpgrade(app.getVersion(),version)||
             !/^[a-f0-9]{64}$/.test(hash))throw Error('Invalid update plan');
         const helper=scripts[current.mode],workspace=path.dirname(target);
         const extension=current.mode==='installed'?'-Setup.exe':'.zip';

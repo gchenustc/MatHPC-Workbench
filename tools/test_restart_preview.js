@@ -100,6 +100,56 @@ test('VASP maps geometry into a new POSCAR but flags missing required inputs and
     assert.ok(restartDraft(resolved,en).changes.includes('+ NSW 350'));
 });
 
+test('VASP performs a literal dependency check before suggesting a standard restart',async()=>{
+    const {restartInputEvidence,restartPlan,restartDraft}=await model;
+    const inputs=['CONTCAR','INCAR','POTCAR','KPOINTS'].map(n=>file(n));
+    const preview=(settings,extras=[],overrides={})=>restartPlan({...base,engine:'VASP',name:'OUTCAR',
+        run:{mode:'relaxation',step:400},source:'INCAR',checkpoint:'CONTCAR',remote:true,
+        entries:[...inputs,...extras.map(n=>typeof n==='string'?file(n):n)],
+        ...restartInputEvidence('IBRION=2\nNSW=500\n'+settings,'VASP'),...overrides});
+    for(const [text,extra,missing,code] of [
+        ['ISTART=1\nLH5=.TRUE.',['WAVECAR'],['vaspwave.h5'],'hdf5'],
+        ['ISTART=1\nLH5=T',['vaspwave.h5'],[],'hdf5'],
+        ['ISTART=3',['WAVECAR'],['TMPCAR'],'prediction'],
+        ['ISTART=3',['TMPCAR','WAVECAR'],[],'prediction'],
+        ['ICHARG=11\nMETAGGA=R2SCAN',['CHGCAR'],['TAUCAR'],'fixed'],
+        ['ICHARG=11\nXC=SCAN_X SCAN_C',['CHGCAR','TAUCAR'],[],'fixed'],
+        ['ICHARG=11\nMETAGGA=SCANL',['CHGCAR'],[],'fixed'],
+        ['ICHARG=12',[],[],'fixed'],['METAGGA=MBJ',[],[],'potential'],
+        ['LSORBIT=T',[],[],'spinor'],['LNONCOLLINEAR=.T.',[],[],'spinor'],['LPARD=true',[],[],'partial'],
+        ['LKPOINTS_OPT=T',[],['KPOINTS_OPT'],'grid'],['',['KPOINTS_OPT'],[],'grid'],
+        ['LKPOINTS_OPT=F',['KPOINTS_ELPH'],[],'grid'],['ISTART=0; ICHARG=2',[],[],'literal'],
+        ['ISTART=01',['WAVECAR'],[],'literal'],['ENCUT=400\r\n',[],[],'literal']
+    ]){
+        const result=preview(text,extra);
+        assert.deepEqual(result.missing,missing,text);
+        assert.ok(result.manual.includes(code),text);
+        assert.deepEqual(restartDraft(result,en).script,[]);
+    }
+    for(const text of ['ICHARG=NaN','ISTART=1\nISTART=1','LH5=Y','NSW=10','@INCLUDE another','ICHARG=5']){
+        assert.ok(preview(text).problems.includes('incar'),text);
+    }
+    const seed=preview('ICHARG=1\nMETAGGA=R2SCAN\nLKPOINTS_OPT=.false.',['CHGCAR','KPOINTS_OPT']);
+    assert.deepEqual(seed.notes,['tauSeed']);
+    assert.ok(restartDraft(seed,en).script.includes('# vasp_std'));
+    const unrelated=preview('',['WAVECAR',file('OUTCAR',1e9)]);
+    assert.deepEqual(unrelated.notes,['implicitWave']);
+    assert.deepEqual(unrelated.oversized,[]);
+    for(const size of [16777216,16777217]){
+        const large=preview('ISTART=2',[file('WAVECAR',size)]);
+        assert.deepEqual(large.oversized,size===16777216?[]:['WAVECAR']);
+        assert.equal(large.manual.includes('size'),size>16777216);
+    }
+    const noGrid=inputs.filter(e=>e.name!=='KPOINTS');
+    assert.deepEqual(preview('KSPACING=3D-1',[],{entries:noGrid}).missing,[]);
+    for(const invalid of ['0','-1','0x10','Infinity','1E9999','1D-9999']){
+        assert.deepEqual(preview('KSPACING='+invalid,[],{entries:noGrid}).missing,['KPOINTS / KSPACING']);
+    }
+    for(const bad of [{dir:true},{link:true},{size:0}]){
+        assert.deepEqual(preview('KSPACING=0.3',[],{entries:[...noGrid,{...file('KPOINTS'),...bad}]}).missing,['KPOINTS / KSPACING']);
+    }
+});
+
 test('uses the actual LAMMPS complete record, not a partial final line or checkpoint filename',async()=>{
     const [{restartPlan},{summarizeCalculation}]=await Promise.all([model,import('../web/structure/calculation-summary.mjs')]);
     const bytes=Buffer.from('LAMMPS (29 Sep 2021)\nunits metal\nrun 1000\nSetting up Verlet run ...\nStep Temp PotEng Press Volume Fmax CPU CPULeft Timeremain\n'+
@@ -114,7 +164,7 @@ test('uses the actual LAMMPS complete record, not a partial final line or checkp
 function documentFixture(language='en'){
     const elements=[];
     function createElement(tagName){
-        const e={tagName,dataset:{},children:[],value:'',checked:false,
+        const e={tagName,className:'',classList:{contains(name){return String(e.className||'').split(/\s+/).includes(name);}},dataset:{},children:[],value:'',checked:false,
             setAttribute(){},append(...nodes){this.children.push(...nodes);},
             addEventListener(event,fn){this['on'+event]=fn;},showModal(){this.open=true;},remove(){this.open=false;}};
         elements.push(e);

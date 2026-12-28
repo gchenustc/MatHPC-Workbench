@@ -37,7 +37,7 @@ function latestProbe(win,load) {
   };
 }
 
-export function mountCp2kInspector({el,btn,field,doc,sourceMap,chooseAtom,traceAtom,saveDat,readInitialCell}) {
+export function mountCp2kInspector({el,btn,field,doc,sourceMap,chooseAtom,traceAtom,saveDat,readInitialCell,scfMetadata}) {
   const win=doc.defaultView;
   const structure=el('details','vout-panel cp2k-frame-inspector'), structureState=el('p','vout-caption');
   const canvas=el('canvas','vout-geometry swb-canvas');canvas.tabIndex=0;
@@ -73,7 +73,8 @@ export function mountCp2kInspector({el,btn,field,doc,sourceMap,chooseAtom,traceA
   scfTools.append(field('迭代曲线',metric),btn('导出 SCF DAT',async()=>{
     if (!scfRows.length) return;
     try {
-      const result=await saveDat('scf',['# CP2K SCF iterations','cycle\titeration\tmethod\ttime_s\tresidual\tenergy_Ha\tchange_Ha',
+      const result=await saveDat('scf',['# CP2K SCF iterations',...(scfMetadata?.() ?? []).map(line=>'# '+line),
+        'cycle\titeration\tmethod\ttime_s\tresidual\tenergy_Ha\tchange_Ha',
         ...scfRows.map(row=>[row.cycle,row.iteration,row.method,row.seconds,row.residual,row.energy,row.change].join('\t')),''].join('\n'));
       if (!result?.cancelled) scfState.textContent='已导出此记录的电子迭代。';
     } catch(error) {scfState.textContent=error.message;}

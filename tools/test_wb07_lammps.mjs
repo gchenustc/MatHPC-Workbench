@@ -1,4 +1,4 @@
-// Synthetic, deterministic validation. Set RDT_LMP_EXE to opt into local
+// Synthetic, deterministic validation. Set RDT_LMP_EXE or RDT_LMP_WSL=1 (Windows) for
 // single-process solver runs. No potential files, network or working data.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,8 @@ import {createHash} from 'node:crypto';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {hasLammpsRunner,runLammps} from './lammps-test-runner.mjs';
+import {beforeRestartChecks} from './lammps-restart-baseline.mjs';
 import {buildLammpsProject as build} from '../web/structure/lammps-project.mjs';
 
 function binary(charged=false){
@@ -25,12 +26,15 @@ function blocked(settings,field,f=binary(),code){
     assert.throws(()=>make(settings,f),err=>err.field===field&&!!err.zh&&!!err.en&&(!code||code===err.code));
 }
 
-test('all five legacy jobs: only the unsafe continuation command changes among the 18 files',()=>{
+test('all five legacy jobs: only the resume checks, instructions and log command change among 18 files',()=>{
     const hash=createHash('sha256');
     for(const job of ['minimize','nve','nvt','npt','run0']){
         const p=make({...run,job});
-        for(const file of p.files){
-            const continuing=file.name==='CHECKLIST.txt'&&['nve','nvt','npt'].includes(job);
+        const md=['nve','nvt','npt'].includes(job);
+        // Step 10, eight atoms, final checkpoint and trajectory.
+        const files=md?beforeRestartChecks(p.files,'74082a854aae942708d043ba989bc9ec79d204dde1aecc0069150e351c0523d5'):p.files;
+        for(const file of files){
+            const continuing=file.name==='CHECKLIST.txt'&&md;
             if(continuing)assert.match(file.text,/\blmp -log log\.continue\.lammps -in in\.continue\./);
             const compared=continuing?file.text.replace('lmp -log log.continue.lammps -in in.continue.',
                 'lmp -in in.continue.'):file.text;
@@ -150,13 +154,13 @@ test('RDF checks selection and cadence, distinguishes generated inputs and runti
     for(const job of ['run0','minimize'])assert.deepEqual(make({...o,job}).files,make({job}).files);
 });
 
-const exe=process.env.RDT_LMP_EXE;
+const solverEnabled=hasLammpsRunner();
 function simulate(p){
     const cwd=mkdtempSync(join(tmpdir(),'wb07-lmp-'));
     try{
         for(const {name,text} of p.files)writeFileSync(join(cwd,name),text);
         return p.files.filter(f=>f.name.startsWith('in.')).map(({name},i)=>{
-            const r=spawnSync(exe,['-in',name,'-log','none'],{cwd,encoding:'utf8',timeout:30000});
+            const r=runLammps(['-in',name,'-log','none'],{cwd,encoding:'utf8',timeout:30000});
             assert.equal(r.status,0,[name,r.error,r.stdout,r.stderr].join('\n'));
             assert.match(r.stdout,/Loop time|Minimization stats/);
             const schedule=p.outputSchedule.rdf;
@@ -172,10 +176,10 @@ function simulate(p){
             }
             return r.stdout;
         });
-    }finally{rmSync(cwd,{recursive:true,force:true});}
+    }finally{rmSync(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
 }
 
-test('optional LAMMPS: unlike LJ pair energy from an independent formula, with LJ per-atom normalization',{skip:!exe},()=>{
+test('optional LAMMPS: unlike LJ pair energy from an independent formula, with LJ per-atom normalization',{skip:!solverEnabled},()=>{
     const f=binary();f.atoms.length=2;
     const [log]=simulate(make({...mix,job:'run0'},f));
     const row=log.match(/Step\s+Temp\s+PotEng[^\n]*\n\s*0\s+\S+\s+(\S+)/);
@@ -183,7 +187,7 @@ test('optional LAMMPS: unlike LJ pair energy from an independent formula, with L
     assert.ok(row&&Math.abs(Number(row[1])-4*.5*(q*q-q)/2)<1e-7,log);
 });
 
-test('optional LAMMPS: synthetic mixed/charged restart runs, RDF block reads, NPT, and minimizers',{skip:!exe},()=>{
+test('optional LAMMPS: synthetic mixed/charged restart runs, RDF block reads, NPT, and minimizers',{skip:!solverEnabled},()=>{
     for(const minStyle of ['cg','sd','fire','quickmin'])
         simulate(make({...mix,minStyle,limitMove:true,minDmax:.05,minDt:.001,maxiter:5,maxeval:12,neighborEnabled:true}));
     const base={...run,...mix,...rdf,neighborEnabled:true,dt:.001,thermo:2};

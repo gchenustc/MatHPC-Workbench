@@ -1,5 +1,6 @@
 'use strict';
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,screenshot})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const {inputCapabilities}=await import('../web/interface/input-capabilities.mjs');
     const designatedNew=require('./test_wb11_flow_ids.cjs');
     const q=JSON.stringify,id=s=>'document.querySelector('+q(s)+')';
@@ -50,7 +51,8 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
         await shown(s);
         await evaluate((s,value)=>{
             const el=document.querySelector(s);el.value=value;
-            el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            if(el.tagName==='SELECT')el.dispatchEvent(new Event('change',{bubbles:true}));
         },s,value);
     }
     const lang=async locale=>{
@@ -81,6 +83,11 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
         'WB10-isolated.xyz':'3\nWB10 synthetic water\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n'
     };
     for(const [name,body] of Object.entries(synthetic))await fs.writeFile(path.join(demo,name),body,{flag:'wx'});
+    // Optional complete ranges let small-memory machines use fresh renderers between batches.
+    const from=Number(process.env.RDT_TEST_CATALOG_FROM||1), to=Number(process.env.RDT_TEST_CATALOG_TO||inputCapabilities.length);
+    assert.ok(Number.isInteger(from)&&Number.isInteger(to)&&from>=1&&from<=to&&to<=inputCapabilities.length);
+    const routes=inputCapabilities.filter(row=>row.number>=from&&row.number<=to);
+    assert.equal(routes.length,to-from+1);
     for(const locale of ['zh-CN','en']){
         await lang(locale);
         const narrow=locale==='en';if(narrow)await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:660,deviceScaleFactor:1,mobile:false});
@@ -99,8 +106,10 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 await realClick('[data-feature-reset]');
                 const rendered=await cdp.eval('Array.from(document.querySelectorAll("[data-feature]"),node=>node.dataset.feature)');
                 for(const id of designatedNew)assert.equal(rendered.filter(row=>row===id).length,1,id);
-                assert.equal(rendered.filter(row=>row==='energy-calculator').length,1);
-                assert.equal(rendered.filter(row=>row!=='energy-calculator'&&!designatedNew.includes(row)).length,89+inputCapabilities.length);
+                const potentials=['energy-calculator','potential-jobs','potential-results'];
+                for(const id of potentials)assert.equal(rendered.filter(row=>row===id).length,1,id);
+                assert.equal(rendered.filter(row=>!potentials.includes(row)&&!designatedNew.includes(row)).length,94+inputCapabilities.length);
+                assert.ok(rendered.includes('job-array')&&rendered.includes('output-checks')&&!rendered.includes('workflow'));
                 assert.equal(new Set(rendered).size,rendered.length);
             }
             // Keyboard search opens a specific explanatory card, never the chooser.
@@ -119,12 +128,13 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
             });
             await realClick('[data-feature-reset]');
 
-            for(const data of inputCapabilities){
+            for(const data of routes){
+                if(data.number%10===0)await cdp.send('HeapProfiler.collectGarbage');
                 const card='[data-feature="'+data.id+'"]';
                 await expectNoIO(locale+' filter and reveal '+data.id,async()=>{
                     await set('#featureSearch',data.title[narrow?1:0]);
                     await shown(card+' summary');
-                    await realClick(card+' summary');
+                    if(!await cdp.eval(id(card)+'.open'))await realClick(card+' summary');
                     await shown(card+' .fc-guide');
                 });
                 const conditions=await cdp.eval(id(card+' .fc-guide')+'.textContent');
@@ -139,7 +149,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                     continue;
                 }
                 const engine=data.entryId.split('-')[0];
-                const file=engine==='cp2k' && ![8,13].includes(data.number)?'WB10-isolated.xyz':'WB10-bulk.vasp';
+                const file=engine==='cp2k' && ![7,8,13].includes(data.number)?'WB10-isolated.xyz':'WB10-bulk.vasp';
                 const launcher='[data-work-panel=calculation] button[data-engine="'+engine+'"]';
                 const dialog=engine==='cp2k'?'dialog.cp2k-builder[open]':'dialog.sc-'+engine+'[open]';
                 await localTaskSelection([file]);await realClick(card+' button.primary');
@@ -151,21 +161,21 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 await realClick(launcher);await shown(dialog);
                 const rs=name=>'[data-rs="'+name+'"]';
                 if(engine==='vasp'){
-                    await set(rs('vg-job'),data.number===21?'nvt':'static');
+                    await chooseTask('vasp',data.number===21?'nvt':'static');
                     if([14,16,17].includes(data.number)){
                         await realClick(rs('vg-mesh'));
                         await set(rs('vg-meshMode'),{14:'manual',16:'native',17:'weighted'}[data.number]);
                     }else if([15,18].includes(data.number)){
-                        await realClick(rs('vg-magnetic'));
+                        await realClick(rs('vg-electronic'));await realClick(rs('vg-magnetic'));
                         if(data.number===15)await set(rs('vg-spin'),'2');
-                    }else if(data.number===19)await realClick(rs('vg-advanced'));
+                    }else if(data.number===19){await realClick(rs('vg-other'));await realClick(rs('vg-advanced'));}
                     else if([20,21,22].includes(data.number)){
-                        await realClick(rs('vg-workflows'));
+                        await realClick(rs('vg-other'));await realClick(rs('vg-workflows'));
                         if(data.number!==21)await set(rs('vg-pairMode'),data.number===20?'berry':'strain');
                     }
                 }else if(engine==='lammps'){
                     await realClick(rs('lg-tab-run'));
-                    if([24,25,26,27,28,29,30].includes(data.number))await set(rs('lg-job'),'nve');
+                    if([24,25,26,27,28,29,30].includes(data.number))await chooseTask('lammps','nve');
                     if(data.number===26){
                         await realClick(rs('lg-tab-force'));
                         await set(rs('lg-pair'),'lj/cut/coul/long');
@@ -182,6 +192,8 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                     await navBack();await go('features');await shown('#featureSearch');
                     continue;
                 }else{
+                    const run={7:'ENERGY',9:'GEO_OPT',10:'ENERGY',11:'BSSE'}[data.number];
+                    if(run)await chooseTask('cp2k',run);
                     const pane=await evaluate(s=>document.querySelector(s)?.closest('.cp2k-builder-pane')?.id,data.selector);
                     assert.ok(pane,'CP2K selector must be in an actual mounted pane: '+data.id);
                     await realClick('dialog.cp2k-builder [role=tab][aria-controls="'+pane+'"]');
@@ -204,7 +216,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     assert.deepEqual(f.calls.slice(before).filter(x=>x.args?.server && !String(x.args.server).startsWith('local:')),[]);
     assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
     console.log(
-        'PASS WB10 bilingual catalog entry map: '+inputCapabilities.filter(row=>row.entryId).length+
-        ' engine controls reached, '+inputCapabilities.filter(row=>!row.entryId).length+
+        'PASS WB10 bilingual catalog entry map '+from+'–'+to+': '+routes.filter(row=>row.entryId).length+
+        ' engine controls reached, '+routes.filter(row=>!row.entryId).length+
         ' shared cards opened Local Input tools (shared behavior is tested by REPORT/RECIPE).');
 };

@@ -1,3 +1,10 @@
+// A worker can finish after navigation. Keep the saved result accessible
+// through its button, but never open a modal from a hidden or blocked panel.
+export function canPresentResult(button) {
+    if (!button.isConnected || !button.getClientRects().length || button.closest('[inert]')) return false;
+    return !Array.from(button.ownerDocument.querySelectorAll('dialog:modal')).some(dialog=>!dialog.contains(button));
+}
+
 export function cardStatus(title,el) {
     const badge = el('span','swb-card-status');
     badge.setAttribute('aria-hidden','true');

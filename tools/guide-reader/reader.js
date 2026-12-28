@@ -14,9 +14,10 @@ const tr = (a,b) => zh() ? a : b;
 const home = 'workbench-256';
 const pinned = [
     [home,'开始使用','Get started'],
+    ['task-atlas','任务图鉴','Task atlas'],
     ['control-first','准备计算输入','Prepare inputs'],
     ['choose-run-outputs','首次计算要输出什么','Choose your outputs'],
-    ['energy-290','通用势 · 能量与力','Potentials · Energy & forces'],
+    ['energy-290','通用势计算工作台','ML potential workbench'],
     ['potential-checks','通用势实测','Model benchmarks'],
     ['lammps-units','LAMMPS 单位','LAMMPS units'],
     ['cp2k-convergence','CP2K 收敛对照','CP2K convergence'],
@@ -84,6 +85,76 @@ function navigation() {
     const item=nav.querySelector('[aria-current]');
     if (item) $('rail').scrollTop=item.classList.contains('pin')?0:Math.max(0,item.offsetTop-110);
 }
+// Card text and destinations come from the same table as the Markdown guide.
+const taskGlyphs = {
+    'calculation-input-builders':'<path d="M4 10 21 3l19 7-18 8zM4 17l18 8 18-8M4 24l18 8 18-8"/><path class="high" d="M4 31l18 8 18-8M13 10l8-3 9 3-8 4z"/>',
+    'energy-290':'<path d="m8 26 13-15 14 8-9 16zM8 26l27-7M21 11l5 24"/><g class="node"><circle cx="8" cy="26" r="4"/><circle cx="21" cy="11" r="5"/><circle cx="26" cy="35" r="4"/></g><circle class="high node" cx="35" cy="19" r="5"/>',
+    compare:'<path d="m5 13 11-6 11 6v13l-11 6-11-6ZM5 13l11 6 11-6m-11 6v13"/><path class="high" d="m17 19 11-6 11 6v13l-11 6-11-6zM17 19l11 6 11-6M28 25v13"/>',
+    view:'<circle cx="22" cy="22" r="16" stroke-dasharray="3 4"/><path d="M6 32l16-10V3m-4 5 4-5 4 5M7 25l-1 7 7 1"/><path class="high" d="m22 22 16 9-1-7m1 7-7 2"/><circle class="node" cx="22" cy="22" r="3.5"/>',
+    'calculation-review-281':'<path d="M5 6v30h35M9 28l7-11 6 6 14-14"/><path class="high" d="M9 32l8-6 6 4 14-11"/><circle class="node high" cx="37" cy="19" r="3"/>',
+    terminal:'<rect x="4" y="8" width="36" height="28" rx="3"/><path d="M4 15h36M9 11.5h2m3 0h2"/><path class="high" d="m11 21 5 5-5 5m10-1h10"/>'
+};
+
+function crystalDiagram() {
+    // A projected lattice. Draw back sites first for consistent bond occlusion.
+    const points=[],edges=[];
+    const site=(u,v,w)=>({x:190+52*u-36*v,y:82+14*u+23*v-41*w,z:u+v+w});
+    for (let u=-1;u<=1;u++) for (let v=-1;v<=1;v++) for (let w=-1;w<=1;w++) {
+        const p=site(u,v,w);
+        points.push({...p,hot:(u+v+w)%2===0});
+        if (u<1) edges.push([p,site(u+1,v,w)]);
+        if (v<1) edges.push([p,site(u,v+1,w)]);
+        if (w<1) edges.push([p,site(u,v,w+1)]);
+    }
+    const spheres=['#6cf5eb','#ffc16c'].map((fill,i)=>
+        '<radialGradient id="site'+i+'" cx=".35" cy=".28" r=".75"><stop stop-color="#fff"/>'+
+        '<stop offset=".35" stop-color="'+fill+'"/><stop offset="1" stop-color="'+(i?'#d98238':'#1494a5')+'"/></radialGradient>').join('');
+    const bonds=edges.map(([a,b])=>'<path d="M'+a.x+' '+a.y+'L'+b.x+' '+b.y+'" opacity="'+(.5+a.z*.12)+'"/>').join('');
+    const dots=points.sort((a,b)=>a.z-b.z).map(p=>'<circle cx="'+p.x+'" cy="'+p.y+
+        '" r="'+(p.hot?7.6:5.3)+'" fill="url(#site'+Number(p.hot)+')" opacity="'+(.83+p.z*.055)+'"/>').join('');
+    return '<svg aria-hidden="true" class="lattice" viewBox="0 -12 360 190" fill="none"><defs>'+spheres+'</defs>'+
+        '<g stroke="#71dcde" stroke-width=".8" opacity=".48"><ellipse cx="197" cy="86" rx="159" ry="53" transform="rotate(-19 197 86)"/>'+
+        '<ellipse cx="198" cy="86" rx="173" ry="59" transform="rotate(-19 198 86)" stroke-dasharray="2 6"/>'+
+        '<path d="M36 82h40m239 0h33M56 74v16m270-16v16"/></g><g stroke="#9fe8f3" stroke-width="1.8">'+bonds+'</g>'+dots+'</svg>';
+}
+
+function taskAtlas(content,title,body) {
+    const landing=current.key===home;
+    const source=el('template');
+    source.innerHTML=topic('task-atlas').html;
+    const hero=el('div','atlas-hero'),copy=el('div','atlas-copy');
+    copy.append(el('div','atlas-kicker','MatHPC  /  '+tr('操作手册','Field guide')),
+        el('h1','',topic('task-atlas').title),
+        el('p','',tr('选一个目标，查看步骤和核对方法。','Choose a task for steps and checks.')));
+    hero.append(copy);
+    hero.insertAdjacentHTML('beforeend',crystalDiagram());
+    const grid=el('div','atlas-cards');
+    for(const [i,row] of all('tbody tr',source.content).entries()) {
+        const [task,lead,check]=row.cells;
+        const anchor=task.querySelector('a'),id=anchor.getAttribute('href').slice(1);
+        const card=el('section','atlas-card'),go=link(id,null,'atlas-go');
+        const head=el('div','atlas-head');
+        head.innerHTML='<svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+taskGlyphs[id]+'</svg>';
+        head.append(el('span','atlas-no',String(i+1).padStart(2,'0')));
+        go.append(head,el('b','',anchor.textContent),el('span','atlas-lead',lead.textContent));
+        const details=el('details','atlas-check'),label=el('summary','',tr('如何核对','Check your work'));
+        label.setAttribute('aria-label',anchor.textContent+' · '+label.textContent);
+        const info=el('div');
+        info.append(...check.childNodes);
+        details.append(label,info);
+        card.append(go,details);
+        grid.append(card);
+    }
+    if(landing) {
+        const jump=body.querySelector('a[href="'+address('task-atlas')+'"]');
+        if(jump)jump.closest('p').remove();
+        const intro=el('h2','atlas-start',title.textContent);
+        title.replaceWith(hero,grid,intro);
+    } else {
+        content.replaceChildren(hero,grid);
+    }
+}
+
 function openTopic(focus=true) {
     const parts=location.hash.slice(1).split('/');
     lang=parts[0]==='zh'?'zh':'en';
@@ -126,6 +197,7 @@ function openTopic(focus=true) {
             ['task-finder','按任务查找 →','Find a task →']]) quick.append(link(k,tr(a,b)));
         body.append(quick);
     }
+    if(current.key===home||current.key==='task-atlas') taskAtlas(content,title,body);
     if (current.key==='lammps-units') unitCheck(body);
     if (current.key==='potential-checks') benchmarks(body);
     if (current.key==='choose-run-outputs') {

@@ -6,9 +6,9 @@ import {cp2kLabNumber} from '../interface/cp2k-lab-tools.mjs';
 const catalogPanels=Object.freeze({
   recipes:'recipes',water:'waterLayer',preflight:'preflight',surface:'modeling',
   adsorption:'adsorption',interface:'interfaceMatch',defects:'defects',doping:'doping',
-  atoms:'atoms',symmetry:'symmetry',measure:'measurement',appearance:'appearance',
-  recovery:'manageSessions',export:'frame',compare:'compare',events:'events',
-  'energy-calculator':'energy',network:'network',rdf:'rdf','solvent-shell':'shell',msd:'msd',strain:'environment','per-atom':'lammpsProperties',
+  atoms:'atoms','atom-coordination':'selection',symmetry:'symmetry',measure:'measurement',appearance:'appearance',
+  recovery:'manageSessions',export:'frame',compare:'compare',displacement:'selection',paths:'paths',events:'events',
+  'energy-calculator':'energy',network:'network',rdf:'rdf',hbond:'hydrogen','solvent-shell':'shell',msd:'msd',strain:'environment','per-atom':'lammpsProperties',
   'vasp-input':'vaspButton','cp2k-input':'cp2kBuilderButton','lammps-input':'lammpsButton',batch:'campaignButton',
   multiwfn:'electronic','powder-xrd':'powderXrd',slice:'section',image:'image',movie:'movie'
 });

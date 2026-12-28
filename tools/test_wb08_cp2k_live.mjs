@@ -1,6 +1,7 @@
 // Run with node tools/test_wb08_cp2k_live.mjs /path/to/chromium
 // Reuses the repository's loopback renderer fixture without modifying that harness.
 import {readFileSync} from 'node:fs';
+import inputJobDriver from './input-job-driver.cjs';
 import {createRequire} from 'node:module';
 import {dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,6 +22,7 @@ if (!process.env.NODE_TEST_CONTEXT && (process.argv[2] || process.env.RDT_CHROMI
 }
 
 async function exercise({cdp,f,wait,nav,assert}) {
+  const chooseTask=inputJobDriver(cdp,wait);
   const query=x=>'document.querySelector('+JSON.stringify(x)+')';
   const js=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+JSON.stringify(args)+')');
   const root='dialog.cp2k-builder[open]',preview='.cp2k-builder-preview';
@@ -32,7 +34,7 @@ async function exercise({cdp,f,wait,nav,assert}) {
     const {x,y}=await js(s=>{
       const node=document.querySelector(s);
       if (!node || node.matches(':disabled')) throw Error('Missing or disabled '+s);
-      node.scrollIntoView({block:'center',inline:'nearest'});
+      node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
       const box=node.getBoundingClientRect();
       return {x:Math.max(1,Math.min(innerWidth-2,box.left+box.width/2)),y:Math.max(1,Math.min(innerHeight-2,box.top+box.height/2))};
     },s);
@@ -148,8 +150,9 @@ async function exercise({cdp,f,wait,nav,assert}) {
     await inactive('dispersionModel');
     assert.equal(await text(),initial,'opt-out is byte-identical');
     await activatePane('run');
-    await choose(field('run'),'GEO_OPT');
+    await chooseTask('cp2k','GEO_OPT');
     await activatePane('optimizer');
+    await openGroup('bfgsTrustRadius');
     await visible(field('bfgsTrustRadius'));
     await inactive('lbfgsHistory');
     assert.match(await label('bfgsTrustRadius'),en?/^BFGS trust radius/:/^BFGS 信赖半径/);
@@ -170,7 +173,7 @@ async function exercise({cdp,f,wait,nav,assert}) {
     await inactive('bfgsTrustRadius');
     assert.doesNotMatch(await text(),/MAX_H_RANK|TRUST_RADIUS/);
     await activatePane('run');
-    await choose(field('run'),'CELL_OPT');
+    await chooseTask('cp2k','CELL_OPT');
     await activatePane('optimizer');
     await choose(field('optimizer'),'LBFGS');
     await checkpoint(/&CELL_OPT\s+OPTIMIZER LBFGS/);

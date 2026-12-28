@@ -291,7 +291,7 @@ test('a new electronic iteration invalidates an earlier EDIFF marker until fresh
     for (const [n,again,status,reason] of [
         [60,false,'unconverged','nelm_reached'],[2,false,'unknown','scf_unverified'],[60,true,'within',null]
     ]){
-        const continuation=marker+'\n----- Iteration    1( '+n+') -----'+(again?'\n'+marker:'');
+        const continuation=marker+'\n----- Iteration    1( '+n+') -----'+(again?'\ntotal energy-change (2. order) : -1e-7 ( 2e-7 )\n'+marker:'');
         const model=(await grid(undefined,undefined,'',{edit:(s,i)=>i?s:s.replace(marker,continuation)})).map();
         const row=model.rows[0];
         assert.equal(row.last.scfConverged,again);assert.equal(row.last.data.scfCount,n);

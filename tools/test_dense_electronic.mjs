@@ -17,6 +17,23 @@ function draw(model) {
     return {svg,geo,traces};
 }
 
+test('constant DOS traces keep their complete stroke and a visible inset inside the plot',()=>{
+    const row=(value,sign)=>({energy:[-2,-1,1,2],values:Array(4).fill(value),sign,spin:sign<0?'down':'up',label:'constant',kind:'total'});
+    for(const [dos,min,max] of [[[row(1,1),row(2,-1)],-2,1],[[row(0,1)],0,1],[[row(12,1)],0,12],[[row(2,-1)],-2,0]]) {
+        const model={dos,dosKind:'total',style:{...style,line:5},reference,energy:[-4,4]};
+        const {geo,traces}=draw(model);
+        const paths=traces('ed');
+        assert.equal(paths.length,dos.length);
+        for(const [i,path] of paths.entries()) {
+            const value=dos[i].sign*dos[i].values[0];
+            assert.ok(path.every(p=>p.x===rounded(geo.densityX(value))));
+            const margin=Math.min(path[0].x-geo.dosX,geo.dosX+geo.dosWidth-path[0].x);
+            assert.ok(margin>5*geo.ratio,'constant trace must stay clear of both borders');
+        }
+        assert.deepEqual([geo.densityMin,geo.densityMax],[min,max]);
+    }
+});
+
 test('spin DOS: preserve an isolated peak at either sample parity, including a zoomed and shifted window',async()=>{
     // Synthetic values; five-column spin layout and units per https://vasp.at/wiki/DOSCAR.
     for (const peak of [6501,6500]) {

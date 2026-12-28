@@ -2,23 +2,36 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#2110--2026-12-21) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[Release 2.11.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.11.0)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+**[Release 0.1.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+
+**New installation?** Download 0.1.0 directly. If you use 2.x, [switch manually by edition](docs/user-guide.en.md#upgrade). Version numbering restarts at 0.1.0, so an older app may report that it is up to date.
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a Windows desktop workbench for materials simulations. Edit structures and trajectories, prepare CP2K, VASP or LAMMPS inputs, and check existing results without SSH. Use Files, Terminal, Jobs and Transfers to work with a selected remote server. The workbench does not run a solver when you generate inputs.
+
+## Try a machine-learned potential locally
+
+Compare forces on one frame before starting a longer calculation. Under **Local → Structures & trajectories**, open the [ML potential workbench](docs/user-guide.en.md#energy-290) or find it with `Ctrl+K`.
+
+| Question | Start with | Inspect |
+| --- | --- | --- |
+| Which atoms are too close after editing? | [Single point and relaxation](docs/user-guide.en.md#potential-optimization-guide) | Largest force, neighboring distances and convergence |
+| How do I heat, hold and cool a structure? | [Single or multi-stage dynamics](docs/user-guide.en.md#potential-md-guide) | Planned targets, measured trajectory and sampling intervals |
+| Which model suits this set of structures? | [Model comparison](docs/user-guide.en.md#potential-comparison-guide) | Forces on the same frame and energy differences within each model, checked against reference calculations |
+
+**First use.** Download weights on demand or import matching files in the [model library](docs/user-guide.en.md#model-library-guide). Verify the version, file integrity and task support before running locally. Element, stress and boundary support vary by model. [See the benchmark scope and errors](docs/user-guide.en.md#potential-checks)
 
 ## Set up the calculation before choosing a structure
 
 Choose CP2K, VASP or LAMMPS in **Overview → Calculation input** or [**Local**](docs/user-guide.en.md#offline). Preview, copy or export control files while you are still preparing the structure. Working with a trajectory? Keep the selected frame and open **Structure Workbench → Export → Calculation input**. [See what to supply before running](docs/user-guide.en.md#control-first).
 
 - **Check LAMMPS units as you type.** Set the NPT target pressure to `10000`. In `metal` that means 10,000 bar (1 GPa). In `real` it means 10,000 atm (1.01325 GPa). The editor also labels time steps, velocities and forces. Each style keeps its own settings in the open window. Switching styles does not convert values. The full generator also supports reduced `lj` units. [See the NPT preview](#npt-preview)
-- **Check a structure offline from either workspace.** Add a structure in Calculation input or pick a frame in Structure Workbench. Use the same [Energy & force calculator](docs/user-guide.en.md#energy-290) to find the atom under the largest force and compare force and static pressure predictions from NEP89 and MatterSim 1M. Both models and six input presets are included. These checks leave your simulation inputs unchanged. See the [benchmark scope and measured errors](docs/user-guide.en.md#potential-checks).
 - **Carry settings into a full project.** Start with CP2K’s `input.inp`, VASP’s `INCAR` and `KPOINTS`, or a LAMMPS `in.workbench` script. Add a structure when ready, then [check a CP2K input](docs/user-guide.en.md#cp2k-lab-290) or [assemble a LAMMPS workflow](docs/user-guide.en.md#lammps-workflow-290). The preview lists the files you still need before running.
 
 [Create a structure](docs/user-guide.en.md#new-structure) · [Overview → Workbench tools](docs/user-guide.en.md#workspace-navigation-282) · [30-tool input reference](docs/user-guide.en.md#input-tools-280) · Press `Ctrl+K` to find a tool
 
-**[Download the offline bilingual guide](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip.sha256)
+**[Download the offline bilingual guide](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip.sha256)
 
 Extract the entire ZIP, keep the `images` folder and open `English.html`. Press `/` to search or switch languages at the same topic. [What should I save from my first run?](docs/user-guide.en.md#choose-run-outputs)
 
@@ -28,12 +41,12 @@ Extract the entire ZIP, keep the `images` folder and open `English.html`. Press 
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
-| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe.sha256) |
-| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64.zip.sha256) |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip.sha256) |
 
-**Portable 2.6.2 → 2.11.0: upgrade manually.** The old updater rejects this ZIP even when its checksum matches. Do not bypass the check. Download the portable ZIP and its `.sha256` file above. Verify the checksum. Quit 2.6.2 completely, including the tray app, and keep the old folder intact for rollback. Extract the ZIP to a new, empty folder. Follow the [migration guide](docs/user-guide.en.md#upgrade) to back up your data and copy only verified user files. This procedure does not apply to the installed edition.
+**Keep your settings.** Save work, finish transfers, quit from the tray and back up personal data. For an installed copy of 2.11.0, run Setup in its current folder. For a portable copy, keep the old folder intact, extract to a new empty folder and [copy and verify your data](docs/user-guide.en.md#portable-262-to-010).
 
-[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.11.0) · [Changelog](CHANGELOG.md#2110--2026-12-21)
+[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [Changelog](CHANGELOG.md#010--2026-12-28)
 
 For in-app updates and the official-download fallback, see [Software updates](docs/local-update-notes.md#english).
 
@@ -202,7 +215,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 
@@ -305,7 +318,7 @@ Open the Structure workbench to preview adsorption candidates, match two periodi
 
 Local and the tool finder provide VASP initial NEB paths and thermal corrections. NEB exports checked linear POSCAR images only, not input parameters or submitted jobs. The frequency tool separates adsorbate and ideal-gas models and keeps excluded or imaginary modes visible. The defect panel enumerates representative symmetry-inequivalent vacancy and substitution candidates; charge states and formation energies are not calculated.
 
-Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. For portable 2.6.2 → 2.11.0, [upgrade manually](docs/user-guide.en.md#upgrade) instead of selecting **Download and install**. For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
+Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. To move from 2.x to 0.1.0, [upgrade manually](docs/user-guide.en.md#upgrade) instead of selecting **Download and install**. For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
 
 ## Feature directory and structure preparation
 

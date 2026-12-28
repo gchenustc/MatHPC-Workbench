@@ -61,7 +61,7 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,atomTableT
     try {
         await wait('three atoms','document.querySelector(".swb-frame-label")?.textContent.includes("3 个原子")');
         await click('[data-work-tool=atoms]');await set('显示原子序号','global');
-        await set('投影','orthographic');await set('定向观察','2');
+        await set('投影','orthographic');await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()');
         await atomTableTab();await pick(2);await pick(0,0,true);
         const mixed=await selection();
         assert.match(mixed.status,/1 个原子、1 条键/);

@@ -1,12 +1,14 @@
 // Renderer smoke: node tools/test_structure_live.js <local Chromium executable> (Node 22+).
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
+// Set RDT_COORDINATION_ONLY=1 for the periodic neighborhood and polyhedron checks.
+// Set RDT_CP2K_LINKED_XYZ_ONLY=1 for linked XYZ inputs, same-server comparison and trajectory frames.
 // Set RDT_WB07_INPUT_ONLY=1 for bilingual search, fixes and snapshot comparisons in all three editors.
 // Set one RDT_WB10_{CP2K,CP2K_B,VASP,LAMMPS,REPORT,CATALOG,RECIPE,MULTIWFN}_ONLY=1 for a focused WB10 local renderer suite.
 // Set one RDT_WB12_{HOME,CATALOG}_ONLY=1 for WB12 workspace navigation using the same isolated local fixture.
 // Set RDT_WB07_ROUTES_ONLY=1 to stop after the search and route checks.
 // Set RDT_CALCULATION_ENTRY_ONLY=1 for the public three-engine Workbench entry and local ZIP fixture.
-// Set RDT_OUTPUT_CHECK_ONLY=lammps|vasp|cp2k for one synthetic output review workflow.
+// Set RDT_OUTPUT_CHECK_ONLY=lammps|vasp|vasp-md|cp2k for one synthetic output review workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
 // Set RDT_RELEASE_ABOUT_ONLY=1 to verify one-click updates with a mock native bridge.
 // Set RDT_RESPONSIVE_ONLY=1 to verify the desktop pages and scientific views at multiple viewport sizes and scales.
@@ -33,6 +35,7 @@ const outputRoute = process.env.RDT_OUTPUT_CHECK_ONLY;
 const outputChecks = new Map([
     ['lammps', './lammps-pressure-live.cjs'],
     ['vasp', './vasp-dos-grid-live.cjs'],
+    ['vasp-md', './vasp-md-events-live.cjs'],
     ['cp2k', './cp2k-velocity-live.cjs']
 ]);
 if (outputRoute) assert.ok(outputChecks.has(outputRoute), 'Unknown RDT_OUTPUT_CHECK_ONLY: ' + outputRoute);
@@ -341,7 +344,7 @@ function fixture() {
                     case 'ptyOpen': value = {seq:1,data:'fixture@demo:~/fixture$ pwd\r\n/fixture\r\nfixture@demo:~/fixture$ '}; break;
                     case 'ptyRead': value = {alive:true,seq:1}; break;
                     case 'ptyResize': value = {}; break;
-                    case 'ptyCwd': value = {cwd:root}; break;
+                    case 'ptyCwd': value = {cwd:root,server:sid,alive:true,reported:true}; break;
                     case 'ptyInput': case 'ptySetCwd': case 'ptyClose': value={};break;
                     case 'jobs': value = {text:'17012|silicon-relax|RUNNING|compute|1|node01|16|00:32:00|'}; break;
                     case 'jobHistory': value={text:'17300|finished-fixture|COMPLETED|0:0|00:30:00|compute|1|8|node01|00:00:00'};break;
@@ -784,13 +787,38 @@ async function exercise(cdp, f) {
     })()`;
 
     if (outputCheck) {
-        await outputCheck({cdp,f,files:f.files,wait,until,nav,assert,click,button,clickText,set,field,
+        await outputCheck({cdp,f,files:f.files,wait,until,nav,assert,click,button,clickText,set,field,outcarStep,openAtomCriteria,
             sid,screenshot,source,listing,openSource,frame,saves});
         assert.deepEqual(f.unexpected, [], 'no requests outside the output fixture contract');
         assert.deepEqual(cdp.errors, [], 'no uncaught browser errors');
         return;
     }
+    if (process.env.RDT_APP_THEME_ONLY==='1') {
+        await require('./app-theme-live.cjs')({cdp,wait,click,assert,screenshot,listing,sid,root,openSource,frame,canvasImage,files:f.files,noCellPath});
+        assert.deepEqual(cdp.errors, [], 'no uncaught exceptions in the app theme');
+        assert.deepEqual(f.unexpected, [], 'no requests outside the desktop fixture');
+        return;
+    }
+    if (process.env.RDT_READING_ONLY==='1') {
+        await require('./reading-live.cjs')({cdp,wait,click,nav,assert,screenshot,listing,sid,root});
+        assert.deepEqual(cdp.errors, [], 'no uncaught exceptions during reading checks');
+        assert.deepEqual(f.unexpected, [], 'no additional native or remote requests from help');
+        return;
+    }
     if (process.env.RDT_TRAJECTORY_MILESTONES_ONLY==='1') return require('./trajectory-milestones-live.cjs')({cdp,wait,assert,click,set,button});
+    if (process.env.RDT_PHYSICAL_COMPARISON_ONLY==='1') return require('./physical-comparison-live.cjs')({cdp,f,wait,nav,assert,click,button,clickText,set,field,listing,saves,sid,eventTrajectory,noCellPath});
+    if (process.env.RDT_DISPLACEMENT_ONLY==='1')
+        return require('./atom-displacement-live.cjs')({cdp,f,wait,nav,assert,click,button,set,field,listing,saves,sid,eventTrajectory,openAtomCriteria});
+    if (process.env.RDT_TRAJECTORY_KERNEL_ONLY==='1') {
+        await require('./trajectory-kernel-live.cjs')({cdp,f,wait,nav,assert,click,clickText,listing,saves,sid,eventTrajectory});
+        await require('./trajectory-worker-cancel-live.cjs')({cdp,assert});
+        assert.deepEqual(cdp.errors,[],'no uncaught exceptions in trajectory analysis');
+        assert.deepEqual(f.unexpected,[],'no additional requests for the kernel');
+        return;
+    }
+    if (process.env.RDT_MSD_CLOCK_ONLY==='1' || process.env.RDT_MSD_IMAGES_ONLY==='1' ||
+        process.env.RDT_MSD_LAGS_ONLY==='1' || process.env.RDT_PATH_IMAGES_ONLY==='1')
+        return require('./msd-clock-live.cjs')({cdp,f,wait,nav,assert,click,button,clickText,set,field,listing,saves,sid,eventTrajectory,openAtomCriteria});
     if (process.env.RDT_ENTRY_REFRESH_ONLY==='1') return require('./entry-refresh-live.cjs')({cdp,wait,assert,f,clickText});
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
@@ -805,16 +833,37 @@ async function exercise(cdp, f) {
     if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_SITE_OCCUPANCY_ONLY==='1') return require('./site-occupancy-live.cjs')({cdp,wait,nav,assert,button,clickText,set,until});
     if (process.env.RDT_CP2K_RESEARCH_ONLY==='1') return require('./cp2k-research-live.cjs')({cdp,wait,nav,assert});
+    if (process.env.RDT_TERMINAL_TABS_ONLY==='1'||process.env.RDT_TERMINAL_DIRECTORY_ONLY==='1') return require('./terminal-tabs-live.cjs')({cdp,wait,nav,click,assert,sid,screenshot});
+    if (process.env.RDT_RESULT_RESIZE_ONLY==='1') return require('./structure-result-resize-live.cjs')({cdp,wait,assert,click,clickText,button,set,listing,openSource,frame,screenshot});
+    if (process.env.RDT_WORKSPACE_TABS_ONLY==='1') return require('./workspace-tabs-live.cjs')({cdp,f,wait,until,nav,assert,click,clickText,button,set,field,sid,root,listing,openSource,frame,cp2kFiles,screenshot,chooseAtom,xyz});
     if (process.env.RDT_INPUT_START_ONLY==='1') return require('./input-start-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText});
+    if (process.env.RDT_GENERATOR_LAYOUT_ONLY==='1') return require('./generator-layout-live.cjs')({cdp,wait,assert,screenshot,click});
+    if (process.env.RDT_WB08_VASP_ONLY==='1') return (await import('./test_wb08_vasp_live.mjs')).default({cdp,f,wait,nav,assert,click,clickText});
+    if (process.env.RDT_CP2K_TASK_PICKER_ONLY==='1') return require('./cp2k-task-picker-live.cjs')({cdp,wait,nav,assert,click,screenshot});
+    if (process.env.RDT_VASP_TASK_PICKER_ONLY==='1') return require('./vasp-task-picker-live.cjs')({cdp,wait,nav,assert,click,screenshot});
+    if (process.env.RDT_LAMMPS_TASK_PICKER_ONLY==='1') return require('./lammps-task-picker-live.cjs')({cdp,wait,nav,assert,click,screenshot});
+    if (process.env.RDT_POTENTIAL_TASK_PICKER_ONLY==='1') return require('./potential-task-picker-live.cjs')({cdp,wait,nav,assert,click,screenshot});
+    if (process.env.RDT_POTENTIAL_MD_SETTINGS_ONLY==='1') return require('./potential-md-settings-live.cjs')({cdp,wait,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_MD_STUDY_ONLY==='1') return require('./potential-md-study-live.cjs')({cdp,wait,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_QUEUE_ONLY==='1') return require('./potential-queue-live.cjs')({cdp,wait,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_THEME_ONLY==='1') return require('./potential-theme-live.cjs')({cdp,wait,assert,screenshot,click});
+    if (process.env.RDT_CUSTOM_POTENTIAL_ONLY==='1') return require('./potential-custom-live.cjs')({cdp,wait,nav,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_CATALOG_ONLY==='1') return require('./potential-catalog-live.cjs')({cdp,wait,nav,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_PROPERTIES_ONLY==='1') return require('./potential-properties-live.cjs')({cdp,wait,nav,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_RESEARCH_ONLY==='1') return require('./potential-research-live.cjs')({cdp,wait,nav,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_RULES_ONLY==='1') return require('./potential-rules-live.cjs')({cdp,wait,nav,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_ONLY==='1') return require('./potential-workbench-live.cjs')({cdp,wait,nav,assert,screenshot,click});
     if (process.env.RDT_ENERGY_ONLY==='1') return require('./energy-calculator-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText,listing,openSource,frame,saves});
     if (process.env.RDT_CP2K_LAB_ONLY==='1') return require('./cp2k-lab-live.cjs')({cdp,wait,nav,assert,screenshot});
     if (process.env.RDT_CP2K_LESSONS_ONLY==='1') return require('./cp2k-lessons-live.cjs')({cdp,wait,nav,assert});
+    if (process.env.RDT_CP2K_LINKED_XYZ_ONLY==='1') return require('./cp2k-linked-xyz-live.cjs')({cdp,f,wait,nav,assert,click,clickText,set,field,button,sid,root,cp2kFiles});
     if (process.env.RDT_CP2K_KIND_CONFLICT_ONLY==='1') return require('./cp2k-kind-conflict-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_EXPORT_GEOMETRY_ONLY==='1') return require('./export-geometry-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
-    if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,screenshot,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STYLE_CUTOFF_ONLY==='1') return require('./style-cutoff-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field});
     if (process.env.RDT_HANDOFF_AUDIT_ONLY==='1') return require('./handoff-audit-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_PROJECT_PROOF_ONLY==='1') return require('./project-proof-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,source,listing,openSource,frame});
+    if (process.env.RDT_SECTION_PLANES_ONLY==='1') return require('./section-planes-live.cjs')({cdp,wait,nav,assert});
     if (process.env.RDT_RIGID_SELECTION_ONLY==='1') return require('./rigid-selection-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab});
     if (process.env.RDT_RUNTIME_EVIDENCE_ONLY==='1') return require('./runtime-evidence-live.cjs')({cdp,wait,nav,assert,click,clickText});
     if (process.env.RDT_SOLVENT_SHELL_ONLY==='1') return require('./solvent-shell-live.cjs')({cdp,wait,nav,assert,click,clickText});
@@ -822,12 +871,15 @@ async function exercise(cdp, f) {
     if (process.env.RDT_VASP_CONVERGENCE_ONLY==='1') return require('./vasp-convergence-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
     if (process.env.RDT_DENSE_ELECTRONIC_ONLY==='1') return require('./dense-electronic-live.cjs')({cdp,f,wait,clickText,assert,sid,root,electronicFiles});
     if (process.env.RDT_VACUUM_SIDE_ONLY==='1') return require('./vacuum-side-live.cjs')({cdp,f,wait,clickText,assert,sid,root,electronicFiles});
+    if (process.env.RDT_CP2K_WFN_ONLY==='1') return require('./cp2k-wfn-live.cjs')({cdp,f,wait,assert,click,clickText,set,sid,root,cp2kFiles,saves});
     if (process.env.RDT_CP2K_SCF_COVERAGE_ONLY==='1') return require('./cp2k-scf-coverage-live.cjs')({cdp,f,wait,nav,assert,click,sid,root});
     if (process.env.RDT_CP2K_BAND_SOURCE_ONLY==='1') return require('./cp2k-band-source-live.cjs')({cdp,f,wait,nav,assert,click,clickText,saves,root,cp2kFiles});
     if (process.env.RDT_CP2K_VIBRATION_SOURCE_ONLY==='1') return require('./cp2k-vibration-source-live.cjs')({cdp,f,wait,nav,assert,click,clickText,saves,root,cp2kFiles});
     if (process.env.RDT_PINNED_MEASUREMENTS_ONLY==='1') return require('./pinned-measurements-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DRAFT_RECOVERY_ONLY==='1') return require('./draft-recovery-race-live.cjs')({cdp,f,wait,nav,assert,button,click,set,field,source,listing,openSource,frame,chooseAtom,xyz});
     if (process.env.RDT_ANALYSIS_CATALOGUE_ONLY==='1') return require('./analysis-catalogue-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,listing,openSource,frame});
+    if (process.env.RDT_COMPARE_STEPS_ONLY==='1') return require('./step-comparison-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,listing,openSource,frame,largePath,largeTrajectory,sid});
+    if (process.env.RDT_COMPARE_COPY_ONLY==='1') return require('./working-copy-comparison-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,listing,openSource,frame,chooseAtom,xyz,screenshot});
     if (process.env.RDT_SESSION_EXPORT_ONLY==='1') return require('./session-export-review-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,listing,openSource,frame,chooseAtom,xyz,saves});
     if (process.env.RDT_REMOTE_BATCH_JOURNAL_ONLY==='1') return require('./remote-batch-journal-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,listing,openSource,frame});
     if (process.env.RDT_BATCH_AUDIT_ONLY==='1') return require('./batch-audit-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
@@ -838,6 +890,29 @@ async function exercise(cdp, f) {
     if (process.env.RDT_MEASUREMENT_SCOPE_ONLY==='1') return require('./measurement-scope-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STRUCTURE_OVERWRITE_ONLY==='1') return require('./structure-overwrite-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,sid,listing,openSource,frame});
     if (process.env.RDT_ATOM_NUMBERS_ONLY==='1') return require('./atom-numbers-live.cjs')({cdp,wait,nav,assert,click,clickText,button,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_LOCAL_ORDER_KERNEL_ONLY==='1') {
+        await wait('home ready','!!document.querySelector("#downloadsHome")');
+        await require('./local-order-kernel-live.cjs')({cdp,wait,assert,click});
+        assert.deepEqual(cdp.errors,[]);
+        assert.deepEqual(f.unexpected,[]);
+        return;
+    }
+    if (process.env.RDT_NETWORK_CONTINUITY_ONLY==='1') {
+        await wait('home ready','!!document.querySelector("#downloadsHome")');
+        await require('./trajectory-network-live.cjs')({cdp,wait,assert,click});
+        assert.deepEqual(cdp.errors,[]);
+        assert.deepEqual(f.unexpected,[]);
+        return;
+    }
+    if (process.env.RDT_TRAJECTORY_CONTINUITY_ONLY==='1') {
+        await wait('home ready','!!document.querySelector("#downloadsHome")');
+        for (const suite of ['continuity','gaps','identity']) {
+            await require('./trajectory-'+suite+'-live.cjs')({cdp,wait,assert,click,button,set});
+        }
+        assert.deepEqual(cdp.errors,[]);
+        assert.deepEqual(f.unexpected,[]);
+        return;
+    }
     if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
     if (process.env.RDT_ROUND2_SI_ONLY==='1') return require('./si-reference-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_WB07_INPUT_ONLY==='1'||process.env.RDT_WB07_ROUTES_ONLY==='1')
@@ -866,7 +941,7 @@ async function exercise(cdp, f) {
     const wb12Modes=['home','catalog'].filter(name=>process.env['RDT_WB12_'+name.toUpperCase()+'_ONLY']==='1');
     assert.ok(wb09Modes.length+wb10Modes.length+Number(wb11Flow)+wb12Modes.length<=1,'Choose one WB09 through WB12 renderer suite per run');
     const wb09Mode=wb09Modes[0], wb10Mode=wb10Modes[0], wb12Mode=wb12Modes[0];
-    if (wb09Mode || wb10Mode || wb11Flow || wb12Mode || process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1' || process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1') {
+    if (wb09Mode || wb10Mode || wb11Flow || wb12Mode || process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1' || process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1' || process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1') {
         const room=require('../electron/local-workspace.js').createLocalWorkspace();
         const folder=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-local-'));
         const demo=path.join(folder,'Simulation files');
@@ -1278,7 +1353,7 @@ async function exercise(cdp, f) {
                 window.stopBoundaryFixture=()=>{stop();worker.stop();};
             })()`);
             await wait('structure frame rendered','!!document.querySelector(".swb-frame-label")?.textContent.includes("个原子")');
-            await set('投影','orthographic');await set('定向观察','2');
+            await set('投影','orthographic');await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()');
             await clickText('.swb summary','周期镜像与超胞');
         };
         const pick=async(index,shift,other=-1)=>{
@@ -1816,6 +1891,43 @@ async function exercise(cdp, f) {
         return;
     }
 
+    if (process.env.RDT_COORDINATION_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        await nav('文件');
+        await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button');
+        for (const tilt of [0,3]) {
+            const input=['Synthetic octahedron','1','12 0 0',tilt+' 12 0','0 0 12','Ti O','1 7',
+                'Cartesian','0 0 0','2 0 0','10 0 0','0 2 0',tilt+' 10 0','0 0 2','0 0 10','6 5 5',''].join('\n');
+            f.files.set(perovskitePath,input);
+            await listing();
+            await clickText('#fileList .open .fileName','SrTiO3.vasp');
+            await wait('eight atoms render','document.querySelector(".swb-frame-label")?.textContent.includes("8 个原子")');
+            await clickText('.swb summary','配位分析');
+            await atomTableTab();
+            await clickText('.swb-atom-table button','#1');
+            await set('邻居元素','O');
+            await set('距离上限',2,'.swb-coordination');
+            await button('计算邻居');
+            const rows=()=>cdp.eval('[...document.querySelectorAll(".swb-neighbor-table tbody tr")].map(r=>[...r.cells].map(c=>c.textContent))');
+            const table=await rows();
+            assert.deepEqual(table.map(row=>row[0]),['#2 O','#3 O','#4 O','#5 O','#6 O','#7 O']);
+            assert.deepEqual(table.map(row=>row[1]),Array(6).fill('2'));
+            assert.deepEqual(table.map(row=>row[2]),['[0, 0, 0]','[-1, 0, 0]','[0, 0, 0]','[0, -1, 0]','[0, 0, 0]','[0, 0, -1]']);
+            assert.equal(await cdp.eval('document.querySelector(".swb-polyhedron-status").textContent'),'8 面 · 12 边');
+            await set('距离上限',1.99,'.swb-coordination');
+            assert.deepEqual(await rows(),[],'changing the radius clears the previous shell');
+            await button('计算邻居');
+            assert.match(await cdp.eval('document.querySelector(".swb-coordination-status").textContent'),/配位数 0/);
+            assert.equal(f.files.get(perovskitePath),input);
+            await button('关闭工作台');
+            await listing();
+        }
+        assert.deepEqual(cdp.errors,[]);
+        assert.deepEqual(f.unexpected,[]);
+        console.log('Coordination: orthogonal and tilted neighbor shifts, inclusive radius and polyhedra passed');
+        return;
+    }
     if (process.env.RDT_ATOM_TABLE_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
         await cdp.eval(`openStructure(${q(sid)},${q(perovskitePath)},'poscar')`);
@@ -1974,16 +2086,17 @@ async function exercise(cdp, f) {
         console.log('PASS remote file operation does not reopen a page the user left');
 
         await nav('文件');await click('#openInTerm');
-        await wait('terminal ready','termReady && !termConnecting');
+        await wait('terminal ready','activeTerminal.ready && !activeTerminal.connecting');
         assert.deepEqual(f.calls.filter(row=>row.action==='ptyOpen').map(row=>row.args.directory),[root]);
         await nav('文件');
-        assert.equal(await cdp.eval('termPollTimer===null'),true);
+        assert.equal(await cdp.eval('activeTerminal.timer===null'),true);
         await click('#openInTerm');
-        await until('existing terminal changes directory',()=>f.calls.some(row=>row.action==='ptyInput' && row.args.data.includes('cd --')));
+        await wait('same directory keeps the current terminal','page==="terminal" && !busyCount && activeTerminal.ready');
+        assert.equal(f.calls.filter(row=>row.action==='ptyInput').length,0);
         assert.equal(f.calls.filter(row=>row.action==='ptyOpen').length,1);
         console.log('PASS opening the terminal from Files keeps a live session and opens one new PTY when needed');
 
-        await cdp.eval('new Promise(resolve=>term.write("\\x1b[?2004h",resolve))');
+        await cdp.eval('new Promise(resolve=>activeTerminal.screen.write("\\x1b[?2004h",resolve))');
         await cdp.eval(`Object.defineProperty(navigator.clipboard,'readText',{configurable:true,value:async()=>${q('one\ntwo')}})`);
         await click('#termPasteBtn');
         await until('bracketed paste reaches the shell',()=>f.calls.some(row=>row.action==='ptyInput' && row.args.data==='\x1b[200~one\rtwo\x1b[201~'));
@@ -1998,7 +2111,7 @@ async function exercise(cdp, f) {
             assert.equal(f.calls.filter(row=>row.action==='ptyRead').length,before);
             await click('#termReconnect');
         } finally {f.releaseRpc();}
-        await wait('reconnected terminal','termReady && !termConnecting');
+        await wait('reconnected terminal','activeTerminal.ready && !activeTerminal.connecting');
         assert.equal(f.calls.filter(row=>row.action==='ptyOpen').length,2);
         console.log('PASS terminal reads stay sequential while reconnecting');
 
@@ -2444,7 +2557,7 @@ async function exercise(cdp, f) {
         await button('关闭工作台');
         f.files.set(noCellPath,'3\nSynthetic molecule\nO 0 0 0\nH 0.9 0 0\nH 0 0.9 0\n');
         await load(noCellPath,'extxyz');
-        assert.equal(await cdp.eval(field('定向观察')+'.disabled'),false,'Cartesian views remain available without a cell');
+        assert.equal(await cdp.eval(field('从哪边看')+'.disabled'),false,'Cartesian views remain available without a cell');
         const moleculeView=await canvasImage();
         await set('旋转轴','1');await set('自定义角度 (°)',5);await button('旋转视图');
         assert.notEqual(await canvasImage(),moleculeView,'numeric rotation works without a cell');
@@ -2645,7 +2758,7 @@ async function exercise(cdp, f) {
             await cdp.eval(`openStructure(${q(sid)},${q(overlapPath)},"extxyz")`);
             await wait('four atoms open for the depth-of-field example','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
             await cdp.eval(`document.querySelector('.swb-appearance').open=true`);
-            await set('定向观察','2');await set('投影','orthographic');
+            await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()');await set('投影','orthographic');
             await cdp.eval(`if (${field('显示晶胞')}.checked) ${field('显示晶胞')}.click()`);
             await set('全部原子大小 (%)',280);await set('统一成键截断',7.1);await button('应用统一截断');
             await button('撤销');await button('重做');
@@ -3161,6 +3274,20 @@ async function exercise(cdp, f) {
         await wait('verified match for a dump without TIME',controlExpr('open-frame')+'?.disabled===false');
         await click(control('open-frame'));
         await wait('linked dump workbench is open','document.querySelector(".swb-frame-label")?.textContent.includes("第 2 / 4 帧 · 原始步号 100")');
+        // Observe both real worker transfers. The other log steps belong outside
+        // the chosen frames, and only the freshly packed buffer may be detached.
+        await cdp.eval(`(() => {
+            const post=Worker.prototype.postMessage, transfers=[];
+            Worker.prototype.postMessage=function(message,...args) {
+                if (!message.lammpsClock) return post.call(this,message,...args);
+                const {samples}=message.lammpsClock;
+                const entry={action:message.action,type:samples.constructor.name,bytes:samples.byteLength,
+                    steps:Array.from(samples).filter((_,i)=>i%3===0)};
+                post.call(this,message,...args);
+                transfers.push({...entry,after:samples.buffer.byteLength});
+            };
+            window.finishClockProbe=()=>{Worker.prototype.postMessage=post;delete window.finishClockProbe;return transfers;};
+        })()`);
         const clock=await calculateNativeMsd();
         assert.match(clock,/verified LAMMPS thermo Time/);
         assert.ok(Math.abs(Number(clock.trim().split('\n').at(-1).split('\t')[0])-123.45679)<1e-8);
@@ -3173,6 +3300,9 @@ async function exercise(cdp, f) {
         await wait('property chart uses the uniquely matched log clock',`document.querySelector(${q(propertyPanel+' dialog')})?.open`);
         await clickText(propertyPanel+' button','导出属性 DAT');
         assert.match((await saves()).at(-1).text,/x_source=log; x_unit=fs/);
+        assert.deepEqual(await cdp.eval('window.finishClockProbe()'),['msd','lammpsProperties'].map(action=>({
+            action,type:'Float64Array',bytes:48,steps:[0,100],after:0
+        })));
         await clickText(propertyPanel+' button','关闭属性曲线');
         await button('查看此帧 LAMMPS 日志');
         await wait('return preserves the linked run',controlExpr('match-status')+'?.textContent.includes("步号 100")');
@@ -3239,6 +3369,56 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(controlExpr('segment')+'.options.length'),1);
         assert.equal(await cdp.eval(controlExpr('record')+'.value'),'4');
         assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'');
+        // The same timestamp can appear on distinct steps. Selection and
+        // source links must refer to the original samples, even on a thin plot.
+        const longLog=['units metal','run 32768','Step Time Temp'];
+        for (let i=0;i<=32768;i++) {
+            const time=i<8193 ? i : i<=8195 ? 8400 : i+400;
+            const temp=i===8193 ? 210 : i===8194 ? 'nan' : i===8195 ? 290 : 230+i%30;
+            longLog.push(i+' '+time+' '+temp);
+        }
+        f.files.set(lammpsLog,longLog.join('\n')+'\n');
+        await click(control('refresh-log'));
+        await wait('long thermo log loaded',controlExpr('record')+'?.max==="32769"');
+        assert.equal(await cdp.eval('document.querySelector(".la-pressure-empty").open'),false);
+        assert.equal(await cdp.eval(controlExpr('principal-counts')+'.textContent'),'','defer pressure counts for a log without tensor columns');
+        await change('x-axis','time');
+        await change('y-axis',2);
+        const markers=await cdp.eval(`(() => {
+            const canvas=${controlExpr('plot')},ctx=canvas.getContext('2d'),record=${controlExpr('record')};
+            const arc=ctx.arc,points=[];
+            ctx.arc=function(x,y,r,...args) {
+                if (r===3.6) points.push([x,y]);
+                return arc.call(this,x,y,r,...args);
+            };
+            try {
+                const pick=value=>{
+                    points.length=0;
+                    record.value=value;
+                    record.dispatchEvent(new Event('change',{bubbles:true}));
+                    return points.slice();
+                };
+                const low=pick(8194),missing=pick(8195),high=pick(8196),inside=pick(16004);
+                if (high.length) canvas.dispatchEvent(new MouseEvent('click',{bubbles:true,
+                    clientX:canvas.getBoundingClientRect().left+high[0][0]}));
+                return {low,missing,high,inside,afterClick:record.value};
+            } finally {delete ctx.arc;}
+        })()`);
+        assert.deepEqual(markers.missing,[]);
+        assert.equal(markers.low.length,1);
+        assert.equal(markers.high.length,1);
+        assert.equal(markers.inside.length,1);
+        assert.equal(markers.low[0][0],markers.high[0][0]);
+        assert.ok(markers.low[0][1]>markers.high[0][1]);
+        assert.equal(markers.afterClick,'8194','a repeated Time value selects the first sample');
+        await click('.la-raw-details > summary');
+        await wait('source is the original log line after clicking the curve',
+            controlExpr('source-lines')+'?.textContent.includes("8197  8193 8400 210")');
+        await change('record',16004);
+        await wait('source remains selectable outside the overview envelope',
+            controlExpr('source-lines')+'?.textContent.includes("16007  16003 16403 243")');
+        await click('.la-pressure-empty > summary');
+        await wait('empty tensor coverage on request',controlExpr('principal-counts')+'?.textContent.includes("0/32769")');
         f.files.set(lammpsPath,lammpsData.replace('2 atom types','2 atom types\n1 bonds\n1 bond types')+'\nBonds\n\n1 1 1 2\n');
         await associate('sample.data');
         await wait('static structure is shown as a reference',controlExpr('open-reference')+'?.disabled===false');
@@ -3625,7 +3805,7 @@ async function exercise(cdp, f) {
     await cdp.eval(`document.querySelector('#structureExportName').value = ${q(remoteName)}`);
     await clickText('.swb-export-dialog button', '继续');
     await wait('remote export completed', 'document.querySelector(".swb-status").textContent.includes("已导出")');
-    assert.deepEqual(exports(), [{ server: sid, source, name: remoteName, text: local[0].text }]);
+    assert.deepEqual(exports(), [{ server: sid, source, name: remoteName, format: 'poscar', text: local[0].text }]);
     assert.deepEqual([...f.files], [[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab], [cifPath, symmetryCif],
         [perovskitePath, perovskite], [largePath, largeTrajectory], [crowdedPath, crowded], [outsidePath,outside],
         [`${root}/${remoteName}`, local[0].text]]);
@@ -3735,9 +3915,9 @@ async function exercise(cdp, f) {
     assert.equal(await cdp.eval(`${field('c 轴终点')}.matches(':disabled')`), true);
     assert.equal(await cdp.eval(`${field('c 轴终点')}.matches(':disabled')`), true);
     await set('投影', 'orthographic');
-    await set('定向观察', 1);
+    await set('从哪边看',1);await cdp.eval('document.querySelector("[data-apply-view]").click()');
     await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { window.fixture.axisView = document.querySelector(".swb-canvas").toDataURL(); resolve(true); })))');
-    await set('定向观察', 4);
+    await set('从哪边看',4);await cdp.eval('document.querySelector("[data-apply-view]").click()');
     await wait('skew b axis and (010) normal produce different views', 'document.querySelector(".swb-canvas").toDataURL() !== window.fixture.axisView');
     await button('适应窗口');
     await atomTableTab();
@@ -3847,7 +4027,7 @@ async function exercise(cdp, f) {
     await atomTableTab();
     await clickText('.swb-atom-table button', '#2');
     await set('邻居元素', 'O');
-    await set('距离上限', 2.1);
+    await set('距离上限', 2.1, '.swb-coordination');
     await button('计算邻居');
     const coordinationStatus = () => cdp.eval('document.querySelector(".swb-coordination-status").textContent');
     const neighborRows = () => cdp.eval('[...document.querySelectorAll(".swb-neighbor-table tbody tr")].map(row => [...row.cells].map(cell => cell.textContent))');
@@ -3875,7 +4055,7 @@ async function exercise(cdp, f) {
     await button('计算邻居');
     assert.match(await coordinationStatus(), /配位数 6/);
     assert.deepEqual(await neighborRows(), expectedOxygen);
-    await set('距离下限', 2.01);
+    await set('距离下限', 2.01, '.swb-coordination');
     await button('计算邻居');
     assert.match(await coordinationStatus(), /配位数 0/);
     await atomTableTab();await clickText('.swb-atom-table button', '#1');
@@ -4153,14 +4333,14 @@ async function exercise(cdp, f) {
     await cdp.eval(`(${field('全部原子大小 (%)')}.labels[0].firstElementChild).dispatchEvent(new PointerEvent('pointerleave'))`);
     await set('帧序号（从 1 开始）',2); await button('跳转'); await frame(2,17);
     await chooseAtom();
-    await set('全部原子大小 (%)',220); await set('无步号时每帧步数',14);
+    await set('全部原子大小 (%)',220); await set('每帧步数',14);
     await button('保存会话');
     await button('关闭工作台'); await listing(); await openSource(); await frame(1,4);
     assert.equal(await cdp.eval(`${field('全部原子大小 (%)')}.valueAsNumber`),100);
     await restoreQuick();await frame(2,17);
     await wait('saved session restored','document.querySelector(".swb-status").textContent.includes("已恢复")');
     assert.equal(await cdp.eval(`${field('全部原子大小 (%)')}.valueAsNumber`),220);
-    assert.equal(await cdp.eval(`${field('无步号时每帧步数')}.valueAsNumber`),14);
+    assert.equal(await cdp.eval(`${field('每帧步数')}.valueAsNumber`),14);
     assert.equal(await cdp.eval(`${field('原子序号（从 1 开始）')}.valueAsNumber`),1);
     await button('会话管理'); await set('会话名称','论文视图'); await button('保存命名会话');
     await button('关闭会话管理'); await set('全部原子大小 (%)',150);
@@ -5054,7 +5234,7 @@ async function exercise(cdp, f) {
     await cdp.eval('(()=>{const wrap='+field('回卷到原胞（仅显示）')+';if (wrap.checked) wrap.click();})()');
     await clickText('.swb summary','晶胞线框');
     await cdp.eval('(()=>{const cell='+field('显示晶胞')+';if (cell.checked) cell.click();})()');
-    await set('投影','orthographic'); await set('定向观察','2'); await button('适应窗口');
+    await set('投影','orthographic'); await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()'); await button('适应窗口');
     await clickText('.swb summary','材质与光照');
     await set('结构背景','black'); await set('表面材质','flat'); await set('原子不透明度 (%)',0);
     await cdp.eval('(()=>{const shadow='+field('投影阴影')+';if (shadow.checked) shadow.click();})()');
@@ -5223,7 +5403,7 @@ async function exercise(cdp, f) {
     await historyKey('z');
     assert.equal(await cellShown(),initialCellShown,'Ctrl+Z works immediately after clicking the last Redo');
     await cdp.eval('(()=>{const cell='+field('显示晶胞')+';if(cell.checked)cell.click();})()');
-    await set('定向观察','2'); await set('投影','orthographic'); await button('适应窗口');
+    await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()'); await set('投影','orthographic'); await button('适应窗口');
     await clickText('.swb summary','原子外观');
     await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('颜色选择器','#db0029');
     await clickText('.swb summary','材质与光照');
@@ -5458,7 +5638,7 @@ async function exercise(cdp, f) {
     await clickText('.swb summary','周期镜像与超胞');
     assert.equal(await cdp.eval(field('a 轴终点')+'.value'),'1');
     await clickText('.swb summary','晶胞线框'); await button('恢复线框默认');
-    await set('结构背景','black');await set('显示模式','ball-stick'); await set('投影','orthographic'); await set('定向观察','2');
+    await set('结构背景','black');await set('显示模式','ball-stick'); await set('投影','orthographic'); await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()');
     await clickText('.swb summary','原子外观'); await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('颜色选择器','#ff25d7');
     await clickText('.swb summary','成键与键长');await clickText('.swb summary','键外观');
     await set('成键方式','mic');await set('键着色','uniform'); await set('键颜色','#157aaf');
@@ -5737,10 +5917,12 @@ async function exercise(cdp, f) {
     await button('生成 CP2K 输入');
     await wait('CP2K visual generator opens from current frame','document.querySelector("dialog.cp2k-builder")?.open===true');
     assert.match(await cdp.eval('document.querySelector(".cp2k-builder-status").textContent'),/价电子数/);
-    const builderField=label=>'[...document.querySelectorAll(".cp2k-builder label")].find(node=>node.firstElementChild.textContent==='+q(label)+')?.control';
-    const builderSet=(label,value)=>cdp.eval(`(()=>{const node=${builderField(label)};node.value=${q(String(value))};node.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+    const builderField=label=>'[...document.querySelectorAll(".cp2k-builder label")].find(node=>node.firstElementChild?.textContent==='+q(label)+')?.control';
+    const chooseInputTask=require('./input-job-driver.cjs')(cdp,wait);
+    const builderSet=(label,value)=>label==='计算任务'?chooseInputTask('cp2k',value):cdp.eval(`(()=>{const node=${builderField(label)};node.value=${q(String(value))};node.dispatchEvent(new Event("input",{bubbles:true}));})()`);
     await clickText('.cp2k-builder [role=tab]','电子结构');
     await builderSet('自旋多重度',2);
+    await clickText('.cp2k-builder .rdt-pane.is-active summary','截断能建议');
     await wait('element-aware grid advice appears',
         'document.querySelector(".cp2k-builder .rdt-pane.is-active")?.innerText.includes("当前体系的经验初值")');
     await clickText('.cp2k-builder button','采用经验初值');
@@ -5755,7 +5937,7 @@ async function exercise(cdp, f) {
         cutoff.dispatchEvent(new PointerEvent('pointerenter'));
         return document.querySelector(".cp2k-builder-help").textContent;
     })()`),/最细实空间网格.*300、400、500/);
-    await clickText('.cp2k-builder .rdt-pane.is-active summary','参数取值指南');
+    await clickText('.cp2k-builder .rdt-pane.is-active .cp2k-reference button','取值参考');
     assert.match(await cdp.eval('document.querySelector(".cp2k-builder .rdt-pane.is-active .cp2k-builder-guide").innerText'),/1e-8/);
     await screenshot('151-cp2k-numeric-guide','.cp2k-builder .rdt-pane.is-active .cp2k-builder-guide',true);
     await cdp.eval('window.rdtLocale.setLanguage("en")');
@@ -5773,6 +5955,7 @@ async function exercise(cdp, f) {
     await builderSet('逐帧晶胞间隔（步）',14);
     await wait('independent CP2K file cadences are exported',`/TRAJECTORY ON[\\s\\S]*?MD 7/.test(document.querySelector(".cp2k-builder-preview").value)
         && /CELL ON[\\s\\S]*?MD 14/.test(document.querySelector(".cp2k-builder-preview").value)`);
+    await clickText('.cp2k-builder [role=tab]','其他');
     await clickText('.cp2k-builder [role=tab]','项目导出');
     await wait('builder ZIP lists modular input and target data',
         'document.querySelector(".cp2k-builder .rdt-pane.is-active").innerText.includes("structure.inc")');
@@ -5793,6 +5976,7 @@ async function exercise(cdp, f) {
     const generated=(await saves()).at(-1);
     assert.match(generated.name,/\.inp$/);assert.match(generated.text,/RUN_TYPE MD/);
     assert.match(generated.text,/COMPONENTS_TO_FIX XZ/);assert.match(generated.text,/UKS TRUE/);
+    await clickText('.cp2k-builder [role=tab]','其他');
     await clickText('.cp2k-builder [role=tab]','预检与扫描');
     await clickText('.cp2k-builder summary','CP2K 9.1 预检');
     await clickText('.cp2k-builder button','检查当前输入');
@@ -5846,6 +6030,7 @@ async function exercise(cdp, f) {
     await wait('English hybrid controls','document.querySelector(".cp2k-builder .rdt-pane.is-active").textContent.includes("Hybrid functionals and ADMM")');
     await screenshot('185-cp2k-hybrid-en','.cp2k-builder .rdt-pane.is-active details:nth-of-type(2)',true);
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await clickText('.cp2k-builder [role=tab]','其他');
     await clickText('.cp2k-builder [role=tab]','预检与扫描');
     await clickText('.cp2k-builder button','检查当前输入');
     await wait('Hybrid preflight shows the auxiliary basis and target Libint capability',
@@ -5859,6 +6044,7 @@ async function exercise(cdp, f) {
     await wait('periodic PBE0 includes the truncated potential and long-range correction',
         'document.querySelector(".cp2k-builder-preview")?.value.includes("PBE_HOLE_T_C_LR")');
     await builderSet('交换关联泛函','PBE');
+    await clickText('.cp2k-builder [role=tab]','其他');
     await clickText('.cp2k-builder [role=tab]','预检与扫描');
     await clickText('.cp2k-builder summary','生成收敛测试算例');
     await cdp.eval('document.querySelector(".cp2k-builder input[placeholder=\\\"例如 300, 400, 500\\\"]").value="300,400"');
@@ -6092,6 +6278,8 @@ async function exercise(cdp, f) {
     await wait('COLVAR exports return after rereading the updated definition',
         '[...document.querySelectorAll("dialog[open] button")].some(button=>button.textContent==="导出 COLVAR DAT" && !button.disabled)');
     await clickText('dialog[open] summary','原生 MetaD 自由能估算');
+    assert.equal(await cdp.eval('Array.from(('+layerField('原生 CP2K HILLS')+').options,n=>n.value).includes('+q(cp2kCv)+')'),false);
+    assert.equal(await cdp.eval('Array.from(('+layerField('COLVAR 数据文件')+').options,n=>n.value).includes('+q(cp2kHills)+')'),false);
     await layerSet('原生 CP2K HILLS',cp2kHills);
     await layerSet('偏置温升 DELTA_T（K）','300');
     await cdp.eval(`(()=>{const node=${layerField('已确认历史完整、无截断高斯 / 慢增长 / 外加墙势')};node.checked=true;node.dispatchEvent(new Event("change"));})()`);
@@ -6101,6 +6289,51 @@ async function exercise(cdp, f) {
     await clickText('dialog[open] button','导出自由能 DAT');
     await wait('FES DAT includes its convergence diagnostic columns',
         'window.fixture.saves.at(-1)?.text.includes("first_half_relative_fes_eV")');
+    const fesRows=async marker=>{
+        await wait('native HILLS export includes the selected convention',
+            'window.fixture.saves.at(-1)?.text.includes('+q(marker)+')');
+        const text=await cdp.eval('window.fixture.saves.at(-1).text');
+        assert.match(text,/relative FES = max\(hill sum\) - hill sum/);
+        assert.match(text,/bias_eV\thills_within_2sigma\tnative_hill_sum_eV/);
+        const rows=text.trim().split(/\r?\n/).filter(row=>/^\d/.test(row)).map(row=>row.split('\t').map(Number));
+        assert.equal(rows.length,80);
+        assert.ok(rows.every(row=>row.length===6 && row.every(Number.isFinite)));
+        return rows;
+    };
+    const wtRows=await fesRows('T_K=300 DELTA_T_K=300');
+    assert.ok(Math.abs(wtRows[0][5]-(.002+.0015*Math.exp(-.5))*27.211386245988)<1e-10);
+    assert.ok(wtRows.every(r=>r[3]===r[5]/2));
+    const fesExportDisabled=()=>cdp.eval('[...document.querySelectorAll("dialog[open] button")].find(n=>n.textContent==="导出自由能 DAT").disabled');
+    await cdp.eval('('+layerField('偏置温升 DELTA_T（K）')+').dispatchEvent(new Event("input"))');
+    assert.equal(await fesExportDisabled(),true,'editing temperature invalidates the output before blur');
+    await layerSet('采样方法','wt-gamma');
+    assert.equal(await cdp.eval('('+layerField('偏置温升 DELTA_T（K）')+').disabled'),true);
+    assert.equal(await cdp.eval('('+layerField('偏置因子 WTGAMMA')+').disabled'),false);
+    await layerSet('偏置因子 WTGAMMA','1');
+    await clickText('dialog[open] button','读取 HILLS 并重建');
+    await wait('gamma must exceed one','document.querySelector("dialog[open]").textContent.includes("WTGAMMA 须大于 1")');
+    assert.equal(await fesExportDisabled(),true);
+    const readAndExportFes=async marker=>{
+        await clickText('dialog[open] button','读取 HILLS 并重建');
+        await wait('the estimate can be exported again','[...document.querySelectorAll("dialog[open] button")].some(n=>n.textContent==="导出自由能 DAT" && !n.disabled)');
+        await clickText('dialog[open] button','导出自由能 DAT');
+        return fesRows(marker);
+    };
+    await layerSet('偏置因子 WTGAMMA','3');
+    const gammaRows=await readAndExportFes('WTGAMMA=3');
+    assert.ok(gammaRows.every((r,i)=>r[1]===wtRows[i][1] && r[2]===wtRows[i][2] && r[3]===r[5]/1.5));
+    await layerSet('采样方法','standard');
+    assert.equal(await cdp.eval('('+layerField('偏置因子 WTGAMMA')+').disabled'),true);
+    const standardRows=await readAndExportFes('bias = hill sum / 1\n');
+    assert.ok(standardRows.every((r,i)=>r[1]===wtRows[i][1] && r[3]===r[5]));
+    assert.equal(await cdp.eval('('+layerField('偏置因子 WTGAMMA')+').getClientRects().length'),0);
+    assert.equal(await cdp.eval('('+layerField('体系温度（K）')+').getClientRects().length'),0);
+    await cdp.eval("window.rdtLocale.setLanguage('en')");
+    await wait('English MetaD names native HILLS and keeps the bias interpretation',
+        'document.querySelector("dialog[open]").textContent.includes("Bias = hill sum") && document.querySelector("dialog[open]").textContent.includes("Native CP2K HILLS")');
+    await cdp.eval("window.rdtLocale.setLanguage('zh-CN')");
+    await wait('MetaD switches back without dropping the result',
+        'document.querySelector("dialog[open]").textContent.includes("高斯和 ÷ 1")');
     await closeScience();
     await openCp2kMenu('event-trace.extxyz');await click('#previewFile');
     await wait('event trajectory is available in the workbench','!!document.querySelector(".swb-frame-label")');
@@ -6356,9 +6589,14 @@ async function main() {
         cdp = await devtools(tab.webSocketDebuggerUrl);
         await cdp.send('Runtime.enable');
         await cdp.send('Page.enable');
+        if (process.env.RDT_GUIDE_READER_ONLY === '1') {
+            return await require('./guide-reader/live.cjs')(cdp, until);
+        }
         // Headless Edge can change activeElement without firing focus in a background tab.
         // Only these isolated lesson runs require a foreground document; leave blur tests untouched.
-        const keyboardLesson = process.env.RDT_ENERGY_ONLY === '1' || process.env.RDT_CP2K_RESEARCH_ONLY === '1' || process.env.RDT_CP2K_LAB_ONLY === '1' || process.env.RDT_CP2K_LESSONS_ONLY === '1' ||
+        const keyboardLesson = process.env.RDT_WB08_VASP_ONLY === '1' || process.env.RDT_LAMMPS_TASK_PICKER_ONLY === '1' || process.env.RDT_POTENTIAL_TASK_PICKER_ONLY === '1' ||
+            process.env.RDT_CP2K_TASK_PICKER_ONLY === '1' || process.env.RDT_VASP_TASK_PICKER_ONLY === '1' ||
+            process.env.RDT_ENERGY_ONLY === '1' || process.env.RDT_CP2K_RESEARCH_ONLY === '1' || process.env.RDT_CP2K_LAB_ONLY === '1' || process.env.RDT_CP2K_LESSONS_ONLY === '1' ||
             (process.env.RDT_PHASE3_ONLY === '1' && ['lg', 'lg-flow', 'vg-guide'].includes(process.env.RDT_FLOWS_ONLY));
         if (process.platform === 'win32' && keyboardLesson)
             await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -6376,6 +6614,7 @@ async function main() {
             }, async saveCp2kArchive(name,bytes) {
                 fixture.archives.push({name,text:new TextDecoder().decode(bytes)}); return {path:'/fixture-local/'+name};
             }, async saveStructure(name, text) {
+                if(fixture.cancelNextStructure){fixture.cancelNextStructure=false;return {cancelled:true};}
                 fixture.saves.push({ name, text }); return { path: '/fixture-local/' + name };
             }, async beginStructureBatch(names) {
                 desktopBatch = {names,files:[]}; return {directory:'C:/fixture-local',conflicts:[]};

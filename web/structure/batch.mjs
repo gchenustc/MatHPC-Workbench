@@ -16,6 +16,55 @@ export function zipCrc32(data){
     return (crc^0xffffffff)>>>0;
 }
 
+const archiveFail=(code='packageInvalid')=>{throw Error(code);};
+const archiveDecoder=new TextDecoder('ascii',{fatal:true});
+const archivePath=/^[A-Za-z0-9._ -]+(?:\/[A-Za-z0-9._ -]+)*$/;
+const archiveDevice=/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
+// Read regular-file, uncompressed ZIPs used for local scientific data.
+// This never extracts paths to disk; callers receive member byte views.
+export function readStoredArchive(bytes,{limit=64*1024*1024,maxEntries=128,allowName=()=>true}={}){
+    if(!(bytes instanceof Uint8Array))archiveFail();
+    if(!Number.isSafeInteger(limit)||limit<22||!Number.isSafeInteger(maxEntries)||maxEntries<1||typeof allowName!=='function')archiveFail();
+    if(bytes.byteLength>limit)archiveFail('packageSize');
+    const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
+    const end=bytes.byteLength-22;
+    if(end<0||u32(end)!==0x06054b50||u16(end+4)||u16(end+6)||u16(end+20)!==0)archiveFail();
+    const count=u16(end+10),offset=u32(end+16),directorySize=u32(end+12);
+    if(count>maxEntries)archiveFail('packageSize');
+    if(u16(end+8)!==count||offset+directorySize!==end)archiveFail();
+    const files=new Map(),seen=new Set();
+    let local=0,index=offset;
+    for(let i=0;i<count;i++){
+        if(index+46>end||local+30>offset||u32(index)!==0x02014b50||u32(local)!==0x04034b50)archiveFail();
+        const madeBy=u16(index+4),needed=u16(index+6),flags=u16(index+8),method=u16(index+10);
+        const localNeeded=u16(local+4),localFlags=u16(local+6),localMethod=u16(local+8);
+        const host=(madeBy>>>8)&255;
+        if(![0,3].includes(host)||(madeBy&255)>63||needed>20||localNeeded!==needed||flags!==localFlags||flags&~0x800||method!==0||localMethod!==0||
+            u16(index+12)!==u16(local+10)||u16(index+14)!==u16(local+12)||u32(index+16)!==u32(local+14)||
+            u32(index+20)!==u32(index+24)||u32(index+20)!==u32(local+18)||u32(index+24)!==u32(local+22)||
+            u32(index+42)!==local||u16(index+30)||u16(index+32)||u16(index+34)||u16(index+36)||u16(local+28))archiveFail();
+        const nameLength=u16(index+28),size=u32(index+20),localNameLength=u16(local+26);
+        if(!nameLength||nameLength>140||nameLength!==localNameLength||index+46+nameLength>end||local+30+nameLength+size>offset)archiveFail();
+        const nameBytes=bytes.subarray(local+30,local+30+nameLength);
+        if(nameBytes.some(n=>n>0x7f))archiveFail();
+        const name=archiveDecoder.decode(nameBytes);
+        if(!archivePath.test(name)||name.split('/').some(part=>part==='.'||part==='..'||/[. ]$/.test(part)||archiveDevice.test(part))||
+            seen.has(name.toLowerCase())||archiveDecoder.decode(bytes.subarray(index+46,index+46+nameLength))!==name)archiveFail();
+        try{if(allowName(name)!==true)archiveFail();}catch{archiveFail();}
+        // DOS directory bit and Unix non-regular file types are never accepted.
+        const external=u32(index+38),dosAttributes=external&0xffff,unixType=(external>>>16)&0xf000;
+        if(name.endsWith('/')||(dosAttributes&0x10)||(host===3&&unixType!==0&&unixType!==0x8000)||host===0&&(external>>>16)!==0)archiveFail();
+        const start=local+30+nameLength,data=bytes.subarray(start,start+size);
+        if(zipCrc32(data)!==u32(local+14))archiveFail('packageDigest');
+        files.set(name,data);seen.add(name.toLowerCase());
+        local=start+size;index+=46+nameLength;
+    }
+    if(local!==offset||index!==end)archiveFail();
+    return files;
+}
+
 export function batchArchive(files) {
     const encoder = new TextEncoder();
     const blocks = [], index = [];

@@ -26,6 +26,7 @@ const samples={
   '/fixture/mixed.xyz':xyz(5,2.5,'3 4 0',', unit=m/s')+xyz(10,5,'6 8 0',', unit=angstrom*fs^-1'),
   '/fixture/demo-pos-1.xyz':xyz(5,2.5),
   '/fixture/demo-frc-1.xyz':xyz(5,2.5),
+  '/fixture/other-frc-1.xyz':xyz(5,2.5,'6 8 0'),
   '/fixture/invalid.xyz':'2\ni = 5, time = 2.5, E = -1\nHe NaN 0 0\nHe 0 0 0\n'
 };
 
@@ -122,6 +123,10 @@ module.exports=async function({cdp,files,wait,assert,click,clickText,set,field,s
         'const pane=root.querySelector(".cp2k-project-pane")||root;return [root.scrollWidth-root.clientWidth,panel.scrollWidth-panel.clientWidth,panel.getBoundingClientRect().width,document.documentElement.scrollWidth-innerWidth,pane.scrollWidth-pane.clientWidth];})()');
       if (check[0]>1 || check[1]>1 || check[3]>1 || check[4]>1) console.error(await cdp.eval('Array.from(document.querySelectorAll('+q(scope+' *')+')).filter(n=>n.clientWidth&&n.scrollWidth-n.clientWidth>2).map(n=>[n.tagName,n.className,n.scrollWidth,n.clientWidth]).slice(0,20)'));
       assert.ok(check[0]<=1 && check[1]<=1 && check[2]>0 && check[3]<=1 && check[4]<=1,'layout '+[scope,width,lang,theme,check]);
+      const readings=await cdp.eval('Array.from(document.querySelectorAll('+q(evidence+' .cp2k-speed-reading .output-check-value')+'),n=>[Number(n.textContent),n.getBoundingClientRect().top,n.parentElement.offsetTop])');
+      assert.equal(readings.length,2);
+      assert.ok(readings.every(row=>Number.isFinite(row[0])), 'Both speed measurements must remain visible');
+      if (readings[0][2]===readings[1][2]) assert.ok(Math.abs(readings[0][1]-readings[1][1])<1,'Align speed readings when labels wrap');
       const panel=scope===main ? cadence : comparison;
       assert.ok(await cdp.eval('(()=>{const p=document.querySelector('+q(panel)+');return p.clientWidth>0 && p.scrollWidth-p.clientWidth<=1})()'));
       if (lang==='en') {
@@ -217,6 +222,22 @@ module.exports=async function({cdp,files,wait,assert,click,clickText,set,field,s
   await has(inspect,'nm/ps');
   rows=await readback('导出全部列 DAT');
   assert.deepEqual([rows[0].velocity_unit,rows[0].velocity_unit_source,rows[0].maxSpeed],['nm/ps','header','5']);
+  // A failed read of a *different* path must leave the checked companion in place.
+  await attach('invalid.xyz');
+  await has(main+' .vout-status','未找到完整的 CP2K 速度 XYZ 帧');
+  assert.equal((await checkRows(cadence))[0].source,'/fixture/raw-nm.xyz');
+  // But a broken replacement of the selected source must never masquerade as its old rows.
+  files.set('/fixture/raw-nm.xyz',samples['/fixture/invalid.xyz']);
+  await attach('raw-nm.xyz');
+  await has(main+' .vout-status','未找到完整的 CP2K 速度 XYZ 帧');
+  await has(main+' .vout-status','已移除旧关联。');
+  assert.equal(await get('数据组'),'steps','source invalidation must fall back to the primary sequence');
+  assert.ok(await cdp.eval('document.querySelector('+q(cadence)+').hidden'));
+  assert.equal(await text(inspect+' pre'),'');
+  assert.ok((await readback('导出全部列 DAT')).every(row=>!('maxSpeed' in row)));
+  files.set('/fixture/raw-nm.xyz',samples['/fixture/raw-nm.xyz']);
+  await attach('raw-nm.xyz');
+  await has(inspect,'nm/ps');
   await attach('raw-header.xyz','velocity-xyz','m/s');
   await has(coverage,'单位冲突');
   await attach('mixed.xyz');
@@ -227,6 +248,7 @@ module.exports=async function({cdp,files,wait,assert,click,clickText,set,field,s
   files.set(path,gapped);
   await attach('vel.xyz');
   await verifyGap(cadence,inspect);
+  await screenshot('40-cp2k',cadence,true);
   await input('CP2K 输入文件','broken-plan.inp');await btn('读取输入的写出设置');
   await has(main,'尚未闭合');
   assert.equal((await checkRows(cadence))[0].stride_source,'observed');
@@ -267,6 +289,19 @@ module.exports=async function({cdp,files,wait,assert,click,clickText,set,field,s
   assert.equal(await text(inspect+' pre'),'');
   assert.equal(await cdp.eval('!!document.querySelector(".cp2k-output .vout-chart-head option[value=velocity]")'),false);
   await attach('demo-pos-1.xyz','trajectory');await has(main+' .vout-status','已读取 demo-pos-1.xyz');
+  await input('同目录文件','demo-frc-1.xyz');await input('文件类型','force-xyz');
+  await input('力轨迹单位','Ha/bohr');
+  await input('同目录文件','other-frc-1.xyz');
+  assert.equal(await get('力轨迹单位'),'unknown','another force source must not inherit the previous unit');
+  await input('力轨迹单位','eV/Å');await btn('读取配套文件');
+  await has(main+' .vout-status','已读取 other-frc-1.xyz');
+  assert.equal((await readback('导出全部列 DAT'))[0].maxFileForce,'10');
+  assert.ok((await saves()).at(-1).text.includes('maxFileForce [eV/Å]'));
+  files.set('/fixture/other-frc-1.xyz',xyz(5,2.5,'5 12 0'));
+  await btn('刷新');
+  await has(main+' .vout-status','力文件已替换，请重新指定单位。');
+  assert.equal(await get('力轨迹单位'),'unknown');
+  assert.ok((await readback('导出全部列 DAT')).every(row=>!('maxFileForce' in row)));
   await attach('demo-frc-1.xyz','force-xyz');await has(main+' .vout-status','已读取 demo-frc-1.xyz');
   await btn('续跑与算例对比');
   const load=async(name,kind,unit='unknown')=>{
@@ -275,6 +310,14 @@ module.exports=async function({cdp,files,wait,assert,click,clickText,set,field,s
     if (kind==='velocity-xyz') await input('速度单位',unit,tl);
     await btn('读取文件',tl);await has(tl+' .vout-status','请选择要加入的文件段');
   };
+  await load('/fixture/demo-frc-1.xyz','force-xyz');
+  await input('力单位','Ha/bohr',tl);
+  await input('指定路径（可选）','/fixture/other-frc-1.xyz',tl);
+  assert.equal(await get('力单位',tl),'unknown');
+  await input('力单位','eV/Å',tl);
+  await input('同目录文件','/fixture/demo-frc-1.xyz',tl);
+  assert.equal(await get('指定路径（可选）',tl),'');
+  assert.equal(await get('力单位',tl),'unknown');
   await load(log,'auto');await btn('加入所选文件段',tl);
   await load(path,'velocity-xyz','bohr/au_time');
   await input('速度单位','m/s',tl);

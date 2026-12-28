@@ -13,6 +13,7 @@ const explanations={
   missing:['缺少所需文件或内容','Required file or state missing'],ensemble:['系综或热浴不符','Ensemble or thermostat mismatch'],
   present:['文件中存在','Present in file'],implicit:['隐式查找','Implicit search'],unused:['未使用','Unused'],
   changed:['结构或参数已改变','Structure or parameters changed'],'inputs-match':['输入签名相同','Input signatures match'],
+  'file-syntax':['移除文件名引号，注释另起一行','Remove quotes and put comments on a separate line'],
   unverified:['待核实','Unverified'],read:['已回读','Read'],duplicate:['重复编号','Repeated ID'],unknown:['无法确认','Unknown'],
   partition:['请选择非空 QM 区并保留 MM 位点','Select QM sites and retain MM sites'],topology:['缺少匹配的 PSF 拓扑','Matching PSF required'],
   types:['请核对拓扑中的名称、类型和顺序','Check topology names, types and order'],charges:['原子电荷不全','Incomplete charges'],

@@ -6,6 +6,8 @@ module.exports=async ({cdp,wait,nav,assert})=>{
   const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
   const tab=name=>call(name=>{
     const button=[...document.querySelectorAll('dialog[open] [role=tab]')].find(node=>node.textContent===name);
+    if(button.closest('.cp2k-other')) button.closest('.cp2k-builder-config').querySelector(':scope > .rdt-pane-tabs button:last-child').click();
+    if(!button.getClientRects().length) throw Error('Hidden tab '+name);
     button.click();return button.getAttribute('aria-selected');
   },name);
   const choose=id=>call(id=>{
@@ -100,6 +102,7 @@ module.exports=async ({cdp,wait,nav,assert})=>{
     }),[draft,2,11,'editing',1]);
   } finally {await close();await cdp.eval('delete fixture.cp2kLessons');}
   await verifyOutputs({cdp,call,assert,preview,close,tab,choose});
+  await verifyMdStages({cdp,call,assert,preview,close,tab});
   console.log('PASS: bilingual CP2K lessons, tooltip, locate, byte-identical generated input and retained raw draft.');
 };
 
@@ -224,7 +227,7 @@ async function verifyOutputs({cdp,call,assert,preview,close,tab,choose}) {
   try {
     await tab('输出');
     assert.match(roundTrip,/&TRAJECTORY ON\s+FORMAT PDB\s+ADD_LAST NUMERIC\s+&EACH\s+MD 0/);
-    assert.match(roundTrip,/&VELOCITIES ON\s+FILENAME "?=vel.xyz"?\s+&EACH\s+MD 5/);
+    assert.match(roundTrip,/&VELOCITIES ON\s+FILENAME =vel\.xyz\s+&EACH\s+MD 5/);
     assert.match(await row('VELOCITIES'),/=vel\.xyz.*EACH MD 5/);
     assert.match(await row('TRAJECTORY'),/PDB.*EACH MD 0.*常规输出关闭.*ADD_LAST NUMERIC.*不保证/);
     await cdp.eval('window.rdtLocale.setLanguage("en")');
@@ -237,4 +240,284 @@ async function verifyOutputs({cdp,call,assert,preview,close,tab,choose}) {
     assert.match(await row('VELOCITIES'),/=vel\.xyz.*EACH MD 5/);
   } finally {await close();await cdp.eval('delete fixture.cp2kOutputs');}
   console.log('PASS: CP2K output roles, ZIP, MD/static, invalid intervals, imported velocity and final-only position (12 synthetic layouts).');
+}
+
+async function verifyMdStages({cdp,call,assert,preview,close,tab}) {
+  const change=(selector,value)=>call(async(selector,value)=>{
+    const d=document.querySelector('dialog.cp2k-builder[open]'),node=d.querySelector(selector);
+    node.value=value;
+    node.dispatchEvent(new Event('input',{bubbles:true}));
+    node.dispatchEvent(new Event('change',{bubbles:true}));
+    await new Promise(requestAnimationFrame);
+    return d.querySelector('.cp2k-builder-preview').value;
+  },selector,value);
+  const panel='[data-cp2k-md-stages]',velocity='[data-cp2k-field=initialVelocity]',potim='[data-cp2k-field=velocityPotim]';
+  const stageState=()=>call(panel=>{
+    const p=document.querySelector(panel);
+    return {disabled:p.querySelector('[data-export-stages]').disabled,
+      content:p.querySelector('pre').textContent,status:p.querySelector('[role=status]').textContent,
+      timing:p.querySelector('[data-md-stage-timing]').textContent,
+      total:p.querySelector('[data-md-stage-summary]').textContent,
+      estimate:p.querySelector('[data-output-budget=cp2k-stages]')?.textContent,
+      count:p.querySelectorAll('[data-md-stage-row]').length};
+  },panel);
+  const shot=async name=>{
+    const root=process.env.RDT_MD_STAGE_SHOTS || process.env.RDT_CP2K_MD_SHOTS;
+    if (!root) return;
+    // Let the theme transition settle for this optional screenshot.
+    await new Promise(resolve=>setTimeout(resolve,350));
+    const {data}=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true});
+    require('node:fs').writeFileSync(require('node:path').join(root,(process.env.RDT_MD_STAGE_SHOTS?'43-cp2k-':'30-cp2k-md-')+name+'.png'),Buffer.from(data,'base64'));
+  };
+  const theme=await cdp.eval('document.documentElement.dataset.theme || ""');
+  await call(async()=>{
+    const {openCp2kBuilder}=await import('/structure/cp2k-builder-view.mjs');
+    const frame={units:'angstrom',cell:[[8,0,0],[0,9,0],[0,0,10]],pbc:[true,true,true],velocityUnit:'direct/step',
+      atoms:[{id:31,element:'H',position:[1,1,1],velocity:[.00025,0,-.0001]},
+        {id:11,element:'H',position:[2,1,1],velocity:[-.00025,0,.0001]}]};
+    fixture.cp2kMd={};
+    openCp2kBuilder({parent:document.querySelector('#app'),frame,sourceName:'pair',
+      initialInput:{run:'MD',steps:20,timestep:.5},save:async data=>{fixture.cp2kMd=data;},
+      saveArchive:async(name,files)=>{fixture.cp2kMd={name,files};}});
+  });
+  const exportOne=label=>call(async label=>{
+    const button=[...document.querySelectorAll('dialog.cp2k-builder button')].find(b=>b.textContent===label);
+    if (!button.getClientRects().length || button.disabled) throw Error('Disabled or hidden '+label);
+    fixture.cp2kMd=null;
+    button.click();
+    await new Promise(requestAnimationFrame);
+    return fixture.cp2kMd;
+  },label);
+  try {
+    await tab('计算参数');
+    const ordinary=await preview();
+    assert.doesNotMatch(ordinary,/&VELOCITY\b/);
+    assert.deepEqual(await call((selector,velocity,potim)=>{
+      const p=document.querySelector(selector);
+      return [p.open,!!p.getClientRects().length,document.querySelector(velocity).value,
+        !!document.querySelector(potim).getClientRects().length];
+    },panel,velocity,potim),[false,true,'default',false]);
+    assert.equal(await change(velocity,'frame'),'');
+    assert.match(await cdp.eval('document.querySelector(".cp2k-builder-status").textContent'),/POTIM/);
+    const active=await change(potim,'2');
+    assert.match(active,/&VELOCITY\b/);
+    assert.match(await cdp.eval('document.querySelector("[data-cp2k-initial]").textContent'),/2 个位点.*Direct.*bohr\/au_t/);
+    await tab('项目导出');
+    const project=await exportOne('导出完整项目 ZIP');
+    assert.equal(project.name,'pair-project.zip');
+    assert.match(project.files.find(f=>f.name==='structure.inc').text,/&VELOCITY\b/);
+    assert.doesNotMatch(JSON.stringify(project),/pair-md0|stages\.json/);
+    await tab('计算参数');
+    await call(async selector=>{
+      const p=document.querySelector(selector);
+      const opened=new Promise(resolve=>p.addEventListener('toggle',resolve,{once:true}));
+      p.querySelector('summary').click();
+      await opened;
+    },panel);
+    const initial=await stageState();
+    assert.equal(initial.disabled,false,initial.status);
+    assert.match(initial.content,/RESTART_FILE_NAME pair-md01\.restart/);
+    assert.match(initial.status,/STEP_START_VAL 20/);
+    assert.equal(await change('[data-cp2k-field=restartMode]','manual'),'');
+    assert.deepEqual([(await stageState()).disabled,(await stageState()).content],[true,'']);
+    assert.equal(await change('[data-cp2k-field=restartMode]','fresh'),active);
+    assert.equal(await change('[data-md-stage-row] input',0),active);
+    const invalid=await stageState();
+    assert.equal(invalid.estimate,'');
+    assert.equal(invalid.timing,'');assert.equal(invalid.total,'');
+    assert.equal(invalid.disabled,true);assert.equal(invalid.content,'');assert.match(invalid.status,/第 2 段/);
+    assert.equal((await exportOne('导出 .inp')).text,active);
+    await change('[data-md-stage-row] input',40);
+    await change('[data-md-stage-row] label:nth-child(3) input',450);
+    await call(()=>document.querySelector('[data-add-stage]').click());
+    await change('[data-md-stage-row]:last-child select','NVE');
+    assert.equal((await stageState()).count,2);
+    const selectedStage=()=>call(selector=>document.querySelector(selector+' > label select').value,panel);
+    assert.equal(await selectedStage(),'pair-md03.inp','preview follows the newly added stage');
+    assert.match((await stageState()).content,/ENSEMBLE NVE/);
+    await change('[data-md-stage-row]:last-child input','');
+    assert.equal((await stageState()).disabled,true);
+    assert.equal((await stageState()).content,'');
+    await change('[data-md-stage-row]:last-child input',20);
+    assert.equal(await selectedStage(),'pair-md03.inp','correcting an invalid row keeps its preview');
+    await change('[data-md-stage-row] input',40);
+    assert.equal(await selectedStage(),'pair-md02.inp','preview follows the edited stage');
+    assert.match((await stageState()).estimate,/第 1 段.*第 2 段.*第 3 段/s);
+    const row=n=>'[data-md-stage-row]:nth-child('+(n-1)+')';
+    const action=(n,key)=>row(n)+' [data-md-stage-action='+key+']';
+    const act=(n,key)=>call(s=>document.querySelector(s).click(),action(n,key));
+    const blocked=(n,key)=>call(s=>document.querySelector(s).disabled,action(n,key));
+    assert.ok(await blocked(2,'earlier'));
+    assert.ok(await blocked(3,'later'));
+    await call(s=>document.querySelector(s).focus(),action(2,'duplicate'));
+    for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',{
+      type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r'}:{})});
+    assert.equal((await stageState()).count,3);
+    assert.ok(await call(s=>document.activeElement===document.querySelector(s),row(3)+' select'));
+    assert.equal(await selectedStage(),'pair-md03.inp');
+    await change(row(3)+' input',8);
+    await change(row(3)+' label:nth-child(3) input',525);
+    assert.match((await stageState()).timing,/30–34 fs/);
+    assert.match((await stageState()).content,/TEMPERATURE \[K\] 525/);
+    await act(3,'earlier');
+    assert.equal(await selectedStage(),'pair-md02.inp');
+    assert.match((await stageState()).timing,/10–14 fs/);
+    assert.match((await stageState()).content,/RESTART_FILE_NAME pair-md01\.restart/);
+    await act(2,'later');await act(3,'later');
+    assert.equal(await selectedStage(),'pair-md04.inp');
+    assert.match((await stageState()).timing,/40–44 fs/);
+    assert.match((await stageState()).status,/pair-md03\.restart.*STEP_START_VAL 20/);
+    assert.match((await stageState()).content,/RESTART_FILE_NAME pair-md03\.restart/);
+    assert.ok(await blocked(4,'later'));
+    await act(4,'remove');
+    assert.equal(await selectedStage(),'pair-md03.inp');
+    await change(row(2)+' input','');
+    await act(2,'duplicate');
+    assert.equal(await call(s=>document.querySelector(s).value,row(3)+' input'),'');
+    assert.ok((await stageState()).disabled);
+    assert.equal(await call(()=>document.querySelector('.cp2k-stage-period').textContent),'');
+    await act(3,'remove');
+    await change(row(2)+' input',40);
+    assert.equal(await preview(),active);
+    for(let n=4;n<=8;n++)await act(n-1,'duplicate');
+    assert.ok(await call(()=>document.querySelector('[data-add-stage]').disabled));
+    assert.ok(await blocked(2,'duplicate'));assert.ok(await blocked(8,'duplicate'));
+    assert.equal(await selectedStage(),'pair-md08.inp');
+    assert.equal((await stageState()).count,7);
+    for(let n=8;n>=4;n--)await act(n,'remove');
+    assert.equal((await stageState()).count,2);
+    assert.equal(await blocked(2,'duplicate'),false);
+    for (const [width,height] of [[320,640],[390,640],[960,700],[1360,900]]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+      for (const mode of ['dark','light']) for (const lang of ['zh','en']) {
+        const info=await call(async(selector,mode,lang)=>{
+          document.documentElement.dataset.theme=mode;
+          window.rdtLocale.setLanguage(lang);
+          await new Promise(requestAnimationFrame);
+          const p=document.querySelector(selector);
+          p.scrollIntoView({block:'start'});
+          const nodes=[p,p.parentElement,...p.querySelectorAll('.cp2k-builder-grid,.cp2k-stage-actions,.cp2k-stage-actions button,[role=status],pre')];
+          return {overflow:nodes.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className),
+            text:p.innerText,velocity:document.querySelector('[data-cp2k-initial]').innerText,
+            single:document.querySelector('.cp2k-builder-raw h3').textContent,
+            policy:document.querySelector('[data-parameter-policy=cp2k] > summary').textContent};
+        },panel,mode,lang);
+        assert.deepEqual(info.overflow,[],[width,height,mode,lang].join('/'));
+        assert.match(info.text,/40 fs.*NVT 300 K.*NVT 450 K.*NVE/);
+        assert.equal(info.single,lang==='zh'?'单段输入预览':'Single-run input preview');
+        assert.match(info.policy,lang==='zh'?/参数来源.*所列文本/:/Parameter sources.*Listed text/);
+        assert.match(info.velocity,lang==='zh' ? /最大速率/ : /Max speed/);
+        if (lang==='en') assert.doesNotMatch(info.text,/\p{Script=Han}/u);
+        assert.equal(await preview(),active);
+        if (width===1360 && mode==='light' && lang==='zh' || width===390 && mode==='dark' && lang==='en')
+          await shot(width+'-'+lang);
+      }
+    }
+    await call(s=>document.querySelector(s).click(),row(2)+' .cp2k-stage-period');
+    assert.equal(await selectedStage(),'pair-md02.inp');
+    assert.ok(await call(s=>document.activeElement===document.querySelector(s),panel+' > label select'));
+    assert.match((await stageState()).timing,/10–30 fs/);
+    await call(()=>document.querySelector('[data-md-stage-back]').click());
+    assert.ok(await call(s=>document.activeElement===document.querySelector(s),row(2)+' select'));
+    await change(panel+' > label select','pair-md01.inp');
+    assert.ok(await call(()=>document.querySelector('[data-md-stage-back]').hidden));
+    await change(panel+' > label select','pair-md03.inp');
+    const last=await stageState();
+    if (process.env.RDT_MD_STAGE_SHOTS) {
+      await call(s=>document.querySelector(s).click(),row(3)+' .cp2k-stage-period');
+      await shot('preview');
+    }
+    assert.match(last.timing,/30–40 fs.*0–20.*10 fs/);
+    assert.match(last.total,/80 steps · 40 fs/);
+    assert.match(last.status,/pair-md02\.restart.*STEP_START_VAL 40/);
+    assert.match(last.content,/ENSEMBLE NVE/);
+    assert.doesNotMatch(last.content,/&THERMOSTAT|&VELOCITY\b/);
+    const archive=await call(async()=>{
+      document.querySelector('[data-export-stages]').click();
+      await new Promise(requestAnimationFrame);
+      return fixture.cp2kMd;
+    });
+    assert.equal(archive.name,'pair-md-stages.zip');
+    assert.deepEqual(archive.files.map(f=>f.name),['pair-md01.inp','pair-md02.inp','pair-md03.inp','stages.json','README.txt']);
+    assert.match(archive.files[0].text,/&VELOCITY\b/);
+    assert.match(archive.files[1].text,/TEMPERATURE \[K\] 450/);
+    assert.equal(archive.files[2].text,last.content);
+    await cdp.eval('window.rdtLocale.setLanguage("zh")');
+    assert.equal((await exportOne('导出 .inp')).text,active);
+    await tab('项目导出');
+    assert.deepEqual(await exportOne('导出完整项目 ZIP'),project);
+    await tab('计算参数');
+    assert.equal((await stageState()).content,last.content);
+    assert.equal(await change(velocity,'default'),ordinary);
+    await call(()=>document.querySelector('[data-md-stage-row]:last-child [data-md-stage-action=remove]').click());
+    assert.equal((await stageState()).count,1);
+    const togglePlan=()=>call(async selector=>{
+      const p=document.querySelector(selector);
+      const toggled=new Promise(resolve=>p.addEventListener('toggle',resolve,{once:true}));
+      p.querySelector('summary').click();await toggled;
+    },panel);
+    const field=key=>'[data-cp2k-field='+key+']';
+    const bath='[data-input-group=bath]';
+    const visible=s=>call(s=>!!document.querySelector(s).getClientRects().length,s);
+    const readStages=()=>call(async()=>{
+      const {batchArchive,readStoredArchive}=await import('/structure/batch.mjs');
+      const button=document.querySelector('[data-export-stages]');
+      if (!button.getClientRects().length || button.disabled) throw Error('Cannot save plan');
+      fixture.cp2kMd=null;
+      button.click();
+      await new Promise(requestAnimationFrame);
+      const zip=batchArchive(fixture.cp2kMd.files);
+      const files=readStoredArchive(new Uint8Array(await zip.arrayBuffer()));
+      return Object.fromEntries([...files].map(([name,bytes])=>[name,new TextDecoder().decode(bytes)]));
+    });
+    await call(s=>document.querySelector(s+' summary').click(),bath);
+    await change(field('thermostatTime'),0);
+    await change(field('thermostatType'),'NOSE');
+    await change(field('noseMts'),3);
+    await change(field('noseTime'),123);
+    const standalone=await change(field('ensemble'),'NVE');
+    assert.doesNotMatch(standalone,/&THERMOSTAT|NOSE/);
+    assert.match(await call(s=>document.querySelector(s+' summary').textContent,bath),/后续 NVT/);
+    assert.ok(await visible(field('noseMts')));
+    const mixed=await readStages();
+    assert.doesNotMatch(mixed['pair-md01.inp'],/&THERMOSTAT|NOSE/);
+    assert.match(mixed['pair-md02.inp'],/TYPE NOSE\s+&NOSE\s+LENGTH \d+\s+MTS 3\s+TIMECON \[fs\] 123/);
+    assert.equal(JSON.parse(mixed['stages.json']).stages[1].thermostat,'NOSE');
+    assert.equal(await change(field('noseMts'),0),standalone);
+    const broken=await stageState();
+    assert.ok(broken.disabled);assert.equal(broken.content,'');assert.match(broken.status,/MTS/);
+    assert.ok(await visible(field('noseMts')+'[aria-invalid=true]'));
+    assert.equal((await exportOne('导出 .inp')).text,standalone);
+    await change(row(2)+' select','NVE');
+    assert.equal(await visible(bath),false);
+    assert.equal(await call(s=>document.querySelector(s).hasAttribute('aria-invalid'),field('noseMts')),false);
+    assert.doesNotMatch((await readStages())['pair-md02.inp'],/&THERMOSTAT|NOSE/);
+    await call(()=>document.querySelector('[data-add-stage]').click());
+    assert.ok(await visible(field('noseMts')));assert.ok((await stageState()).disabled);
+    await call(s=>document.querySelector(s).click(),action(3,'remove'));
+    assert.equal(await visible(bath),false);assert.equal((await stageState()).disabled,false);
+    await change(row(2)+' select','NVT');
+    await change(field('noseMts'),3);
+    assert.deepEqual(await readStages(),mixed);
+    await change(field('thermostatType'),'CSVR');
+    assert.ok(await visible(field('thermostatTime')));assert.ok((await stageState()).disabled);
+    await change(field('thermostatTime'),42);
+    assert.match((await readStages())['pair-md02.inp'],/TYPE CSVR\s+&CSVR\s+TIMECON \[fs\] 42/);
+    await togglePlan();assert.equal(await visible(bath),false);
+    await togglePlan();assert.ok(await visible(field('thermostatTime')));
+    await change(field('thermostatType'),'NOSE');
+    assert.deepEqual(await readStages(),mixed);
+    await togglePlan();
+    assert.equal(await cdp.eval('document.querySelector(".cp2k-builder-raw h3").textContent'),'输入预览');
+  } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    await call(theme=>{
+      if (theme) document.documentElement.dataset.theme=theme;
+      else delete document.documentElement.dataset.theme;
+      window.rdtLocale.setLanguage('zh');
+      delete fixture.cp2kMd;
+    },theme);
+    await close();
+  }
+  console.log('PASS: CP2K frame velocity, missing POTIM, restart conflict, stage inputs and independent archive (16 layouts, in-memory save).');
 }

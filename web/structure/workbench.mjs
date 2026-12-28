@@ -21,7 +21,7 @@ import {mountLammpsPropertyPanel} from './lammps-property-panel.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountTaskDeck} from './task-deck.mjs';
 import {icon,mountWorkbenchShell} from './workbench-shell.mjs';
-import {mountViewCube,viewDirection} from './visual/view-cube.mjs';
+import {mountViewCube,mountOrientationGuide} from './visual/view-cube.mjs';
 import {lightingFor,loadSurface,mountSurfaceEditor,surfaceDefaults} from './surface-editor.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountRdfPanel} from './rdf-panel.mjs';
@@ -391,7 +391,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   indexStatus.setAttribute('role', 'status');
   indexStatus.hidden = true;
   const readTools=el('div','swb-toolbar swb-read-tools');
-  const partialNotice=el('span','swb-hint','仅含已索引帧，非全量');
+  const partialNotice=el('span','swb-hint rd-caution','仅含已索引帧，非全量');
   const indexCancel=button('取消索引',()=>void changeIndex(true),'swb-index-cancel');
   const indexRetry=button('重新索引',()=>void changeIndex(false),'swb-index-retry');
   const frameCancel=button('取消读帧',cancelFrameRead,'swb-frame-cancel');
@@ -430,7 +430,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const historyActions=el('div','swb-toolbar');
   historyActions.append(restoreInitial);
   historyPane.append(historyHeader,
-    el('p','swb-hint','从较早的步骤开始新操作会替换后续历史。'),
+    el('p','swb-hint rd-caution','从较早的步骤开始新操作会替换后续历史。'),
     historyList,historyActions);
   undo.setAttribute('aria-keyshortcuts','Control+Z Meta+Z');
   redo.setAttribute('aria-keyshortcuts','Control+Y Control+Shift+Z Meta+Shift+Z');
@@ -501,6 +501,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     rotatePan.textContent=pan ? '拖动：平移' : '拖动：旋转';
     icon(rotatePan,pan ? 'move' : 'rotate',rotatePan.textContent);
     viewport.setPanMode(pan);
+    updateGestureHint();
   }
   rotatePan.setAttribute('aria-pressed', 'false');
   const cellToggle = input('checkbox', {checked:appearance.cell.visible});
@@ -511,39 +512,21 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   });
   const projection = choices([['perspective','透视'], ['orthographic','正交']]);
   projection.addEventListener('change', () => renderVisual());
-  // Preserve 0–2 for direct lattice vectors and 3–5 for reciprocal normals.
-  const direction=choices([['','选择方向'],
-    ['0','从 +a 看（右）'],['-a','从 −a 看（左）'],
-    ['1','从 +b 看（上）'],['-b','从 −b 看（下）'],
-    ['2','从 +c 看（前）'],['-c','从 −c 看（后）'],
-    ['3','(100) 晶面法向 a*'],['-3','(−100) 晶面法向 −a*'],
-    ['4','(010) 晶面法向 b*'],['-4','(0−10) 晶面法向 −b*'],
-    ['5','(001) 晶面法向 c*'],['-5','(00−1) 晶面法向 −c*'],
-    ['X','从 +X 看（右）'],['-X','从 −X 看（左）'],
-    ['Y','从 +Y 看（上）'],['-Y','从 −Y 看（下）'],
-    ['Z','从 +Z 看（前）'],['-Z','从 −Z 看（后）']
-  ]);
-  const cartesianView=value=>AXES.indexOf(value.replace(/^-/,''));
-  const cellDirections=[...direction.options].filter(item=>item.value && cartesianView(item.value)<0);
-  direction.addEventListener('change',()=>{
-    const value=direction.value;
-    direction.value=''; // Allow reapplying the same preset after a drag.
-    orientView(value);
+  const viewCube=mountViewCube({el,button,choices,input,
+    turn:(axis,angle)=>cameraAction(()=>viewport.rotateAboutScreenAxis(axis,angle))
   });
-  const viewCube=mountViewCube({el,button,choices,look:orientView});
-  function orientView(value) {
-    const frame=editReview?.showFrame ? editReview.frame : active();
-    if (!value || !frame) return;
-    const vector=viewDirection(value,rotationCell(frame));
-    if (!vector) {message('当前结构没有有效晶胞，请选择 X、Y 或 Z 方向。',true);return;}
-    // lookAlong takes the direction from the model center to the observer.
-    cameraAction(()=>viewport.lookAlong(vector));
-  }
+  const viewGuide=mountOrientationGuide({el,field,input,choices,button,
+    current:()=>{
+      const frame=editReview?.showFrame?editReview.frame:active();
+      return {orientation:viewport.camera().orientation,cell:rotationCell(frame),enabled:Boolean(frame)};
+    },
+    apply:orientation=>cameraAction(()=>viewport.setCamera({...viewport.camera(),orientation}))
+  });
   // Numeric values in saved sessions are the original screen-relative axes.
   const rotationAxis=choices([
-    ['X','结构 X'],['Y','结构 Y'],['Z','结构 Z'],
-    ['a','晶胞 a'],['b','晶胞 b'],['c','晶胞 c'],
-    ['0','屏幕 X'],['1','屏幕 Y'],['2','屏幕 Z']
+    ['X','笛卡尔轴 X'],['Y','笛卡尔轴 Y'],['Z','笛卡尔轴 Z'],
+    ['a','晶格方向 a'],['b','晶格方向 b'],['c','晶格方向 c'],
+    ['0','屏幕水平轴 X'],['1','屏幕竖直轴 Y'],['2','屏幕朝外轴 Z']
   ]);
   function rotationCell(frame) {
     if (!frame?.cell) return;
@@ -902,8 +885,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     rotatePan.title=box ? '切回点选可切换左键旋转与平移。' : rotatePan.textContent;
     pickPoint.setAttribute('aria-pressed',String(!box));
     pickBox.setAttribute('aria-pressed',String(box));
-    hint.textContent=box ? '拖动框选 · Shift 拖动追加 · 右键拖动平移 · Delete 隐藏所选'
-      : '拖动旋转 · Shift / 右键拖动平移 · Shift 点选多个原子或键 · 滚轮缩放';
+    updateGestureHint();
+  }
+  function updateGestureHint() {
+    if (canvasUnavailable) return;
+    gesture.textContent=boxPicking ? '拖动框选 · Shift 追加' : dragPan ? '拖动平移 · Shift 多选' : '拖动旋转 · Shift 多选';
   }
   for (const control of [pickPoint,pickBox]) control.addEventListener('click',()=>{
     if (editReview) cancelEditPreview();
@@ -928,10 +914,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const fitView=button('适应窗口', () => cameraAction(()=>viewport.fit()));
   const resetCamera=button('重置视图', () => cameraAction(()=>viewport.reset()));
   cameraControls.append(pickTools,rotatePan,zoomIn,zoomOut,fitView,resetCamera,historyTools);
-  displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察',direction,'从所选方向朝结构中心看。右、左、上、下、前、后是参考方位，不是当前屏幕方向。a/b/c 沿晶胞矢量，斜晶胞中不一定垂直于对应晶面。X/Y/Z 是笛卡尔轴。'),
+  displayControls.append(field('显示模式', renderMode), field('投影', projection),
     field('旋转轴',rotationAxis,'轴线穿过当前旋转中心，平移时中心随结构移动。结构 X/Y/Z 是笛卡尔轴，晶胞 a/b/c 沿晶格矢量。屏幕 X/Y/Z 分别向右、向上、指向观察者。正角按右手定则旋转，负角反向。'),
     customAngleField,rotateFixed);
-  const hint=el('p','swb-hint swb-view-hint');
+  const hint=el('p','swb-hint swb-view-hint'),gesture=el('span');
+  hint.append(gesture);
+  help.add(gesture,()=>{
+    const note=boxPicking ? '拖动框选 · Shift 拖动追加 · 右键拖动平移 · Delete 隐藏所选'
+      : dragPan ? '拖动平移 · Shift 点选多个原子或键 · 滚轮缩放'
+      : '拖动旋转 · Shift / 右键拖动平移 · Shift 点选多个原子或键 · 滚轮缩放';
+    return win.rdtLocale?.text(note)??note;
+  });
   const legend = el('details', 'swb-legend'); legend.open = true;
   const legendElements = el('ul', 'swb-legend-list');
   const fixedLegend = el('p', 'swb-hint swb-fixed-key', '有固定轴（含部分固定）');
@@ -1027,7 +1020,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const atomNumberElement=choices([['','全部元素']]);
   atomNumberMode.dataset.rs='atom-number-mode';atomNumberElement.dataset.rs='atom-number-element';
   const numberControls=el('div','swb-toolbar'),numberFilter=field('编号元素',atomNumberElement);
-  const numberHint=el('p','swb-hint','按当前结构顺序从 1 编号，不是原子 ID。隐藏不重排，镜像沿用原号。过密或被遮挡时省略，每幅最多 300 个。');
+  const numberHint=el('p','swb-hint rd-reading-line');
+  const numberRule=el('span','','结构序号从 1 开始，区别于原子 ID。');
+  help.add(numberRule,'按当前结构顺序从 1 编号，不是原子 ID。隐藏不重排，镜像沿用原号。过密或被遮挡时省略，每幅最多 300 个。');
+  numberHint.append(numberRule,el('strong','rd-key','最多 300 个'));
   numberFilter.hidden=numberHint.hidden=true;
   numberControls.append(field('显示原子序号',atomNumberMode),numberFilter);
   for (const node of [atomNumberMode,atomNumberElement]) node.addEventListener('change',()=>renderVisual());
@@ -1118,7 +1114,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const imageExportOptions = el('div', 'swb-toolbar swb-output-grid');
   const imageFormat = choices([['png','PNG'],['tiff','TIFF'],['svg','SVG'],...(win.rdtNative?.saveAnalysisPdf ? [['pdf','PDF']] : [])]);
   const vectorFormat=()=>['svg','pdf'].includes(imageFormat.value);
-  const vectorNote=el('p','swb-hint swb-vector-note','SVG/PDF 会省略景深和接触阴影；需完整光影请选择 PNG 或 TIFF。');
+  const vectorNote=el('p','swb-hint swb-vector-note rd-caution','SVG/PDF 会省略景深和接触阴影；需完整光影请选择 PNG 或 TIFF。');
   const previewVector=button('预览矢量图',previewVectorImage);
   const vectorDialog=el('dialog','swb-vector-dialog');
   const vectorImage=el('img');vectorImage.alt='矢量图预览';
@@ -1198,6 +1194,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     },onUnavailable:()=>{
     canvasUnavailable = true;
     toggleCanvasTools.disabled=true;
+    hint.classList.remove('swb-view-hint');
+    hint.classList.add('rd-error');
+    hint.setAttribute('role','alert');
     hint.textContent = '三维画布不可用。可用原子序号选择原子，继续查看、编辑和导出。';
     controls.hidden = true;
   }});
@@ -1376,7 +1375,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     onRestore:index=>restoreAtoms([index]),
     onRestoreImages:restoreOutsideRows});
   atomTable.append(tableControls,tableSelection,atomRows.node,
-    el('p','swb-hint','删除会从工作副本和结构导出移除原子。'));
+    el('p','swb-hint rd-caution','删除会从工作副本和结构导出移除原子。'));
   function onAtomFilter() {
     atomRows.resetPages();
     marks=[]; renderMeasure();
@@ -1483,8 +1482,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     });
   });
   lookLocal.dataset.localPlane='look';
-  localTools.append(el('p','swb-hint','依次选 A、B、C 定面，D 测高度。正法向为 AB × AC；交换 B、C 会反转正负。直接坐标使用所选镜像，MIC 以 A 为准展开其余三点。'),
-    localDetails,lookLocal);
+  const localIntro=el('div','swb-hint rd-reading-line');
+  localIntro.append(el('span','','依次选 A、B、C 定面，D 测高度。'),
+    win.rdtReading.hint('方向与周期',['正法向为 AB × AC。交换 B、C 会反转正负。直接坐标使用所选镜像，MIC 以 A 为准展开其余三点。',
+      'The positive normal is AB × AC. Swap B and C to flip its sign. Direct mode uses the selected images. MIC unwraps the other three sites around A.']));
+  localTools.append(localIntro,localDetails,lookLocal);
   measurePanel.append(measureRow,measurePick,measureOut,localTools,pins.panel);
   const coordinationPanel = el('details', 'swb-bond-settings swb-coordination');
   const coordinationForm = el('form', 'swb-toolbar');
@@ -1550,9 +1552,30 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const compareDraftButton=button('对照原始结构',()=>comparison.showDraft());
   const changeReport=button('结构差异报告',showChanges,'rs-changes-open');
   const editReport=button('结构差异报告',showChanges,'rs-changes-open');
-  draftTools.append(editReport);
-  function currentWorkingCopy() {
-    return editable() && !editReview && {original:draft.original,frame:draft.frame,
+  let feedbackView,feedbackOn=false,feedbackGeneration=0;
+  const feedbackToggle=button('实时试算',async()=>{
+    const generation=++feedbackGeneration;
+    feedbackOn=!feedbackOn;
+    feedbackToggle.setAttribute('aria-pressed',String(feedbackOn));
+    if(!feedbackOn){feedbackView?.dispose();feedbackView=null;return;}
+    try{
+      const {mountFeedback}=await import('./potential-feedback.mjs');
+      if(disposed||generation!==feedbackGeneration)return;
+      feedbackView=mountFeedback({doc,el,button,host:draftTools,selectAtom,english:englishAudit,
+        getFrame:()=>editable()&&!editReview?active():null});
+    }catch(error){
+      if(disposed||generation!==feedbackGeneration)return;
+      feedbackOn=false;feedbackToggle.setAttribute('aria-pressed','false');message(errorText(error),true);
+    }
+  },'swb-feedback-toggle');
+  feedbackToggle.setAttribute('aria-pressed','false');
+  help.add(feedbackToggle,'编辑副本后自动更新势能和最大力。只使用本机已安装的势，关闭后停止计算。');
+  draftTools.append(editReport,feedbackToggle);
+  function currentWorkingCopy({framesOnly=false}={}) {
+    if (!editable() || editReview) return null;
+    const frames={original:draft.original,frame:draft.frame,ordinal:draft.ordinal};
+    if (framesOnly) return frames;
+    return {...frames,
       replicaIds:expansion() && new Set([...expansion().copyIds.values()].flat().map(String)),
       removedIds:new Set([...draft.removed.keys()].map(String))};
   }
@@ -1575,7 +1598,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const inputTips={
     cp2k:'CP2K 9.1 可设置 D3 阻尼、优化器和 OT/SCF，固定 A/B 预览。打开输入实验室核对参数、设计 SCF 试算、复核收敛或筛选标注构型。',
     vasp:'VASP 默认 5.4.4：可设对称性容差及 Γ 点有限差分振动。只列 POTCAR 清单。',
-    lammps:'LAMMPS 参考 22Jul2025 Update 4。可设置异类对 LJ 覆盖或分数坐标轨迹，选择「组合模拟」编排阶段、核对编译包和修正冲突。PPPM 需要 KSPACE 包，结构单独保存。'
+    lammps:'LAMMPS 参考 22Jul2025 Update 4。可设异类对 LJ 覆盖或分数坐标轨迹。可从单项创建组合，逐段核对温压、采样与编译包。PPPM 需要 KSPACE 包，结构单独保存。'
   };
   function inputButtons() {
     return Object.fromEntries(Object.entries(inputLabels).map(([engine,label])=>{
@@ -1591,7 +1614,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const calculationActions=el('div','swb-toolbar');
   calculationActions.append(...Object.values(calculationInputButtons));
   const calculationHint='使用当前帧或编辑副本生成输入。可固定 A/B 快照，逐文件比较、筛选或查找差异。不会修改源结构或提交作业。';
-  const calculationCard=toolCard('计算输入',[el('p','swb-hint',calculationHint),calculationActions]);
+  const calculationCard=toolCard('计算输入',[el('p','swb-hint','基于当前帧或编辑副本，不提交作业。'),calculationActions]);
   calculationCard.hidden=Object.values(calculationInputButtons).every(node=>node.hidden);
   help.add(calculationCard.firstElementChild,calculationHint);
   let calculationRequest=0,closeCalculationInput;
@@ -1602,11 +1625,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     stopPlayback();
     const request=++calculationRequest;
     try{
-      const {showEnergyCalculator}=await import('./energy-calculator-view.mjs');
+      const {showQuickPotential}=await import('./potential-quick.mjs');
       if(request!==calculationRequest||!guardInput(frame))return;
       closeCalculationInput?.();
-      const dialog=showEnergyCalculator({doc,frame,session:energySession,save:onExportAnalysis,
-        original:draftView?currentWorkingCopy()?.original:null,
+      const dialog=showQuickPotential({doc,frame,session:energySession,save:onExportAnalysis,
+        selectedIndices:[...selectedAtomIndices()],
+        lockBasis:latticeConstraints?'lattice':'cartesian',lammpsUnits:frame.sourceUnits,
+        onChild:child=>{closeCalculationInput=()=>child.close();},
+        onApply:next=>{
+          if(request!==calculationRequest||!guardInput(frame))
+            throw Error(englishAudit()?'The input changed. Start a new calculation.':'来源已变化，请重新计算。');
+          if(!draftView&&draft?.edited)
+            throw Error(englishAudit()?'Return to your edited working copy first.':'请先返回已有的编辑副本进行试算。');
+          if(!draftView)copyFrame();
+          if(!editable())return false;
+          change(next,selected,marks,false,englishAudit()?'Apply relaxed geometry':'应用通用势优化结构',{fit:true});
+        },
+        original:draftView?currentWorkingCopy({framesOnly:true})?.original:null,
         sourceLabel:draftView?(englishAudit()?'Working copy':'当前工作副本'):undefined});
       closeCalculationInput=()=>dialog.close();
     }catch(error){
@@ -1616,10 +1651,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const energyShortcut=button('通用势试算',showEnergy,'swb-input-energy');
   energyShortcut.setAttribute('aria-haspopup','dialog');
   calculationActions.append(energyShortcut);
-  const energyHint='使用内置 NEP89 与 MatterSim 1M 计算能量和力，扫描体积并比较压力与静态焓。';
+  const energyHint='对当前结构试算能量和力，或指定外压预优化。确认后应用到工作副本，可撤销。';
   const energyButton=button('打开能量与力计算器',showEnergy,'swb-energy-open');
   energyButton.setAttribute('aria-haspopup','dialog');
-  const energyCard=toolCard('能量与力计算器',[el('p','swb-hint',energyHint),energyButton]);
+  const energyCard=toolCard('能量与力计算器',[el('p','swb-hint','能量、力与外压预优化。应用前会请你确认。'),energyButton]);
   help.add(energyShortcut,energyHint);
   help.add(energyButton,energyHint);help.add(energyCard.firstElementChild,energyHint);
   async function showFrameInput(engine) {
@@ -1727,7 +1762,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if(editReview){message('请先确认或取消结构预览。',true);return;}
       if (vacuum.get()) return message('制作动画前请先关闭真空压缩。',true);
       const view=viewport.publicationView(),base=view.settings,plane=activePlane();
-      const config={wrap:appearance.wrap,section:illustrations.capture().section,
+      const illustrationState=illustrations.capture();
+      const config={wrap:appearance.wrap,section:illustrationState.section,
+        visualOnly:illustrationState.visualOnly,planes:illustrationState.planes,
         plane:plane?{indices:plane.indices,level:plane.level,lower:plane.lower,upper:plane.upper,mode:layerMode.value,show:showPlane.checked}:null,
         wet:{...appearance.fixedLayer},range:periodicRange,keepOnly:outsideMode.value==='kept',
         edges:boundary.enabled&&outsideMode.value!=='kept'?boundary:null,outside:outside.entries(),
@@ -1815,7 +1852,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     getSelection:selectedAtomIndices,replaceSelection:replaceAtomSelection,original:isOriginalTrajectory,sessionKey,
     fingerprint:source.fingerprint,sourceFormat:source.format,
     compute:source.computeParticleProperties && ((frame,settings) => runAnalysis(source.computeParticleProperties,frame,settings,lammpsSettings)),
-    cancel:source.cancelParticleProperties,
+    cancel:source.cancelParticleProperties,exportData:onExportAnalysis,isDraft:()=>draftView,
     onChange:() => { renderMeasure(); rememberDisplay(); },
     onTrace:isTrajectory ? () => {
       revealInspector(paths.panel); paths.panel.closest('.swb-tool-group').open = true; paths.openWithSelection();
@@ -1841,8 +1878,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const before=pickHistoryState();
       clearSceneSelection();selected=-1;setAtomChecks(indices,true,undefined,before);renderAtom();renderVisual();
     },redraw:()=>{if(active())renderVisual();},save:onExportAnalysis,saveChart:onChart};
-  const environment=mountEnvironment({...siteAnalysis,claim:()=>network.pause()});
+  const getSiteSegments=()=>source.getNetworkSegments?.()??source.getLammpsSegments?.();
+  const environment=mountEnvironment({...siteAnalysis,claim:()=>network.pause(),getSegments:getSiteSegments});
   const network=mountNetwork({...siteAnalysis,claim:()=>environment.pause(),api:source.researchApi,track:source.trackNetwork,
+    getSegments:getSiteSegments,
     cutoffs:()=>({uniform:uniformCutoff[unitKey()],overrides:[...cutoffs()]})});
   const particleInfo = el('div','swb-view-particle');
   particleInfo.append(selectionTools.legend,selectionTools.pickedInfo,environment.badge,network.badge);
@@ -1855,6 +1894,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   paths.panel.hidden = !isTrajectory;
   msd.panel.hidden = !isTrajectory;
   const trajectoryEventPanel=mountTrajectoryEvents({...mountControls,frame:()=>sourceFrame,available:()=>count,read:readAdjustedFrame,
+    computeEvents:source.computeTrajectoryEvents && ((settings,progress,signal)=>
+      runAnalysis(source.computeTrajectoryEvents,settings,lammpsSettings,progress,signal)),
     getSegments:()=>source.getLammpsSegments?.(),
     currentIndex:()=>draftView ? undefined : ordinal,
     selected:()=>draftView ? [] : [...checkedAtoms].map(index=>sourceFrame?.atoms[index]).filter(Boolean),
@@ -1883,6 +1924,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     })});
   trajectoryEventPanel.panel.hidden=!isTrajectory;
   const solventShell=mountSolventShell({...siteAnalysis,changed:()=>sourceFileChanged,
+    computeShell:source.computeSolventShell && ((settings,progress,signal)=>
+      runAnalysis(source.computeSolventShell,settings,lammpsSettings,progress,signal)),
     segments:()=>source.getLammpsSegments?.(),current:()=>draftView?undefined:ordinal,
     selected:()=>draftView||!sourceFrame?[]:[...selectedAtomIndices()].map(i=>sourceFrame.explicitIds?sourceFrame.atoms[i]?.id:i+1),
     seek:index=>{
@@ -1919,9 +1962,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     getPick:()=>({bond:wrapForDisplay(active()).moved ? null : selectedBond,site:selected}),
     prepare:()=>{stopPlayback();clearScrub();return Boolean(active()&&!loading&&!editReview);}});
   const spectraPanel=spectraLink?.panel;
-  const comparison = mountComparison({...mountControls,offline,available:() => count,current:() => ordinal,
-    read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
-    getSegments:()=>source.getLammpsSegments?.(),indexing:()=>indexing,
+  const comparison = mountComparison({...mountControls,offline,sourceIsLammps,available:() => count,current:() => ordinal,
+    read:readAdjustedFrame,openExternal:source.openComparison,openFile:source.openComparisonFile,
+    stepAt:source.stepAt,nearestStep:source.nearestStep,
+    readClocks:source.readClocks,getClockUnits:()=>lammpsSettings.companion?.units,
+    getSegments:()=>source.getLammpsSegments?.(),indexing:()=>indexing,indexError:()=>source.indexError,
     adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
     workingCopy:currentWorkingCopy});
   const symmetry = mountSymmetryPanel({...mountControls,frame:active,run:source.identifySymmetry,onChange:renderAtomTable,
@@ -1971,6 +2016,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   win.addEventListener('rdt-language-change',renderAudit);
   win.addEventListener('rdt-language-change',refreshHistoryLanguage);
+  win.addEventListener('rdt-language-change',viewGuide.sync);
   const batchStop = button('停止批量导出',() => batchJob?.abort()); batchStop.hidden = true;
   batchSettings.append(field('范围依据',batchMode,'按轨迹记录的步号筛选区间内已索引的帧。文件名使用从 1 开始的帧序号。'),
     batchStartCaption,batchEndCaption,field('导出间隔 (帧)',batchStride,'例如填 2，每隔一帧导出一次。'),
@@ -1986,7 +2032,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const reportLines = el('textarea'); reportLines.readOnly = true; reportLines.rows = 6;
   reportLines.setAttribute('aria-label','批量导出文件清单');
   batchReport.append(el('summary','','查看成功、跳过与失败的文件'), reportLines);
-  batchForm.append(el('p','swb-hint swb-export-source','批量导出读取原始轨迹帧。当前编辑副本请使用「导出当前帧」。'),
+  batchForm.append(el('p','swb-hint swb-export-source rd-caution','批量导出读取原始轨迹帧。当前编辑副本请使用「导出当前帧」。'),
     batchSettings,checkpointStatus,batchOutput,auditLines,fillButton,batchReview,batchReport);batchPanel.append(batchTitle,batchForm);
   batchPanel.hidden = !isTrajectory || !onExportBatch;
   help.add(batchTitle,offline ? '按当前格式和精度逐帧保存到所选本地目录。' : '按现有的格式、小数位数和保存位置，每帧写成一个结构文件。远程导出保存在源目录。');
@@ -2235,25 +2281,27 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     waterLayer:{label:'显式水层与电解质',short:'显式水层',hint:'为薄膜生成初始水层和可选的 NaCl 离子对。',keywords:'water electrolyte NaCl 界面 电解液',target:water.panel},
     preflight:{label:'导出前体检',hint:'核对当前结构的晶胞、近接、边界和格式限制。',keywords:'geometry export validation POSCAR CP2K KPOINTS POTCAR',target:preflight.panel},
     interfaceMatch:{label:'双材料界面匹配',short:'界面匹配',hint:'对比面内超胞—失配、应变和原子数。',keywords:'interface slab lattice epitaxy 界面 失配',target:matching.panel},
-    selection:{label:'按条件选择原子',short:'原子选择集',hint:'在原子表按元素、晶层或属性替换当前选择，也可保存选择集。',target:selectionTools.panel},
+    selection:{label:'按条件选择原子',short:'原子选择集',hint:'在原子表按元素、晶层或属性替换当前选择，也可保存选择集。',
+      keywords:'相对参考帧位移 逐原子位移 位移加速 位移着色 位移 DAT 逐原子配位数 局部配位数 配位数直方图 配位着色 配位数 DAT per-atom coordination local coordination coordination histogram coordination coloring Rust/Wasm atomic displacements per-atom displacement accelerated displacement displacement coloring',
+      target:selectionTools.panel},
     atomColors:{label:'手动着色',hint:'为当前选择的原子指定颜色。清空选择不会清除颜色。',target:selectionTools.colorPanel},
     vacuum:{label:'真空压缩',hint:'沿识别出的真空层法向压缩留白。显示厚度必须小于实际真空厚度。',keywords:'slab vacuum',target:vacuum.panel},
-    paths:{label:'原子迁移轨迹线',hint:'沿原子 ID 追踪迁移路径和跨周期位移。',target:paths.panel,disabled:() => !isTrajectory},
+    paths:{label:'原子迁移轨迹线',hint:'沿原子 ID 追踪迁移路径和跨周期位移。',keywords:'原子轨迹 轨迹线 原子路径 迁移路径 原子追踪 原子跟踪 跨周期追踪 路径加速 Rust/Wasm atom paths atomic trajectories migration paths atom tracking track atoms trajectory lines accelerated paths',target:paths.panel,disabled:() => !isTrajectory},
     compare:{label:'并排或叠加对比',short:'结构对比',hint:'对照两条轨迹：分别选帧、按步号联动，或按物理时间精确配对。',keywords:'位移 RMS 同步 物理时间 时钟 时间对齐 physical time atom mapping reordered correspondence',target:comparison.panel},
     rdf:{label:'RDF 与配位统计',short:'RDF 与配位',hint:sourceIsLammps ? '选择元素对或类型对，比较局部配位或导出 DAT。'
-      : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
+      : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻 RDF 加速 分箱加速 RDF acceleration batch binning Rust/Wasm 斜晶胞分箱 倾斜晶胞 RDF triclinic RDF skew cell RDF tilted cell RDF',target:rdf.panel},
     powderXrd:{label:'粉末 XRD 对比',short:'粉末 XRD',hint:'模拟当前晶体的粉末衍射，叠加本地实验谱并查看峰的 hkl。',keywords:'XRD powder diffraction hkl 衍射 物相 Bragg overlay 多谱 峰差 峰位差 叠加',target:xrd.panel},
-    hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
+    hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体 占据率 hbond hydrogen bond occupancy hydrogen bonds',target:hydrogen.panel},
     electronic:{label:'电子结构结果',hint:'导入电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH Bader Mulliken site ID 净电荷 分组 电荷对照',target:electronic.panel},
-    environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min',target:environment.panel},
-    energy:{label:'能量与力计算器',hint:energyHint,keywords:'通用势 小模型 单点 高压 应力 体积 焓 压缩 NEP89 MatterSim energy forces pressure volume enthalpy potential',target:energyCard},
+    environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min 晶型加速 局部应变加速 晶型分段 CNA acceleration local strain acceleration segmented local order',target:environment.panel},
+    energy:{label:'能量与力计算器',hint:energyHint,keywords:'通用势 小模型 单点 高压 应力 体积 焓 压缩 NEP89 MatterSim 结构优化 弛豫 分子动力学 轨迹 NVE relaxation molecular dynamics energy forces pressure volume enthalpy potential',target:energyCard},
     network:{label:'结构网络与演化',hint:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
-      keywords:'网络 维度 链 层 环 分子 团簇 成断键 寿命 协同 平衡 轨迹 RDF MD ring molecule cluster bond lifetime equilibration',target:network.panel},
+      keywords:'网络 维度 链 层 环 分子 团簇 成断键 寿命 成键筛选 斜晶胞成键 协同 平衡 轨迹 RDF MD ring molecule cluster bond lifetime bond prefilter skew cell bonds equilibration',target:network.panel},
     ...(densityPanel && {density:{label:'差分电荷密度',hint:'对齐密度网格，查看差分和积分',keywords:'CHGCAR CHG CUBE',target:densityPanel}}),
     ...(spectraPanel && {spectra:{label:'成键、能带与热力学',hint:'计算电子结构、局域成键和声子，联动原子与周期键',keywords:'声子 位移 态密度 轨道 积分 带隙 布里渊区 声子谱 力常数 Wannier LOBSTER ICOHP COHP VASPKIT Phonopy QHA DOS BAND BORN KPATH FORCE_SETS',target:spectraPanel}}),
-    ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'按时间查看接触进出、配位变化、距离突变和团簇，定位前后帧。',keywords:'距离突变 接触 团簇 事件时间线 jump cluster contact timeline 质子',target:trajectoryEventPanel.panel}}),
-    ...(isTrajectory && {shell:{label:'溶剂壳层交换与驻留',short:'溶剂壳层交换与驻留',hint:'按中心与邻居的距离追踪几何交换，不判断化学反应。',keywords:'solvent shell residence 驻留',target:solventShell.panel}}),
-    msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',target:msd.panel},
+    ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'按时间查看接触进出、配位变化、距离突变和团簇，定位前后帧。',keywords:'距离突变 接触 团簇 事件时间线 jump cluster contact timeline 质子 配位加速 Rust/Wasm 斜晶胞配位 斜胞配位 triclinic coordination tilted cell coordination',target:trajectoryEventPanel.panel}}),
+    ...(isTrajectory && {shell:{label:'溶剂壳层交换与驻留',short:'溶剂壳层交换与驻留',hint:'按中心与邻居的距离追踪几何交换，不判断化学反应。',keywords:'solvent shell residence 驻留 批量判定 Rust/Wasm 斜晶胞壳层 斜胞溶剂壳层 triclinic shell tilted cell shell',target:solventShell.panel}}),
+    msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',keywords:'均方位移 斜晶胞位移 MSD 加速 Rust/Wasm triclinic MSD accelerated MSD 多起点 MSD 多时间起点平均 multi-origin MSD multi-origin averaging',target:msd.panel},
     ...(lammpsProperties && {lammpsProperties:{label:'LAMMPS 原子属性历史',hint:'查看力、速度、电荷及 dump 自定义列的历史曲线，可按原子、类型和分子分组。',
       keywords:'LAMMPS dump 动力学 力 电荷 速度',target:lammpsProperties.panel}}),
     symmetry:{label:'空间群与标准晶胞',hint:'识别空间群，预览和导出原胞或常规胞。',target:symmetry.panel},
@@ -2301,8 +2349,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     openDrawer:openTaskDrawer,closeDrawer:closeTaskDrawer,inspectorShell,tabs:inspectorTabs,view,controls,
     camera:cameraControls,display:displayControls,legend,history:historyTools,pickPoint,pickBox,drag:rotatePan,fit:fitView,
     reset:resetCamera,undo,redo,showHistory,zoomIn,zoomOut,renderMode,background:backgroundMode,customBackground:backgroundField,
-    direction,viewCube:viewCube.node,projection,rotationAxis,customAngle,rotate:rotateFixed,nav,prev,next,stepForm,ordinalForm,summary:summaryBar});
-  root.append(workspaceTop,notices,editBox,columns,nav,sessionDialog,taskDialog,vectorDialog);
+    viewGuide,viewCube:viewCube.node,projection,rotationAxis,customAngle,rotate:rotateFixed,nav,prev,next,stepForm,ordinalForm,summary:summaryBar});
+  root.append(workspaceTop,notices,editBox,columns,nav,sessionDialog,taskDialog,vectorDialog,comparison.dialog);
   function resizeCanvasToWindow() {
     if (!root.isConnected) return;
     const top=root.getBoundingClientRect().top+win.scrollY;
@@ -2599,7 +2647,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     showInspector(true);
     mode=Number(measureMode.value);
     setDragPan(false); setPickMode(false);
-    direction.value='';
+    viewGuide.reset();
     resetSelection(); atomRows.restoreState();
     planeState=null; coordination=null;
     illustrations.restore();
@@ -2951,6 +2999,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     play.disabled = unavailable || count < 2;
     play.textContent = playing ? '暂停' : '播放';
     play.setAttribute('aria-pressed', String(playing));
+    feedbackToggle.hidden=!draftView&&!feedbackOn;
+    feedbackToggle.disabled=!feedbackOn&&(!editable()||Boolean(editReview));
+    feedbackView?.update();
     copy.hidden = !isTrajectory || draftView;
     copy.disabled = loading || !sourceFrame;
     switchView.hidden = !isTrajectory || !draft;
@@ -3035,6 +3086,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     constraintTarget.hidden=!atom;
     constraintTarget.textContent=atom ? `#${selected+1} · ${atom.element ?? '未识别'} · ID ${atom.id} · ${CONSTRAINTS[state]}` : '';
     atomDumpProperties.replaceChildren();
+    if (!frame?.lammps && atom?.velocity && frame.velocityUnit) {
+      const unit=({'angstrom/fs':'Å/fs','angstrom/ps':'Å/ps','direct/step':'Direct/step'})[frame.velocityUnit]??frame.velocityUnit;
+      const info=el('div');
+      info.append(el('span','','速度'),doc.createTextNode('  ['+atom.velocity.map(fmt).join(', ')+']  ('+unit+')'));
+      atomDumpProperties.append(info);
+    }
     if (frame?.lammps && atom) {
       const native = frame.sourceUnits || '?';
       const velocityUnit = ({metal:'Å/ps', real:'Å/fs'})[native] || native;
@@ -3853,10 +3910,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (visualSelection.visible) visible = visible
       ? new Set([...visualSelection.visible].filter(i => visible.has(i))) : visualSelection.visible;
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
-    direction.disabled=rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
+    rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
     const noCellAxis=!rotationCell(frame);
-    viewCube.update(Boolean(frame),!noCellAxis);
-    for (const item of cellDirections) if (item.disabled!==noCellAxis) item.disabled=noCellAxis;
+    viewCube.update(Boolean(frame));
+    viewGuide.sync();
     for (const item of rotationAxis.options) {
       if (CELL_AXES.includes(item.value) && item.disabled!==noCellAxis) item.disabled=noCellAxis;
     }
@@ -4074,7 +4131,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     viewport.update(frame, geometryPreview ? -1 : selected, points ?? [], {
       vacuumCompression:preview ? null : vacuum.get(),pinnedMeasurements,localPlane,
       atomNumbers:numberHint.hidden ? null : {mode:atomNumberMode.value,element:atomNumberElement.value},
-      notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,sectionGuides:ink.section?.polygons,sectionGuideStyle:ink.section?.style,sectionClip:ink.section?.clipEdge,
+      notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,
+      sectionGuides:ink.sectionGuides?.length ? ink.sectionGuides : ink.section?.polygons,
+      sectionGuideStyles:ink.sectionGuideStyles,
+      sectionGuideStyle:ink.sectionGuideStyle ?? ink.section?.style,
+      sectionClip:ink.section?.clipEdge,
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
       fixedLayer:water && !water.reason ? {...water,includeBonds,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,
@@ -4219,11 +4280,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const shown=revealWorkbenchPanel(target,target===manageSessions ? null : revealInspector);
     if (id==='per-atom' && !shown)
       return hint('请打开带原子属性列的 LAMMPS dump 轨迹。','Open a LAMMPS dump trajectory with per-atom columns.');
-    if (id==='msd' || id==='events') {
+    if (id==='msd' || id==='events' || id==='paths') {
       if (!isTrajectory || count<2 || draftView || sourceFileChanged)
         return hint('请打开至少两帧的原始轨迹，切回原始帧并等待索引完成。','Open an original trajectory with at least two frames, return to the source and wait for indexing.');
     }
     if (!shown) return hint('当前文件不支持此入口。请在「功能」核对输入格式后重新选择。','This file does not support the tool. Check its inputs under Features and choose another file.');
+    if (id==='atom-coordination' && !selectionTools.showProperty('coordination'))
+      return hint('已保留当前筛选。要统计配位数，请在「原子属性」选择「局部配位数」。',
+        'Current filter preserved. Select Local coordination number under Atom property.');
+    if (id==='displacement' && !selectionTools.showProperty('displacement'))
+      return hint('已保留当前筛选。要比较位移，请在「原子属性」选择「相对参考帧位移」。',
+        'Current filter preserved. Select Displacement from reference frame under Atom property.');
     pendingLabTool=cp2kLabNumber(id);
     if (isTrajectory && !draftView && ['recipes','water','surface','adsorption','interface','defects','doping','atoms'].includes(id))
       hint('请先复制当前帧进行编辑，原始轨迹不会被改写。','Copy this frame for editing first. The original trajectory stays unchanged.');
@@ -4285,7 +4352,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       else if (wasEmpty && count && !loading && !sourceFrame) void loadFrame(0);
     }
     const percent = progress?.total > 0 ? ` · ${Math.min(99, Math.floor(100 * progress.loaded / progress.total))}%` : '';
-    if (info) { source.indexError = info.indexError; checkSourceVersion(info.indexError); }
+    if (info) { source.indexError = info.indexError; checkSourceVersion(info.indexError); comparison.updateIndex(info); }
     if (info?.indexMode) source.indexMode=info.indexMode;
     const warm=source.indexMode==='cached' ? '已复用轨迹索引' : source.indexMode==='append' ? '已追加轨迹索引' : '';
     indexStatus.hidden = !indexing && !source.indexError && !warm;
@@ -4752,6 +4819,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (historyNotice) showHistoryNotice(historyNotice.operation,historyNotice.direction);
   }
   function renderHistory() {
+    viewGuide.sync();
     const history=currentHistory();
     undo.disabled=loading || !active() || !(editReview || history?.undo.length);
     redo.disabled=loading || !active() || Boolean(editReview) || !history?.redo.length;
@@ -4805,6 +4873,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const before=viewport.camera();action();recordCamera(before);
   }
   function recordCamera(camera,group) {
+    viewGuide.sync();
     if (camera && active() && !loading && !editReview && JSON.stringify(camera)!==JSON.stringify(viewport.camera()))
       recordHistory({camera,label:'调整视角'},group);
   }
@@ -5663,6 +5732,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
   }
   function dispose() {
+    feedbackGeneration++;feedbackView?.dispose();feedbackView=null;
     releaseVector();
     shellUI?.dispose();
     imageSizeObserver?.disconnect();
@@ -5678,6 +5748,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     batchJob?.abort();
     win.removeEventListener('rdt-language-change',renderAudit);
     win.removeEventListener('rdt-language-change',refreshHistoryLanguage);
+    win.removeEventListener('rdt-language-change',viewGuide.sync);
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     studio.dispose();
     movieDialog?.close();

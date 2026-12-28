@@ -13,7 +13,7 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
             const source=parseStructure(text,'extxyz');
             const state=fixture.checkGeometry={saves:[],frame:source.getFrame(0),parseStructure};
             state.close=mountWorkbench(host,{path:'fixture.extxyz',sessionKey:'export-geometry',source,
-                initialFocus:events?'events':undefined,onClose(){},onExportAnalysis:()=>true,
+                initialFocus:events?{kind:'catalog',featureId:'events'}:undefined,onClose(){},onExportAnalysis:()=>true,
                 onExport:x=>{state.saves.push(x);return true;}});
         },text,events);
         await wait('parsed structure','document.querySelector(".swb-frame-label")?.textContent.includes("'+(events?2:4)+' 个原子")');

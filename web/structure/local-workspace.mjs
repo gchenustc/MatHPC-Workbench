@@ -187,7 +187,12 @@ export function mountLocalWorkspace(container,api) {
         launch.setAttribute('aria-controls',hub.id);
         const heading=node('strong',title);
         heading.id='local-title-'+kind;
-        const hint=node('span',description,'local-task-hint');
+        const hint=node('span',Array.isArray(description)?localText(...description):description,'local-task-hint');
+        if(Array.isArray(description)){
+            hint.dataset.rdtVerbatim='';
+            const localize=()=>{if(root.isConnected)hint.textContent=localText(...description);};
+            root.addEventListener('wb11-locale',localize);
+        }
         hint.id='local-hint-'+kind;
         const guide=node('span',null,'local-task-info');
         guide.append(heading,raw('small',format));
@@ -218,7 +223,17 @@ export function mountLocalWorkspace(container,api) {
                 const generator=id.startsWith('localGenerate');
                 const shortcut=button(generator ? id.slice('localGenerate'.length).toUpperCase() : label,run,'small',generator ? null : icon);
                 if(generator)shortcut.setAttribute('aria-label',label);
-                shortcut.dataset.localDirect=id;shortcut.title=info;shortcut.disabled=disabled;
+                shortcut.title=info;
+                if(bilingual && !generator){
+                    shortcut.dataset.rdtVerbatim='';
+                    const localize=()=>{
+                        if(!root.isConnected)return;
+                        shortcut.textContent=t(label,bilingual[0]);
+                        shortcut.title=disabled?t(info,'Choose local files or folders in the desktop app.'):t(hint,bilingual[1]);
+                    };
+                    localize();root.addEventListener('wb11-locale',localize);
+                }
+                shortcut.dataset.localDirect=id;shortcut.disabled=disabled;
                 row.append(shortcut);
             }
             const entry=button('',run,'local-hub-action');
@@ -242,14 +257,28 @@ export function mountLocalWorkspace(container,api) {
         }
         for(const spec of main)addCommand(spec,true);
         for(const spec of more)addCommand(spec,false);
+        if(kind==='structure' && window.rdtReading){
+            const moreInfo=window.rdtReading.details('视角与通用势',['视角与通用势','Views and potentials'],[
+                {label:['定向观察','View direction'],text:[
+                    '结构 X 是坐标轴，晶胞 a 是第一条晶格矢量，屏幕 X 始终向右。指定观察侧和朝上投影后，可再调整画面转角。快捷按钮按屏幕方向转动。',
+                    'Structure X is a Cartesian axis. Cell a is the first lattice vector. Screen X always points right. Set a viewing side, projected up direction and roll. Quick controls turn relative to the screen.']},
+                {label:['通用势计算','ML potentials'],tone:'value',text:[
+                    '先进入工作台再选结构。用「多势对比」分别运行相同任务。打开 .mhresult、对比 ZIP 和结果目录无需下载模型。',
+                    'Choose structures inside the workbench. Use Compare models to run a task independently with each model. Open a .mhresult, comparison ZIP or folder without downloading models.']}
+            ]);
+            hub.append(moreInfo);
+        }
         group.append(launch,row,hub);
         groups.append(group);
     }
     task('structure','cube','files','结构与轨迹','POSCAR · CIF · XYZ · XDATCAR',
-        '新建或打开结构与轨迹。在「分析 → 结构」用内置势计算能量与力。',[
+        ['新建或编辑结构，选取轨迹帧做通用势计算。','Build a structure or run a potential on a trajectory frame.'],[
             tool('localNewStructure',api.newStructure,'新建结构','cube',typeof window.rdtNative?.codRequest==='function'
                 ? '从空白晶胞、模板或 COD 条目开始，预览后送入工作台。':'从空白晶胞或模板开始，预览后送入工作台。'),
-            picker('localOpenStructureFiles','files','structure','打开结构','fileAdd','单选结构或轨迹可直接打开，多选后从文件列表中选择。')
+            picker('localOpenStructureFiles','files','structure','打开结构','fileAdd','单选结构或轨迹可直接打开，多选后从文件列表中选择。'),
+            api.openPotential && tool('localPotentialWorkbench',()=>api.openPotential('home'),'通用势计算工作台','pulse',
+                '可比较 2–16 个模型在同一任务和初态下的结果。',false,
+                ['Open the ML potential workbench','Compare 2–16 models on the same task and initial state.'])
         ],[
             tool('localTrajectoryStitch',api.stitch,'多段轨迹拼接','layers','预览分段轨迹的接缝，再合并导出。'),
             tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
@@ -262,25 +291,30 @@ export function mountLocalWorkspace(container,api) {
             open:(kind,room,path)=>launch(room,path,kind)});
     }
     task('results','pulse','folder','计算结果','VASP · CP2K · LAMMPS',
-        '核对输出、对比算例、热修正与示例。',[
+        '查看输出、对比算例或计算热修正。',[
             picker('localOpenOutput','files','results','打开输出','fileAdd',
-                '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。未识别的日志可先预览，再指定分析方式。'),
+                '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。用 CP2K 原生 HILLS 估算自由能。未识别的日志可先预览。'),
+            api.openPotential && tool('localPotentialResults',()=>api.openPotential('results'),'通用势结果','fileAdd',
+                '打开 .mhresult 或完整对比包，按阶段看动力学数据，按温压看性质曲线。无需下载模型。',false,
+                ['Open a .mhresult or a full comparison to inspect MD stages and thermal curves. No model download required.']),
             api.summary && picker('localCompareCases','folder','summary','多算例汇总','compare','选择包含多个算例的目录，对照各算例的计算结果。')
         ],[
+            api.openOutputAudit && tool('localOutputAudit',api.openOutputAudit,'输出核查','pulse','核对同帧力、应力和电子迭代，也可查看电荷、BSSE 或分层热图。',false,
+                ['Output checks','Compare forces and stress, trace SCF iterations or inspect charges, BSSE and layer heatmaps.']),
             tool('localWb11ResultAudit',wb11ReceiptAudit,'从输入核对结果','shield','选运行清单与本地结果，按已识别格式核对，不猜同源。',true,
                 ['Check results against input','Choose a receipt and local outputs. Verify format without assuming common provenance.']),
             tool('localWb11CaseBatch',()=>void showCaseBatch(root),'跨目录批量对照结果','compare','逐个添加本地目录，对照已知设置、单位和报告量。',false,
                 ['Compare output across directories','Add folders one by one. Compare known settings, units and reported measurements.']),
             tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。'),
             tool('localMultiwfn',api.multiwfnExamples,'Multiwfn 示例','pulse','离线查看电荷、键级、拓扑和弱相互作用示例。')
-        ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
+        ],'查看 VASP、CP2K、LAMMPS 输出和通用势结果，核对动力学阶段、温压曲线与 HILLS 自由能。');
     const inputMenu=[
-        ['Cp2k','生成 CP2K 输入','先设网格和 SCF，导出引用 subsystem.inc 的 INP。添加结构后可进入完整生成器和输入实验室。'],
-        ['Vasp','生成 VASP 输入','先导出 INCAR 和手动网格 KPOINTS。添加结构后可设置 DFT+U、核对 POSCAR 和 POTCAR.spec。'],
-        ['Lammps','生成 LAMMPS 输入','按 metal 或 real 核对时间和压力单位，导出读取 structure.data 的 LJ 脚本。添加结构后可生成 data、设置 PPPM 或编排组合模拟。']
+        ['Cp2k','生成 CP2K 输入','可先导出 INP。单点可选原子受力，PDOS 可选语法版本，导入后可恢复默认输出名。'],
+        ['Vasp','生成 VASP 输入','静态计算可选自洽或态密度。添加结构后可设能带，按版本核对续算文件。'],
+        ['Lammps','生成 LAMMPS 输入','核对单位和积分方式。添加结构后可编排多段，切换模块保留阶段草稿。']
     ].map(([engine,label,hint])=>tool('localGenerate'+engine,()=>api.openInputs(engine.toLowerCase()),label,'fileCode',hint));
     task('inputs','fileCode','input','计算输入与算例','INP · INCAR · KPOINTS · in.workbench',
-        '先设参数并导出控制文件。随时添加结构，试算能量与力或打开完整生成器。',[
+        ['先选任务，可稍后添加结构。','Choose a task first. Add a structure when ready.'],[
             ...inputMenu,
             picker('localEditInput','files','project','编辑 CP2K 输入','fileAdd','选择 CP2K 输入文件，核对参数和关联文件后另存。在「输入实验室」追踪变量、对照版本、预览修复或隔离试算。'),
             picker('localOpenCase','folder',null,'打开算例目录','folderOpen','在同一个工作区中读取所选目录及其配套文件。')
@@ -631,14 +665,14 @@ export function mountLocalWorkspace(container,api) {
     if (pick && ['files','folder'].includes(api.pickNow)) void choose(api.pickNow,api.feature,true);
     else {
         const started=start();
-        const matchedFlow={'wb11-result-audit':'#localWb11ResultAudit','wb11-case-batch':'#localWb11CaseBatch'}[api.pickNow];
+        const matchedFlow={'output-checks':'#localOutputAudit','wb11-result-audit':'#localWb11ResultAudit','wb11-case-batch':'#localWb11CaseBatch'}[api.pickNow];
         if(matchedFlow){
             const open=()=>{
                 const trigger=groups.querySelector(matchedFlow);
                 if(!root.isConnected || !trigger || trigger.disabled)return;
                 // An explicit receipt shortcut opens a modal in the new Local page.
                 // Establish a visible return target before showModal; Escape stays in Local.
-                if(api.pickNow==='wb11-result-audit'){
+                if(['wb11-result-audit','output-checks'].includes(api.pickNow)){
                     const returnTo=groups.querySelector('#localResultsTools');
                     if(returnTo?.isConnected && !returnTo.disabled && !returnTo.closest('[hidden],[inert]') && returnTo.getClientRects().length)
                         returnTo.focus({preventScroll:true});

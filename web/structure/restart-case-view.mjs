@@ -3,7 +3,7 @@ import {restartRecord} from './restart-lineage.mjs';
 import {restartCard} from './restart-lineage-view.mjs';
 import {restartRequest,previewRestartCase,createRestartCase,submitRestartCase} from './restart-case.mjs';
 
-export function mountRestartCase(doc,api,{main,entries,signal,controls}){
+export function mountRestartCase(doc,api,{main,entries,signal,controls,resetEvidence}){
     const {el,ref,row,btn,field,input,tr}=researchUI(doc);
     const section=el('section','rs-card');
     const tasks=input('number','restart-tasks',{min:1,max:256,step:1,value:'1'});
@@ -18,10 +18,13 @@ export function mountRestartCase(doc,api,{main,entries,signal,controls}){
     const report=(message,bad=false)=>setNote(notice,message,bad);
     const first=row(field(tr('确认清单与新 INCAR，只向上述新目录写入，不提交','Approve the files and new INCAR. Write only to this new directory, without submitting.'),accept),create);
     const second=row(field(tr('我已核对新目录和资源，确认提交一次 Slurm 作业，可能产生计算费用','I checked the new folder and resources. Submit one Slurm job, which may incur compute charges.'),approval),submit);
+    const limits=el('details');
+    limits.append(el('summary','',tr('复制范围与运行条件','Files and runtime requirements')),
+        el('p','rs-sub',tr('读取 INCAR，选定 CONTCAR 并填写目标步号。新目录仅修改副本的 NSW，不复制原脚本。INCAR 限 256 KiB，其他文件各限 16 MiB。节点需能运行 srun 和 vasp_std。创建中断后请先检查新目录。',
+            'Read INCAR, select CONTCAR and enter a target step. Only NSW in the copy changes. The original script is not copied. Allow 256 KiB for INCAR and 16 MiB per other file. Nodes need srun and vasp_std. Inspect the new folder if creation is interrupted.')));
     section.append(el('h3','',tr('远程续算 · 先创建，另行提交','Remote restart · create first, submit separately')),
         el('p','rs-sub',tr('原作业 ','Source job ')+api.job+' · '+api.state+' · '+api.folder),
-        el('p','rs-sub',tr('仅支持已终止的 Slurm VASP 离子弛豫（IBRION 1、2、3），不用于分子动力学。选择 CONTCAR、INCAR 并填写目标步号。仅修改副本的 NSW，不复制原脚本。单文件限 16 MiB，INCAR 限 256 KiB。计算节点的 PATH 必须已有 srun 和 vasp_std。创建异常可能留下部分新文件。',
-            'Stopped Slurm VASP ionic relaxations only (IBRION 1, 2, 3), not MD. Select CONTCAR and INCAR and enter a target step. Only NSW in the copy changes. No original script is copied. Limit: 16 MiB per file, 256 KiB for INCAR. Compute nodes must have srun and vasp_std on PATH. Interrupted creation may leave a partial new folder.')),
+        el('p','rs-sub',tr('仅支持已终止的 Slurm VASP 自洽离子弛豫（IBRION 1、2、3）。','Stopped Slurm VASP self-consistent ionic relaxations only (IBRION 1, 2 or 3).')),limits,
         row(field(tr('单节点任务数','Tasks on one node'),tasks),field(tr('时限（分钟）','Time limit (minutes)'),minutes),review),
         detail,first,second,notice);
     main.append(section);
@@ -59,8 +62,11 @@ export function mountRestartCase(doc,api,{main,entries,signal,controls}){
             if(JSON.stringify(req)!==JSON.stringify(request()))throw Error();
             preview=p;show(p);
             report(tr('核对完成，尚未写入。','Checks complete. Nothing written.'));
-        }catch{
-            report(tr('未能核实作业终态、目录或输入，请检查文件、大小限制和连接。未创建目录。','Could not verify job status, folder or inputs. Check sizes and connection. No folder created.'),true);
+        }catch(e){
+            if(e.restart==='incar'&&JSON.stringify(req)===JSON.stringify(request())){
+                resetEvidence();
+                report(tr('INCAR 与已读内容不同。请重新读取输入证据并核对步号。未创建目录。','INCAR changed. Read input evidence again and verify the step. No folder created.'),true);
+            }else report(tr('未能核实作业终态、目录或输入，请检查文件、大小限制和连接。未创建目录。','Could not verify job status, folder or inputs. Check sizes and connection. No folder created.'),true);
         }finally{waiting=false;sync();}
     }
     async function prepare(){

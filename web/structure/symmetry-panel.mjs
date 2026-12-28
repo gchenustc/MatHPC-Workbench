@@ -1,3 +1,4 @@
+import {canPresentResult} from './panel-controls.mjs';
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {dot, norm} from './visual/bonds.mjs';
@@ -120,7 +121,8 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
             result=analyzed;resolvedTolerance=requested;
             original = source;
             status.textContent = spaceGroupName()+' · '+symmetryDetails();
-            show.hidden = false; open();
+            show.hidden = false;
+            if (canPresentResult(show)) open();
         } catch (error) { if (!disposed) status.textContent = error.message || String(error); }
         finally {submit.disabled=false;if (!disposed) onChange?.();}
     }

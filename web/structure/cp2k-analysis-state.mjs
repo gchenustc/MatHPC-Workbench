@@ -5,11 +5,14 @@ export const cp2kSourceState=file=>({path:file.path,format:file.format,forceUnit
   // Only persist an explicit choice, never promote inferred header evidence to a user override.
   ...(file.format==='velocity-xyz' && {velocityUnit:file.velocityUnit ?? 'unknown'})});
 
-// A replacement at the same path cannot inherit a manually assigned velocity unit.
+// Only explicit vector units belong to a checked revision. Header units are read again.
+export function cp2kManualUnit(file) {
+  const unit=file.format==='force-xyz' ? file.forceUnit : file.format==='velocity-xyz' ? file.velocityUnit : undefined;
+  return unit && unit!=='unknown' ? unit : undefined;
+}
 export async function readSavedCp2kSource(file,read,progress) {
   const source=await read(file.path,file.format,file.forceUnit,progress,undefined,file.velocityUnit);
-  if (file.format!=='velocity-xyz' || !file.velocityUnit || file.velocityUnit==='unknown' ||
-      sameCp2kVersion(file.version,source.version)) return source;
+  if (!cp2kManualUnit(file) || sameCp2kVersion(file.version,source.version)) return source;
   source.close();
   return read(file.path,file.format,'unknown',progress);
 }

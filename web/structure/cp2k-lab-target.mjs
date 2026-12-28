@@ -1,8 +1,9 @@
 import {collectiveChecks} from './cp2k-lab-geometry.mjs';
+import {cp2kFileMode,cp2kFileArgument} from './cp2k-input.mjs';
 import {cp2kProbeTables} from './cp2k-output.mjs';
 import {indexCp2kSchema} from './cp2k-project.mjs';
 import {cp2kLibraryPlan} from './cp2k-library.mjs';
-import {cp2kDependencies} from './cp2k-workflows.mjs';
+import {cp2kDependencies,cp2kDependencyKey} from './cp2k-workflows.mjs';
 import {args,get,enabled,value,one,child,sourceGrid,only,plan,parseDraft,frameOf,wrap,lookup,insist,decimal,lines,
   bounded,DFT,SUB,PAIR,SCF} from './cp2k-lab-source.mjs';
 import {echoProject,effectiveDiff,analyzeSyntax} from './cp2k-lab-language.mjs';
@@ -54,8 +55,12 @@ export async function runTarget(request,config,labTask,p,extra={}) {
       originalText:response.original.text,currentText:response.text.text};
   }
   if (labTask==='trial') {
-    const steps=decimal(get(sourceGrid(p,'MOTION/MD')[0],'STEPS'));
-    return {...response,expected:{steps,elements:frameOf(p).atoms.map(a=>a.element)}};
+    const global=sourceGrid(p,'GLOBAL')[0],md=sourceGrid(p,'MOTION/MD')[0];
+    const task=get(global,'RUN_TYPE')?.toUpperCase(),project=get(global,'PROJECT','PROJECT_NAME');
+    const steps=decimal(get(md,'STEPS')),ticks=args(one(md,'TIMESTEP'));
+    const scale=ticks.length===1?1:{'[fs]':1,'[ps]':1000,'[as]':.001}[ticks[0]?.toLowerCase()];
+    const dt=decimal(ticks.at(-1))*scale;
+    return {...response,expected:{task,project,steps,dt:Number.isFinite(dt)?dt:undefined,elements:frameOf(p).atoms.map(a=>a.element)}};
   }
   return response;
 }
@@ -68,7 +73,11 @@ function echoInput(p) {
 export function dependencyRows(p) {
   if (!p.expanded) return [];
   const rows=cp2kDependencies(p.expanded,{detailed:true});
-  for (const r of rows) r.row=p.records.find(line=>line.key===r.key && args(line)[0]===r.value);
+  for (const r of rows) r.row=p.records.find(line=>{
+    const section=p.scope?.get(line)?.key;
+    return cp2kDependencyKey(line.key,section)===r.key &&
+      (cp2kFileMode(section,line.key)?cp2kFileArgument(line.expanded):args(line)[0])===r.value;
+  });
   for (const pair of sourceGrid(p,PAIR)) {
     if (one(pair,'PARAMETER_FILE_NAME') || !/^(?:PAIR_POTENTIAL|PAIR)$/i.test(get(pair.parent,'POTENTIAL_TYPE','DISPERSION_FUNCTIONAL'))) continue;
     const name=lookup(p.schema,PAIR,'PARAMETER_FILE_NAME')?.defaultValue;
@@ -182,7 +191,7 @@ export function layeredCheck(p,profile,probe,trial,more=[]) {
   return [{id:'syntax',items:s,verified:checked && !syntax.issues.length},
     {id:'files',items:files,verified:!!probe && !!files.length && files.every(f=>['ok','built-in'].includes(f.code))},
     {id:'physics',items:physics,verified:false},
-    {id:'trial',items:trial?[{code:trial.state,detail:trial.task+' · '+trial.seconds+' s'+(trial.state!=='success'?'\n'+(trial.context??''):'')}]:[],verified:trial?.state==='success'}];
+    {id:'trial',items:trial?[{code:trial.state,detail:trial.task+' · '+trial.seconds+' s'+(trial.state!=='success'?'\n'+(trial.context??''):'')}]:[],verified:trial?.state==='success' && !!trial.identity?.task && !!trial.identity?.project}];
 }
 
 const xyzBlock=(name,file)=>wrap(name+' ON',['FORMAT XYZ','FILENAME =WBPROBE-'+file+'.xyz','ADD_LAST NO',...wrap('EACH',['MD 1'])]);
@@ -194,7 +203,7 @@ export async function trialDraft(original,task='ENERGY',steps=1) {
     '仅限含内嵌坐标、至多 96 个原子的 Quickstep 小体系。','Use a small Quickstep case with embedded coordinates and at most 96 atoms.');
   insist(!sourceGrid(p,SUB+'/TOPOLOGY').length && !sourceGrid(p,'MOTION/FREE_ENERGY').length,
     '带拓扑或偏置的任务请在独立算例中运行。','Use a separate run for topology or bias calculations.');
-  op.set(global,'PROJECT','WBPROBE',['PROJECT_NAME']).set(global,'RUN_TYPE',task).set(global,'PRINT_LEVEL','MEDIUM');
+  op.set(global,'PROJECT','WBPROBE',['PROJECT_NAME']).set(global,'RUN_TYPE',task).set(global,'PRINT_LEVEL','MEDIUM',['IOLEVEL']);
   for (const key of ['OUTPUT_FILE_NAME','WALLTIME']) op.set(global,key,null);
   op.group(p.root,'EXT_RESTART').group(p.root,'VIBRATIONAL_ANALYSIS');
   op.set(dft,'WFN_RESTART_FILE_NAME',null,['RESTART_FILE_NAME']);
@@ -217,7 +226,7 @@ export async function trialDraft(original,task='ENERGY',steps=1) {
   return parseDraft(p.main,op.finish(),p.schema);
 }
 
-export function xyzFrames(text,{strict=false}={}) {
+export function xyzFrames(text,{strict=false,trial=false}={}) {
   const rows=lines(text),frames=[];
   let at=0;
   while (at<rows.length) {
@@ -230,28 +239,100 @@ export function xyzFrames(text,{strict=false}={}) {
       if (position.length!==3 || !position.every(Number.isFinite)) return strict?null:frames;
       atoms.push({element:parts[0],position});
     }
-    const step=/\bi\s*=\s*(-?\d+)/i.exec(comment)?.[1],time=/\btime\s*=\s*([-+.\deEdD]+)/i.exec(comment)?.[1];
-    frames.push({comment,step:decimal(step),time:decimal(time),atoms});
+    let step,time;
+    if (trial) {
+      const fields=[...comment.matchAll(/\b(i|time)\s*=\s*([^,\s]*)/gi)];
+      const values=key=>fields.filter(m=>m[1].toLowerCase()===key).map(m=>m[2]);
+      const indices=values('i'),times=values('time');
+      if (indices.length!==1 || times.length!==1 || !/^\d+$/.test(indices[0])) return null;
+      [step]=indices;[time]=times;
+    } else {
+      step=/\bi\s*=\s*(-?\d+)/i.exec(comment)?.[1];
+      time=/\btime\s*=\s*([-+.\deEdD]+)/i.exec(comment)?.[1];
+    }
+    frames.push({comment,step:decimal(step),time:decimal(time),atoms,...(trial && {timeError:trialTimeError(time)})});
   }
   return frames;
+}
+// Accept rounding to the last printed digit, down to millifemtosecond
+// resolution. A shortened decimal such as 0.5 must not permit a 10% drift.
+function trialTimeError(token) {
+  const m=/^[+-]?\d*\.(\d+)(?:[de]([+-]?\d+))?$/i.exec(token);
+  if (!m) return 0;
+  const error=.5*10**(Number(m[2]??0)-m[1].length);
+  return Number.isFinite(error)?Math.min(error,.0005):0;
+}
+const closeTime=(a,b,error)=>Number.isFinite(a) && Number.isFinite(b) &&
+  Math.abs(a-b)<=error+8*Number.EPSILON*Math.max(1,Math.abs(a),Math.abs(b));
+
+function trialConflict(task,expected,records,snapshot,position,mdOK) {
+  const conflict=(reason,expected,actual,line)=>({reason,expected,actual,line});
+  if (!['ENERGY','ENERGY_FORCE','MD'].includes(task) || expected.task && task!==expected.task)
+    return conflict('task',expected.task,task);
+  const steps=expected.steps??1;
+  let project=expected.project,dt=expected.dt,dtError=0,step=-1;
+  const times=[];
+  for (const {key,value,line,token} of records) {
+    if (key==='task') {
+      if (value!==task) return conflict(key,task,value,line);
+    } else if (key==='project') {
+      project??=value;
+      if (!value || value!==project) return conflict(key,project,value,line);
+    } else if (task!=='MD') return conflict('task',task,'MD',line);
+    else if (key==='step-count' && value!==steps) return conflict(key,steps,value,line);
+    else if (key==='step') {
+      if (!Number.isSafeInteger(value) || value<=step || value>steps) return conflict(key,steps,value,line);
+      step=value;
+    } else if (key==='timestep') {
+      const error=trialTimeError(token);
+      if (!Number.isFinite(value) || value<=0 || dt!=null && !closeTime(dt,value,dtError+error))
+        return conflict(key,dt,value,line);
+      if (dt==null) {dt=value;dtError=error;}
+    } else if (key==='time') times.push({step,value,line,error:trialTimeError(token)});
+  }
+  if (task!=='MD') return snapshot.energies.length===1?null:conflict('energy-count',1,snapshot.energies.length);
+  // A missing or unpaired file is an incomplete trial, not evidence of
+  // another job. Never use it to interpret the times in the log.
+  if (!mdOK) return null;
+  for (const t of times) {
+    if (!Number.isFinite(t.value) || t.value<0) return conflict('time',undefined,t.value,t.line);
+    if (t.step<0) {
+      // Sparse logs can omit the step number. Match a possible sample
+      // without assuming that the first printed time belongs to step one.
+      const grid=dt==null?position.map(f=>[f.time,f.timeError]):
+        Array.from({length:steps+1},(_,i)=>[i*dt,i*dtError]);
+      if (!grid.some(([time,error])=>closeTime(time,t.value,t.error+error)))
+        return conflict('time',grid.map(([time])=>time).join(' / '),t.value,t.line);
+      continue;
+    }
+    const f=position.find(frame=>frame.step===t.step);
+    if (dt!=null && !closeTime(t.step*dt,t.value,t.error+t.step*dtError))
+      return conflict('time',t.step*dt,t.value,t.line);
+    if (f && !closeTime(f.time,t.value,t.error+f.timeError)) return conflict('time',f.time,t.value,t.line);
+  }
+  for (const f of position) {
+    const target=f.step===0?0:f.step*dt;
+    if ((dt!=null || f.step===0) && !closeTime(target,f.time,f.timeError+f.step*dtError))
+      return conflict('time',target,f.time);
+  }
+  return null;
 }
 export function trialOutcome(task,response) {
   const {trial,outputs={}}=response;
   insist(trial?.text!=null,'试算未返回日志。','Trial returned no log.');
   const {text,seconds,code,timeout}=trial;
-  const energies=[...text.matchAll(/^\s*ENERGY\|.*?\[hartree\]\s+(\S+)/gim)].map(m=>decimal(m[1]));
+  const trialEvidence=[],snapshot=cp2kProbeTables(text,{trialEvidence}),{energies,forces}=snapshot;
   const reports=[...text.matchAll(/SCF run\s+(NOT\s+)?converged(?:\s+in\s+(\d+))?/gi)];
   const failed=reports.some(m=>m[1]) || /\bSCF\b.*(?:NOT converged|did not converge)/i.test(text);
-  const position=xyzFrames(outputs['WBPROBE-pos.xyz']??'',{strict:true})??[];
-  const velocity=xyzFrames(outputs['WBPROBE-vel.xyz']??'',{strict:true})??[];
-  const snapshot=cp2kProbeTables(text),forces=snapshot.forces;
+  const position=xyzFrames(outputs['WBPROBE-pos.xyz']??'',{strict:true,trial:true})??[];
+  const velocity=xyzFrames(outputs['WBPROBE-vel.xyz']??'',{strict:true,trial:true})??[];
   // A finished process can still have sparse, truncated or mismatched output.
   // Require a unique matched pair per requested step, in input atom order.
   const expected=response.expected?.elements,steps=response.expected?.steps??1;
   const correctOrder=(a,b)=>a.length===b.length && a.every((el,i)=>el.toUpperCase()===b[i].toUpperCase());
   const elements=f=>f.atoms.map(a=>a.element);
   const complete=series=>series.every((f,i)=>Number.isFinite(f.time) && f.step===i+(series[0].step===0?0:1) &&
-    (i===0 || f.time>=series[i-1].time) && correctOrder(elements(f),expected??elements(series[0]))) && series.at(-1)?.step===steps;
+    (f.step===0?f.time===0:f.time>0) && (i===0 || f.time>series[i-1].time) && correctOrder(elements(f),expected??elements(series[0]))) && series.at(-1)?.step===steps;
   const mdOK=steps>=1 && steps<=3 && complete(position) && complete(velocity) && position.every(f=>{
     const v=velocity.find(v=>v.step===f.step);
     return v && v.time===f.time && correctOrder(elements(f),elements(v));
@@ -259,9 +340,15 @@ export function trialOutcome(task,response) {
   const forceOK=forces.length>0 && (!expected || forces.length===expected.length) &&
     forces.every((f,i)=>f.id===i+1 && (!expected || f.element==='?' || f.element.toUpperCase()===expected[i].toUpperCase()) && f.vector.length===3 && f.vector.every(Number.isFinite));
   const ok=code===0 && snapshot.ok && !text.includes('... truncated ...');
+  const issue=ok && !trial.diskLimit && !timeout && !failed?trialConflict(task,response.expected??{},trialEvidence,snapshot,position,mdOK):null;
+  const identity={task:snapshot.runType===task && issue?.reason!=='task',
+    project:!!response.expected?.project && snapshot.project===response.expected.project && issue?.reason!=='project'};
+  const unverified=response.expected?.task && !identity.task || response.expected?.project && !identity.project;
   const state=trial.diskLimit?'disk-limit':timeout?'timeout':failed?'scf-failed':!ok?(energies.length?'interrupted':'initialization'):
-    task==='MD' && !mdOK || task==='ENERGY_FORCE' && !forceOK?'incomplete':'success';
+    issue?'mismatch':task==='MD' && !mdOK || task==='ENERGY_FORCE' && !forceOK?'incomplete':
+    unverified?'unverified-trial':'success';
   const i=text.search(/ABORT|ERROR|SCF run\s+NOT|Assertion failed/i);
-  return {task,state,seconds,code,limits:trial.limits,diskBytes:trial.diskBytes,peakKiB:trial.peakKiB,energies,iterations:reports.map(m=>decimal(m[2])),position,velocity,forces,
-    log:text,context:i>=0?text.slice(Math.max(0,i-160),i+940):text.slice(-850)};
+  const detail=issue?.line?lines(text).slice(Math.max(0,issue.line-3),issue.line+2).join('\n').slice(0,1100):null;
+  return {task,state,identity,issue,seconds,code,...(snapshot.wavefunction && {wavefunction:snapshot.wavefunction}),limits:trial.limits,diskBytes:trial.diskBytes,peakKiB:trial.peakKiB,energies,iterations:reports.map(m=>decimal(m[2])),position,velocity,forces,
+    log:text,context:detail??(i>=0?text.slice(Math.max(0,i-160),i+940):text.slice(-850))};
 }

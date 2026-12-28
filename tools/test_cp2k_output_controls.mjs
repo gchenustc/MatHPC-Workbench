@@ -18,6 +18,42 @@ function reopen(text) {
   return {options,generate:()=>buildCp2kInput(geometry,options)};
 }
 
+test('single-point force tables follow FORCE_EVAL and ignore inactive motion sections',()=>{
+  const base=buildCp2kInput(frame,{...defaultCp2kOptions(frame),run:'ENERGY_FORCE',print:'MEDIUM'}).text;
+  const dormant=base+'\n&MOTION\n &PRINT\n &FORCES ON\n &END FORCES\n &STRESS ON\n &END STRESS\n &END PRINT\n&END MOTION\n';
+  const restored=reopen(dormant);
+  assert.equal(restored.options.printForce,false);
+  assert.equal(restored.options.printStress,false);
+  assert.equal(restored.generate().forceTable,null);
+  assert.doesNotMatch(restored.generate().text,/&FORCES\b|STRESS_TENSOR ANALYTICAL/);
+  for (const print of ['HIGH','DEBUG']) {
+    const defaults=reopen(base.replace('PRINT_LEVEL MEDIUM','PRINT_LEVEL '+print));
+    assert.equal(defaults.options.printForce,true);
+    assert.equal(defaults.generate().forceTable,'STDOUT');
+    defaults.options.printForce=false;
+    assert.match(defaults.generate().text,/&FORCES OFF/);
+    assert.equal(reopen(defaults.generate().text).generate().forceTable,null);
+  }
+});
+
+test('force computation, table switch and file redirection round-trip independently',()=>{
+  const text=buildCp2kInput(frame,{...defaultCp2kOptions(frame),printForce:true,print:'MEDIUM'}).text;
+  for (const [key,destination] of [['', 'STDOUT'],['__STD_OUT__','STDOUT'],['=force.dat','force.dat'],['force','FILENAME force']]) {
+    const raw=text.replace('&FORCES ON','&FORCES'+(key?'\n FILENAME '+key:''));
+    const {options,generate}=reopen(raw);
+    assert.equal(generate().forceTable,destination,key);
+    if(key)assert.ok(generate().text.includes('FILENAME '+key+'\n'));
+    assert.equal(reopen(generate().text).generate().forceTable,destination,key);
+    options.printForce=false;
+    assert.match(generate().text,/RUN_TYPE ENERGY_FORCE/);
+    assert.match(generate().text,/&FORCES OFF/);
+    assert.equal(generate().forceTable,null);
+    const energy=reopen(raw.replace('RUN_TYPE ENERGY_FORCE','RUN_TYPE ENERGY')).generate();
+    assert.equal(energy.forceTable,null);
+    assert.ok(energy.warnings.some(w=>w.includes('计算原子受力')));
+  }
+});
+
 test('velocity metadata survives import, preview, export and independent interval edits',()=>{
   const text=md().text.replace('&TRAJECTORY ON',
     '&VELOCITIES ON\n FILENAME =vel.xyz\n &EACH\n MD 5\n &END EACH\n&END VELOCITIES\n&TRAJECTORY ON');
@@ -107,6 +143,9 @@ test('custom names, units, formats and other iteration levels survive; only the 
   assert.equal(velocity.format,'ATOMIC');
   assert.equal(velocity.unit,'angstrom*fs^-1');
   assert.equal(velocity.last,'SYMBOLIC');
+  assert.match(original.text,/&TRAJECTORY ON\s+FILENAME "my path"\s/);
+  assert.ok(original.warnings.some(w=>w.includes('FILENAME')));
+  assert.match(original.text,/&VELOCITIES ON\s+FILENAME =speed\.dat\s/);
   assert.deepEqual(motion(original),motion({text:input}));
   options.trajectoryFormat='PDB';
   const changed=generate(), modified=motion(changed);
@@ -207,5 +246,5 @@ test('expected runtime files are absent from ZIP entries and external dependenci
     'sample.inp','method.inc','structure.inc','manifest.json','README.txt'
   ]);
   assert.ok(!plan.dependencies.some(item=>item.value.includes('vel.xyz')));
-  assert.match(plan.files[0].text,/&VELOCITIES ON\s+FILENAME "=vel.xyz"/);
+  assert.match(plan.files[0].text,/&VELOCITIES ON\s+FILENAME =vel\.xyz\s/);
 });

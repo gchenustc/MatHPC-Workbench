@@ -11,13 +11,9 @@ check('published executable uses the MatHPC Workbench name', fs.existsSync(path.
 check('launcher opens the published executable', fs.readFileSync(path.join(PKG, 'Launch MatHPC Workbench.bat'), 'utf8').includes('start "" "MatHPC-Workbench.exe"'));
 
 const APP_DIR = path.join(PKG, 'resources', 'app');
-for (const [name,digest] of Object.entries({
-    'mattersim-weights.mjs':'a9e197468c2244feb576d5bbe25cb31ae43f0755b615f1ffbda7185fefc7ab82',
-    'nep89-weights.mjs':'dbc1dbb8f788c03cf1186bee2a43c27693907e2beec03ab94ac5da3fac6b7bbc'
-})) {
+for (const name of ['nep89-weights.mjs','mattersim-weights.mjs']) {
     const packaged=path.join(APP_DIR,'runtime','web','structure',name);
-    check('offline model integrity '+name, fs.existsSync(packaged) &&
-        require('node:crypto').createHash('sha256').update(fs.readFileSync(packaged,'utf8').replace(/\r\n/g,'\n')).digest('hex')===digest);
+    check('retired embedded weight is excluded '+name, !fs.existsSync(packaged));
 }
 check('app package.json present', fs.existsSync(path.join(APP_DIR, 'package.json')));
 const pkg = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
@@ -66,6 +62,11 @@ function filesUnder(directory) {
     });
 }
 const interfaceAssets = ['structure','interface'].flatMap(dir=>filesUnder(path.join(ROOT,'web',dir))).map(file=>path.relative(ROOT,file));
+for (const name of ['nep89','mattersim','orb','tuga','potential-gemm-code','potential-weights-index','potential-files','potential-runtime','potential-tape']) {
+    const rel='web/structure/'+name+'.mjs';
+    const source=path.join(ROOT,rel),packaged=path.join(RT,rel);
+    check(rel+' matches source',fs.existsSync(source) && fs.readFileSync(packaged).equals(fs.readFileSync(source)));
+}
 for (const rel of ['web/index.html', 'web/i18n/locale.js', 'web/i18n/en.json', 'web/desktop-refresh.css', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', ...interfaceAssets]) {
     const packaged = path.join(RT, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));

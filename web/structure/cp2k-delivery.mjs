@@ -12,6 +12,64 @@ export const cp2kMotionPrintKeys=[
 ];
 
 export const cp2kPrintLevels=['SILENT','LOW','MEDIUM','HIGH','DEBUG'];
+
+// Keep the imported tree intact. This projection is shared by the writer,
+// the expected-files preview and multistage preflight.
+export function cp2kPrintSource(options) {
+  const source=options.sourceRun===options.run ? options.sourceOutputs : undefined;
+  if (!source || !options.defaultOutputNames) return source;
+  return Object.fromEntries(Object.entries(source).map(([group,blocks])=>[group,
+    Object.fromEntries(Object.entries(blocks).map(([key,block])=>[key,block && {...block,quotedExactName:false,
+      rows:block.rows.filter(([name])=>name.toUpperCase()!=='FILENAME')}]))]));
+}
+
+// CP2K =name requests a literal file, unlike an ordinary project prefix.
+// Compare paths lexically. Do not resolve links or read any user files.
+function outputPath(raw) {
+  const path=raw.replaceAll('\\','/').toLowerCase();
+  const parts=[];
+  for (const part of path.split('/')) {
+    if (!part || part==='.') continue;
+    if (part==='..' && parts.length && parts.at(-1)!=='..') parts.pop();
+    else parts.push(part);
+  }
+  return (path.startsWith('/') ? '/' : '')+parts.join('/');
+}
+
+export function checkCp2kOutputNames(outputs,protectedFiles,{isolated=false}={}) {
+  if (!outputs?.length) return;
+  const used=protectedFiles.map(outputPath);
+  for (const {key,name} of outputs) {
+    const path=outputPath(name);
+    const outside=isolated && /^(?:\.\.(?:\/|$)|\/|[a-z]:)/.test(path);
+    // A directory component cannot itself be an input or output file.
+    if (outside || used.some(file=>path===file || path.startsWith(file+'/') || file.startsWith(path+'/'))) {
+      const label=key+' · FILENAME ='+name;
+      const zh=outside?'输出必须留在本算例目录内。':'与输入、配套文件或其他输出重名。';
+      const en=outside?'Keep the output inside this case directory.':'This name conflicts with an input, dependency or other output.';
+      throw Object.assign(Error(label+' '+zh+'请在「输出」中使用默认输出名，或修改原文件名。'),
+        {code:'cp2kOutputConflict',english:label+' · '+en+' Select “Use default output names” in Output or edit the original name.'});
+    }
+    used.push(path);
+  }
+}
+
+// Common first files from a fresh Quickstep calculation in an empty directory.
+// MD can write step zero even when its stride exceeds the number of steps.
+// Derive names from the print settings, independently of the UI's wildcards.
+const streamSuffix={ENERGY:'ener',CELL:'cell',STRESS:'stress',RESTART:'restart'};
+const xyzLabels={TRAJECTORY:'pos',VELOCITIES:'vel',FORCES:'frc'};
+export function cp2kDefaultOutputFiles(project,schedule) {
+  const files=[project+'-RESTART.wfn'];
+  for (const {key,filename,enabled,addLast,format} of schedule) {
+    if (filename || !(enabled || addLast)) continue;
+    if (streamSuffix[key]) files.push(project+'-1.'+streamSuffix[key]);
+    else if (xyzLabels[key] && (!format || ['XMOL','XYZ','PDB'].includes(format)))
+      files.push(project+'-'+xyzLabels[key]+'-1.'+(format==='PDB'?'pdb':'xyz'));
+  }
+  return files;
+}
+
 // CP2K 9.1 defaults for bare MOTION print sections, distinct from explicit ON.
 const thresholds={TRAJECTORY:'LOW',VELOCITIES:'HIGH',CELL:'HIGH',ENERGY:'LOW',FORCES:'HIGH',
   STRESS:'HIGH',RESTART:'SILENT',RESTART_HISTORY:'LOW'};
@@ -26,7 +84,7 @@ export function cp2kMotionOutputs(options) {
   if (!['MD','GEO_OPT','CELL_OPT'].includes(options.run)) return [];
   const selected=options.trajectoryFormat ?? 'inherit';
   if (!['inherit','XMOL','PDB'].includes(selected)) throw Error('位置轨迹格式仅支持继承、XMOL 或 PDB。');
-  const motion=options.sourceRun===options.run ? options.sourceOutputs?.motion : undefined;
+  const motion=cp2kPrintSource(options)?.motion;
   return cp2kMotionPrintKeys.filter(([,key])=>options.run==='MD' || !['ENERGY','VELOCITIES'].includes(key))
     .map(([flag,key,label,pattern])=>{
       const source=motion?.[key];
@@ -178,6 +236,7 @@ export function cp2kPackagePlan(result,project,attachments=new Map()) {
     return {...dependency,path,status:attachment ? 'packed' : portable && data && !value.includes('/') ? 'target-data' :
       portable ? 'missing' : 'external'};
   });
+  checkCp2kOutputNames(result.exactOutputs,[...names]);
   return {main,files,dependencies};
 }
 

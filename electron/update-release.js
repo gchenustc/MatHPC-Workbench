@@ -23,7 +23,16 @@ function version(tag) {
     const match=/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(tag);
     if(!match)return null;
     const parts=match.slice(1,4).map(Number);
-    return parts.every(Number.isSafeInteger)?parts:null;
+    return parts.every(n=>Number.isSafeInteger(n)&&n<=999999999)?parts:null;
+}
+// Automatic updates stay on the current numbering line after the 0.x reset.
+// Only a manually launched Setup can move an existing 2.11.0 install to 0.1.0.
+function canUpgrade(current,target) {
+    const local=version(current),remote=version(target);
+    if(!local||!remote||current!==local.join('.'))return false;
+    if(local[0]===0&&remote[0]!==0)return false;
+    const newer=remote.findIndex((n,i)=>n!==local[i]);
+    return newer>=0&&remote[newer]>local[newer];
 }
 function packageAsset(release,portable=false) {
     const {tag_name:tag,assets}=release;
@@ -61,8 +70,7 @@ function parseRelease(data,current) {
     if(!local||!remote||data.draft!==false||data.prerelease!==false||
         ![data.tag_name,encodeURIComponent(data.tag_name)].some(tag=>data.html_url===releases+'tag/'+tag))
         return {status:'invalid'};
-    const newer=remote.findIndex((n,i)=>n!==local[i]);
-    if(newer<0||remote[newer]<local[newer])return {status:'current'};
+    if(!canUpgrade(current,data.tag_name))return {status:'current'};
     return {status:'available',tag:data.tag_name,file:packageAsset(data),zip:packageAsset(data,true),notes:releaseNotes(data.body)};
 }
 async function bounded(response,limit) {
@@ -80,12 +88,14 @@ async function check(current,request) {
         credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
     if(response.status!==200){
         await response.body?.cancel();
-        if(isRateLimited(response.status,response.headers))
+        if(isRateLimited(response.status,response.headers)){
             return limitedRelease(current,request,response.headers,parseRelease);
+        }
         if(response.status===403)return {status:'forbidden',retryAt:Date.now()+noHeaderBackoff};
         return {status:response.status===404?'missing':'offline'};
     }
-    return parseRelease(JSON.parse((await bounded(response,1024*1024)).toString('utf8')),current);
+    const data=JSON.parse((await bounded(response,1024*1024)).toString('utf8'));
+    return parseRelease(data,current);
 }
 
 async function getAsset(item,request,signal) {
@@ -344,4 +354,4 @@ function registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,pickPackag
         try{await fs.access(saved.target);shell.showItemInFolder(saved.target);return true;}catch{return false;}
     });
 }
-module.exports={registerReleaseUpdates,parseRelease};
+module.exports={registerReleaseUpdates,parseRelease,canUpgrade};

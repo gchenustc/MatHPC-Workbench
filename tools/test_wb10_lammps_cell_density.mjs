@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {run,skip} from './wb10-lammps-native.mjs';
+import {beforeRestartChecks} from './lammps-restart-baseline.mjs';
 import {parseXyz} from '../web/structure/md.mjs';
 import {parseVasp} from '../web/structure/vasp.mjs';
 import {buildLammpsProject as build} from '../web/structure/lammps-project.mjs';
@@ -30,7 +31,7 @@ const baseline={
 const reject=(frame,settings,code,field)=>assert.throws(()=>build(frame,settings),e=>e.code===code&&(!field||e.field===field));
 const near=(v,target,tol=1e-10)=>assert.ok(Number.isFinite(v)&&Math.abs(v-target)<tol,v+' vs '+target);
 
-test('WB10 LAMMPS defaults and previous motion ZIPs match the pinned baseline exactly',()=>{
+test('WB10 defaults and motion files match the pinned baseline apart from checked continuation additions',()=>{
     const f=simple(),copy=structuredClone(f);
     for(const job of ['minimize','nve','nvt','npt','run0']){
         const p=build(f,{...setting(job),boxRelax:false,boxVmax:'0; invalid',
@@ -41,7 +42,9 @@ test('WB10 LAMMPS defaults and previous motion ZIPs match the pinned baseline ex
     }
     const p=build(f,{...setting(),steps:4,restart:2,rdfEnabled:true,rdfEvery:1,rdfRepeat:2,rdfFrequency:2,rdfBins:8,
         msdEnabled:true,msdEvery:1,msdCom:true,vacfEnabled:true,vacfEvery:1});
-    assert.equal(hash(JSON.stringify(p.files)),baseline.motions);
+    // Step 4, two atoms, final checkpoint, RDF, MSD and VACF.
+    const files=beforeRestartChecks(p.files,'d5a8891ecbe5df1accf3d5fb18cdb4983be89983fa164f78594fc424ff9de7d9');
+    assert.equal(hash(JSON.stringify(files)),baseline.motions);
     assert.deepEqual(f,copy);
 });
 

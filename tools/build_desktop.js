@@ -136,16 +136,18 @@ fs.writeFileSync(path.join(OUT, 'README.txt'), [
     'SSH access, structure editing, job management and results analysis.',
     'Choose English or Simplified Chinese in Settings → Appearance & language → Display language.',
     version !== published
-        ? `Local build. The bundled manuals and downloads cover the public release ${published}. Keep the existing data directory. Do not overwrite a 2.6.2 portable installation.`
-        : `Portable 2.6.2 to ${version}: do not overwrite the old folder. Keep the old folder and back up its data, extract ${version} into a new empty folder, and follow “Move from portable 2.6.2 to portable ${version}” (docs/user-guide.en.md#${migration}). For other supported in-place updates, keep resources/app/runtime/data.`,
+        ? `Local build. The bundled manuals and downloads cover the public release ${published}. Keep the existing data directory. Keep your original portable folder intact.`
+        : `Switching from 2.x to ${version}? Back up your data and fully quit. For an installed 2.11.0 copy, run Setup in its existing location. For a portable copy, keep the original folder and extract the ZIP to a new empty folder. See docs/user-guide.en.md#${migration}.`,
+
     'English README: README.md',
     'English illustrated guide: docs/user-guide.en.md',
     '',
     '双击 MatHPC-Workbench.exe 启动。材料计算工作台集成 SSH 连接、结构编辑、作业管理和结果分析。',
     '程序启动本机 Java 服务并打开窗口。可在「设置 → 外观与语言 → 界面语言」切换中英文。',
     version !== published
-        ? `本地构建。随附手册与下载链接对应公开版 ${published}。请保留原数据目录，不要覆盖 2.6.2 便携版目录。`
-        : `2.6.2 便携版升级至 ${version}：不要覆盖旧目录。保留旧目录并备份数据，将 ${version} 解压到新建的空目录，再按「从 2.6.2 便携版迁移到 ${version} 便携版」（docs/使用手册.md#${migration}）操作。其他受支持的原位更新仍请保留 resources/app/runtime/data 目录。`,
+        ? `本地构建。随附手册与下载链接对应公开版 ${published}。请保留原数据目录，请保留原便携版目录。`
+        : `从 2.x 切换到 ${version} 前，请备份数据并完全退出。2.11.0 安装版运行 Setup，沿用原安装位置。便携版保留原目录，将 ZIP 解压到新空目录，见 docs/使用手册.md#${migration}。`,
+
     '中文 README：README.zh-CN.md',
     '中文图文手册：docs/使用手册.md',
     '',

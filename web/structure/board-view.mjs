@@ -29,7 +29,11 @@ function frameShot(doc,host,{frame,label,angstrom=true}){
 export function openBoard(doc,parent,source,save){
     const {win,el,ref,btn,select,input,field,row,tr,text,dialog}=researchUI(doc);
     const {panel,actions,main,signal}=dialog('sc-board',tr('科研组图','Figure layout'),
-        tr('单击曲线选点，拖动插图调整位置。保存本机草稿后，可从其他结构或图表继续组图。','Click a curve to pick a sample. Drag insets to reposition them. Save a local draft to continue from another structure or plot.'),parent);
+        {label:tr('组图操作','Layout tips'),sections:[
+            {label:tr('取点和定位','Samples and insets'),text:tr('单击曲线选点，拖动插图调整位置。','Click a curve to pick a sample. Drag insets to reposition them.')},
+            {label:tr('继续组图','Continue a figure'),text:tr('保存本机草稿后，可从其他结构或图表继续组图。草稿保留数据、标签和快照，不保留源文件连接。','Save a local draft to continue from another structure or plot. Drafts hold chart data, labels and snapshots without links to source files.')},
+            {label:tr('共享坐标与导出','Shared axes and export'),text:tr('共享坐标不换算单位。SVG 和 PDF 中曲线为矢量，结构插图为 PNG。','Shared axes do not convert units. SVG and PDF retain vector curves and embed structures as PNG images.')}
+        ]},parent);
     const note=s=>el('p','rs-sub',s),card=(s,...children)=>{
         const c=el('section','rs-card fb-card');c.append(el('h3','',s),...children);return c;
     };
@@ -108,9 +112,8 @@ export function openBoard(doc,parent,source,save){
         row(field(tr('单图宽 px','Panel width'),controls.width),field(tr('单图高 px','Panel height'),controls.height)),
         row(field(tr('字体','Font'),controls.font),field(tr('字号','Size'),controls.size)),
         row(field(tr('图例','Legends'),controls.legend),field(tr('网格','Grid'),controls.grid),field(tr('注释','Notes'),controls.notes)),
-        field(tr('图例顺序','Legend order'),controls.legendOrder),
-        note(tr('图例按相同名称排序，不改变曲线、颜色或数据。共享坐标需要相同的轴标签和单位，不做单位换算。',
-            'Matching series names use a consistent legend order. Curves, colors and data are unchanged. Shared axes require matching labels and units; values are not converted.')),
+        field(tr('图例顺序','Legend order'),controls.legendOrder,tr('图例按相同名称排序，不改变曲线、颜色或数据。','Match legend order by name. Curves, colors and data stay unchanged.')),
+        note(tr('共享坐标需同轴名、同单位。','Shared axes need matching labels and units.')),
         row(field(tr('共用 X','Share X'),controls.shareX),field(tr('共用 Y','Share Y'),controls.shareY),field(tr('透明','Transparent'),controls.transparent)));
     const choose=select('board-curve',[]),point=num('point',1,1,1),values=ref(note(''),'board-values');
     const auto=btn(tr('读取对应结构','Read linked structure'),'board-auto',loadFrame);
@@ -123,8 +126,8 @@ export function openBoard(doc,parent,source,save){
     const inset=card(tr('数据点与结构插图','Sample and structure'),
         row(field(tr('曲线','Series'),choose),field(tr('数据行','Row'),point)),values,auto,
         row(field(tr('手动快照','Manual snapshot'),manual),attach),
-        note(tr('单击图中数据点选行。手动插图需自行核对结构，草稿不保存源文件连接。','Click the chart to pick a row. Verify manual snapshots yourself. Drafts do not retain source connections.')),inserts);
-    rail.append(slots,inset,grid,card(tr('本机草稿','Local draft'),note(tr('仅在保存时写入图中数据、标签与结构位图。组图中的曲线保留矢量，结构为 PNG。','Save stores chart data, labels and structure images on this computer. Curves stay vector in SVG and PDF. Structures are PNG.')),erase));
+        note(tr('手动插图请核对结构与数据行。','Check that the snapshot matches the selected row.')),inserts);
+    rail.append(slots,inset,grid,card(tr('本机草稿','Local draft'),note(tr('保存时写入数据、标签和快照。','Saves data, labels and snapshots.')),erase));
     function busy(on){
         frozen=on;rail.inert=on;tabs.inert=on;store.disabled=on||revision===undefined;erase.disabled=store.disabled;
         exportBtn.disabled=on||!save||!rendered;

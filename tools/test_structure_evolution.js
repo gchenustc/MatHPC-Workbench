@@ -230,6 +230,48 @@ test('CP2K 9.1 logs and .ener restarts stay separate. Duplicate steps or inconsi
     rows[1].time=5;
     assert.throws(()=>matchThermo(rows,result),/时间/);
 });
+test('same-step log matching stays local when the clock origin shifts and rejects reduced vs physical time',async()=>{
+    const {matchThermo,scanAxis}=await thermo;
+    const steps=[0,10,20];
+    for(const [engine,timeUnit,unit,factor] of [['CP2K','fs','fs',1],['LAMMPS','ps','fs',1e3],
+        ['LAMMPS','nano','fs',1e6],['LAMMPS','τ','τ',1]]){
+        for(const base of [0,1e12,-1e12]){
+            const rows=steps.map((step,i)=>({step,index:i,n:2,time:base+i/10,timeUnit:unit}));
+            const table={engine,timeUnit,steps,gaps:[0,0,0],columns:[{id:'temperature',values:[1,2,3]}],
+                times:rows.map(r=>Number(String(r.time)+'e-'+Math.log10(factor)))};
+            const linked=matchThermo(rows,table);
+            assert.deepEqual([...linked.times],rows.map(r=>r.time));
+            for(const shift of [1,10000,-10000]){
+                const shifted=table.times.map(t=>t+shift/factor);
+                assert.throws(()=>matchThermo(rows,{...table,times:shifted}),/时间不一致/);
+            }
+            assert.throws(()=>matchThermo(rows.map(row=>({...row,timeUnit:unit==='τ'?'fs':'τ'})),table),/时间/);
+            const noClock=rows.map(({time,...row})=>row);
+            assert.equal(scanAxis(noClock,matchThermo(noClock,table)).basis,'log');
+            if(unit==='fs')assert.equal(matchThermo(rows,{...table,engine:'VASP',times:[0,.1,.2]}).matches,3);
+        }
+    }
+});
+test('network links respect printed LAMMPS precision without matching adjacent frames',async()=>{
+    const {matchThermo}=await thermo;
+    const [table]=await readLog('LAMMPS','units metal\nthermo_style custom step time temp\nrun 2\nStep Time Temp\n0 123.45678 300\n1 123.45778 310\n2 123.45878 320\nLoop time of 1 on 1 procs for 2 steps with 2 atoms\n');
+    const rows=[0,1,2].map(step=>({step,index:step,time:123456.784+step,n:2,timeUnit:'fs'}));
+    assert.equal(matchThermo(rows,table).matches,3);
+    assert.throws(()=>matchThermo(rows.map(row=>({...row,time:row.time+.002})),table),/时间不一致/);
+    const fine=rows.map(r=>({...r,time:r.step*1e-5}));
+    assert.throws(()=>matchThermo(fine,{...table,timeUnit:'fs',times:[1e-5,2e-5,3e-5]}),/时间不一致/);
+});
+test('calibration keeps exact step offsets even when an intermediate product exceeds the safe range',async()=>{
+    const {matchThermo,scanAxis}=await thermo;
+    const first=-Number.MAX_SAFE_INTEGER,stride=3002399751580331;
+    const rows=[{index:0},{index:3}],table={engine:'CP2K',steps:[first,2],times:[],gaps:[0,0],
+        columns:[{id:'temperature',values:[300,310]}]};
+    const linked=matchThermo(rows,table,{first,stride});
+    assert.deepEqual([...linked.keys],[first,2]);
+    assert.equal(linked.matches,2);
+    assert.throws(()=>scanAxis(rows,linked,{mode:'manual',dt:.5}),/步号|步长/);
+    assert.throws(()=>matchThermo(rows,table,{first:1,stride}),/步号/);
+});
 test('LAMMPS metal time is normalized to fs, gapped data stay empty and unnumbered frames require calibration',async()=>{
     const [table]=await readLog('LAMMPS','units metal\nthermo_style custom step time temp press pe etotal\nrun 50\nStep Time Temp Press PotEng TotEng\n0 0 300 2 -3 5\n20 0.02 400 4 -2 6\n40 0.04 500 5 -1 8\nLoop time of 1 on 1 procs for 50 steps with 2 atoms\n');
     const {matchThermo,scanAxis}=await thermo;
@@ -293,4 +335,114 @@ test('regular sparse records report missing data without a plateau and dense cha
         lineTo(x,v){drawing.push([1,v]);},fillRect(){}};
     strokeSeries(ctx,[1,2,3,4,5,6,7],[1,5,-4,2,NaN,9,11],null,()=>2,x=>x,'blue');
     assert.deepEqual(drawing,[[0,1],[1,5],[1,-4],[1,2],[0,9],[1,11]]);
+});
+
+test('MD checks follow the plotted measurement and clock without treating a target as a sample',async()=>{
+    const {studyModel}=await import('../web/structure/log-study.mjs');
+    const {statisticsDat}=await import('../web/structure/md-study.mjs');
+    const {mdStatistics}=await stats;
+    const en=(_,en)=>en,values=[300,302,304,306,308];
+    const rows=values.map((temperature,i)=>({step:i+11,data:{temperature:i===2?undefined:temperature,
+        etotal:-100+i,pressure:i*2},supplement:{temperature:999},companion:{line:i+21,disagrees:[]}}));
+    rows[2].supplement.temperature=304;
+    const run={kind:'md',settings:{TEBEG:600,TEEND:600}};
+    const vasp={engine:'VASP',run,rows,fields:['temperatureTarget','temperature'],axisKey:'fs',manualDt:.5};
+    const cp={engine:'CP2K',run:{meta:{type:'MD'}},fields:['temperature'],axisKey:'fs',
+        rows:values.map((temperature,i)=>({step:i+11,time:i*.5,temperature,temperatureAverage:800,conserved:50+i}))};
+    const lmp={engine:'LAMMPS',run:{columns:[{key:'step'},{key:'time',unit:'fs'},{key:'temp',unit:'K'}]},
+        column:2,axisKey:'time',rows:values.map((v,i)=>({step:i+11,values:[i+11,i*.5,v]}))};
+    for(const input of [vasp,cp,lmp]){
+        const m=studyModel(input,en);
+        assert.equal(m.initial,'temperature');assert.equal(m.axis.unit,'fs');
+        const s=m.read(m.initial),r=mdStatistics({x:m.axis.x,...s});
+        assert.deepEqual([...s.y],values);assert.equal(r.n,5);assert.equal(r.trend.slope,4);
+        const step=studyModel({...input,axisKey:'step'},en);
+        assert.equal(step.axis.unit,'step');assert.deepEqual([...step.axis.x],[11,12,13,14,15]);
+        assert.ok(step.describe(1).includes('Step 12'));
+        if(input===lmp)continue;
+        const ps=studyModel({...input,axisKey:'ps'},en);
+        assert.equal(ps.axis.unit,'ps');assert.equal(ps.axis.x[4],.002);
+        const ref=studyModel({...input,fields:[input===cp?'temperatureAverage':'temperatureRescale']},en);
+        assert.equal(ref.initial,'temperature');assert.deepEqual([...ref.read(ref.initial).y],values);
+        assert.match(ref.notes[0],/measured/);
+    }
+    const {axis,read}=studyModel(vasp,en),series=read('temperature');
+    const result=mdStatistics({x:axis.x,...series});
+    assert.equal(axis.basis,'manualStep');assert.deepEqual([...series.oszicarLines],[0,0,23,0,0]);
+    const dat=statisticsDat({axis,series,result,source:'VASP',view:'raw'});
+    assert.match(dat,/step_fs=0.5 source=manual/);assert.match(dat,/OSZICAR_samples=1/);
+    assert.deepEqual(dat.split('\n').find(line=>line.startsWith('3\t')).split('\t').slice(-2),['13','23']);
+    const p=studyModel({...vasp,fields:['pressure'],pressureUnit:'GPa'},en);
+    assert.equal(p.initial,'pressure');assert.equal(p.read(p.initial).unit,'GPa');
+    assert.equal(p.read(p.initial).y[2],.4);assert.equal(rows[2].data.pressure,4);
+    run.settings.POTIM=2;
+    const measured=studyModel(vasp,en);
+    assert.equal(measured.axis.basis,'relative');assert.equal(measured.axis.x[4],8);
+    for(const companion of [undefined,{line:21,conflict:true},{line:21,disagrees:['temperature']},{line:0}]){
+        rows[2].companion=companion;
+        assert.ok(Number.isNaN(studyModel(vasp,en).read('temperature').y[2]));
+    }
+    assert.equal(read('temperature').y[2],304);assert.equal(axis.x[4],2,'the snapshot is detached');
+    const absent=studyModel({...cp,rows:cp.rows.map(r=>({...r,temperature:undefined,time:r.step===13?undefined:r.time}))},en);
+    assert.equal(absent.initial,'conserved');assert.equal(absent.axis.unit,'step');
+    assert.equal(absent.notes.length,2);
+});
+
+test('MD blocks, rolling means and raw DAT restart at each missing record or explicit interruption',async()=>{
+    const {mdStatistics}=await stats;
+    const {statisticsDat}=await import('../web/structure/md-study.mjs');
+    const x=Float64Array.from({length:9},(_,k)=>k*.5),axis={x,unit:'fs',basis:'file'};
+    const series={label:'P',unit:'bar',y:[1,2,3,NaN,100,101,102,103,104],
+        frames:x.map((_,k)=>10*k+7),steps:x.map((_,k)=>k*20+8),mappedSteps:x.map((_,k)=>k*2+5)};
+    const stat=options=>mdStatistics({x,...series},{window:3,block:2,...options});
+    const r=stat(),save=(result,view)=>statisticsDat({result,series,axis,view,source:'CP2K'}).trim().split('\n');
+    assert.deepEqual(r.blocks.map(b=>[b.from,b.to,b.avg,b.breakBefore]),[[0,1,1.5,false],[4,5,100.5,true],[6,7,102.5,false]]);
+    assert.equal(r.remainder,2);assert.equal(r.interruptions,1);
+    assert.deepEqual([...r.rolling],[NaN,NaN,2,NaN,NaN,101,102,103]);
+    const blocks=save(r,'blocks');
+    assert.match(blocks.at(-4),/break_before\tfirst_source_frame\tlast_source_frame\tfirst_source_step\tlast_source_step\tfirst_mapped_step/);
+    assert.equal(blocks.at(-2),'5\t6\t2\t2.5\t100.5\t1\t47\t57\t88\t108\t13\t15');
+    const raw=save(r,'raw');
+    assert.equal(raw.at(-6),'4\t1.5\tNaN\tNaN\tNaN\t0\t37\t68\t11');
+    const clean=stat({start:4,stop:8});
+    assert.deepEqual([...clean.rolling],[NaN,NaN,101,102,103]);assert.equal(clean.interruptions,0);
+    series.y[3]=10;series.gaps=x.map((_,k)=>Number(k===3));
+    const split=stat();
+    assert.equal(split.reason,'gap');assert.equal(split.interruptions,1);
+    assert.deepEqual(split.blocks.map(b=>b.from),[0,3,5,7]);
+    assert.equal(split.blocks[1].breakBefore,true);
+    assert.ok(Number.isNaN(split.rolling[3]) && Number.isNaN(split.rolling[4]));
+    assert.equal(split.acf,undefined);
+    assert.equal(stat({start:3}).interruptions,0);
+    series.gaps=x.map(()=>1);
+    const isolated=stat();
+    assert.equal(isolated.blocks.length,0);assert.equal(isolated.sem,undefined);
+    assert.equal(isolated.remainder,9);assert.ok(isolated.rolling.every(Number.isNaN));
+    const single=stat({block:1,window:1});
+    assert.deepEqual([...single.rolling],series.y);
+    assert.equal(single.blocks.length,9);assert.ok(single.blocks.slice(1).every(b=>b.breakBefore));
+});
+
+test('visible ranges must be contiguous, retain original sample numbers, and exclude unselected OSZICAR values',async()=>{
+    const {studyModel}=await import('../web/structure/log-study.mjs');
+    const {statisticsDat}=await import('../web/structure/md-study.mjs');
+    const {mdStatistics}=await stats;
+    const rows=Array.from({length:10},(_,i)=>({step:10+i+(i>5?1:0),data:{temperature:i%2?i+300:undefined},
+        supplement:{temperature:300+i},companion:{line:1+i,disagrees:[]}}));
+    const build=selection=>studyModel({engine:'VASP',run:{kind:'md',settings:{POTIM:2}},
+        rows,axisKey:'ps',fields:['temperature'],selection},(_,en)=>en);
+    assert.throws(()=>build({count:0}),/No records/);
+    for(const sel of [{start:0,stop:4,count:4},{start:9,stop:10,count:2},{start:-1,stop:1,count:3}])
+        assert.throws(()=>build(sel),/Switch to steps/);
+    const m=build({start:2,stop:5,count:4}),series=m.read(m.initial);
+    const [start,stop]=m.initialRange;
+    const result=mdStatistics({...series,x:m.axis.x},{start,stop});
+    assert.equal(result.avg,303.5);assert.equal(result.n,4);assert.equal(result.interruptions,0);
+    const dat=statisticsDat({axis:m.axis,result,series,view:'raw',source:'VASP'});
+    assert.match(dat,/sample_range=3\.\.6 valid=4/);assert.match(dat,/OSZICAR_samples=2 /);
+    const body=dat.trim().split('\n').filter(s=>!s.startsWith('#'));
+    assert.equal(body.length,4);assert.match(body[0],/^3\t0\.004\t302\t.*\t12\t3$/);
+    assert.match(body.at(-1),/^6\t0\.01\t305\t.*\t15\t0$/);
+    assert.equal(mdStatistics({...series,x:m.axis.x}).interruptions,1);
+    assert.equal(build().initialRange,undefined);
 });

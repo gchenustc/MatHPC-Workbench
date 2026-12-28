@@ -14,7 +14,7 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
    q.worker=structureWorker();const {request}=q.worker;
    const info=await request('open',{format:'xyz',text});
    const pause=()=>new Promise((resolve,reject)=>{q.resolve=resolve;q.reject=reject;});
-   q.close=mountWorkbench(host,{path:'gaps.xyz',initialFocus:'events',onClose(){},offline:true,
+   q.close=mountWorkbench(host,{path:'gaps.xyz',initialFocus:{kind:'catalog',featureId:'events'},onClose(){},offline:true,
     source:{format:'xyz',count:info.count,trajectory:true,
       async getLammpsSegments(){if(q.block==='segments')await pause();return [];},
       async getFrame(index){if(q.block==='frame'&&index===1)await pause();return request('frame',{index});}

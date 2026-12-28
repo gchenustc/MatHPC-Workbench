@@ -33,6 +33,20 @@ test('recipe import only previews actual differences, preserves types, and allow
     assert.equal(inspectInputParameterRecipe(recipe('lammps','22Jul2025 Update 4',{thermoCell:true}),lammps).issues[0].code,'mismatch');
 });
 
+test('6.6.1 VASP recipe round-trips while unlisted targets remain rejected',()=>{
+    const encoded=serializeInputParameterRecipe({engine:'vasp',target:'6.6.1',values:{ediff:'1e-6',nelm:'120'}});
+    assert.ok(encoded);
+    assert.deepEqual(JSON.parse(encoded),{format:'mathpc-input-recipe',schema:1,engine:'vasp',target:'6.6.1',
+        values:{ediff:1e-6,nelm:120}});
+    const imported=inspectInputParameterRecipe(encoded,{engine:'vasp',target:'6.6.1',values:{ediff:1e-5,nelm:60}});
+    assert.deepEqual(imported.issues,[]);
+    assert.deepEqual(imported.changes.map(({key,value})=>[key,value]),[['ediff',1e-6],['nelm',120]]);
+    const unsupported=inspectInputParameterRecipe(recipe('vasp','6.6.2',{ediff:1e-6}),
+        {engine:'vasp',target:'6.6.1',values:{ediff:1e-5}});
+    assert.ok(unsupported.issues.some(issue=>issue.code==='target'));
+    assert.deepEqual(unsupported.changes,[]);
+});
+
 test('recipe rejects stale engine/schema/version, duplicate keys, invalid values and unknown input without disclosure',()=>{
     const editor={engine:'vasp',target:'5.4.4',values:{ediff:'1e-6',nelm:120}};
     for(const [source,reason] of [

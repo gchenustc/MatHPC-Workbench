@@ -4,6 +4,7 @@
 // to user data or exports; a local synthetic fixture supplies the structure.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=>{
   await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
   const q=JSON.stringify,query=s=>'document.querySelector('+q(s)+')';
   const run=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
   const dialog='dialog.cp2k-builder[open]',preview=dialog+' .cp2k-builder-preview';
@@ -109,12 +110,12 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
       await wait('language restored','document.documentElement.lang==='+q(lang));
       const side=await run(s=>{const n=document.querySelector(s);return {w:n.clientWidth,scroll:n.scrollWidth};},dialog);
       assert.ok(side.scroll<=side.w+3,'No horizontal overflow in the builder: '+JSON.stringify(side));
-      await selectTab(field('run'));await set(field('run'),'GEO_OPT');
+      await selectTab(field('run'));await chooseTask('cp2k','GEO_OPT');
       await encoded(preview,/RUN_TYPE GEO_OPT/);
       await encoded(preview,/&(?:ELF_CUBE|MO_CUBES) ON|ADDED_MOS/,true);
       await selectTab(title);
       assert.equal(await run(s=>document.querySelector(s).disabled,field('moCubes')),true);
-      await selectTab(field('run'));await set(field('run'),'ENERGY_FORCE');
+      await selectTab(field('run'));await chooseTask('cp2k','ENERGY_FORCE');
       await encoded(preview,/&MO_CUBES ON\s+NHOMO 1\s+NLUMO 2/);
       await selectTab(title);
       await mouse(field('moCubes'));

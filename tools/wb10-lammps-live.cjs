@@ -25,7 +25,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         for(const type of ['mousePressed','mouseReleased'])await cdp.send('Input.dispatchMouseEvent',
             {type,...pt,button:'left',clickCount:1});
     };
+    const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const set=async(s,value)=>{
+        if(s===rs('job'))return chooseTask('lammps',value);
         await visible(s);
         await exec((s,value)=>{
             const n=document.querySelector(s);n.value=value;
@@ -96,6 +98,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             assert.doesNotMatch(await val('preview'),/ave\/chunk/);
             await set(rs('job'),'nve');assert.equal(await val('preview'),density);
             await tap(rs('densityEnabled'));assert.equal(await val('preview'),md.replace(/^run 1000$/m,'run 100'));
+            if(!await cdp.eval('document.querySelector(".sc-lammps [data-task-fold=prepare]").open'))await tap('.sc-lammps [data-task-fold=prepare] > summary');
             await tap(rs('equilibrateEnabled'));
             await set(rs('equilSteps'),5);
             assert.match(await val('preview'),/fix wbEquil all nvt [^\n]+\nrun 5\nunfix wbEquil\nfix integrate all nve/);
@@ -109,10 +112,12 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             assert.match(await text(runtime),/adaptive-time\.dat/);
             await tap(rs('adaptiveEnabled'));
             await set(rs('dump'),10);
+            if(!await cdp.eval('document.querySelector(".sc-lammps [data-task-fold=columns]").open'))await tap('.sc-lammps [data-task-fold=columns] > summary');
             await tap(rs('dumpStress'));
             assert.match(await val('preview'),/compute wbVirial all stress\/atom NULL virial/);
             assert.match(await val('preview'),/c_wbVirial\[1\].*c_wbVirial\[6\]/);
             await tap(rs('dumpStress'));assert.doesNotMatch(await val('preview'),/wbVirial/);
+            if(!await cdp.eval('document.querySelector(".sc-lammps [data-task-fold=constraints]").open'))await tap('.sc-lammps [data-task-fold=constraints] > summary');
             await tap(rs('shakeEnabled'));
             assert.equal(await val('preview'),'');
             assert.match(await text(rs('notice')),en?/compiled package|bonds/i:/编译包|键/);

@@ -91,6 +91,97 @@ test('r2SCAN extension on 5.4.4 requires patch 4, not a higher release number al
     assert.deepEqual(build({additional,version:'6.2.0',r2scanPatch:'no'}).compatibility.dependencies,[]);
     assert.ok(build({additional:'METAGGA=SCAN'}).compatibility.sources.includes('https://vasp.at/wiki/METAGGA'));
 });
+test('MBJ and LMBJ permit fixed-geometry electronics but cannot supply forces to ionic tasks',()=>{
+    for(const additional of ['metaGGa = mbJ ! electronic only','METAGGA = LmBj','XC = PE MBJ']){
+        const settings={version:'6.5.0',additional};
+        for(const job of ['relax','cell','nve','nvt','phonon']){
+            assert.throws(()=>build({...settings,job}),e=>e.issue==='metaForce'&&e.field==='extra'&&/MBJ/.test(e.subject));
+        }
+        for(const job of ['static','dos']){
+            const p=build({...settings,job});
+            assert.equal(p.compatibility.potentialOnly,true);
+            assert.ok(p.warnings.includes('metaEnergy'));
+            assert.match(file(p,'CHECKLIST.txt'),/Do not use the total energy or forces/);
+            assert.match(p.incar,/^(?:METAGGA|XC)\s+= (?:mbJ|LmBj|PE MBJ)$/m);
+        }
+    }
+    assert.match(build({job:'relax',additional:'METAGGA = SCAN'}).incar,/EDIFFG\s+= -0.02/);
+});
+test('only known tau-dependent terms block the fixed-density line path before 6.6',()=>{
+    const settings={job:'bands',path,version:'6.5.0'};
+    for(const additional of ['METAGGA=SCAN','METAGGA=r2scAn','metagga=MbJ','XC=SCAN_X PBE_C','xc=PE tPsS_C']){
+        assert.throws(()=>build({...settings,additional}),e=>e.issue==='metaBands'&&e.field==='extra'&&/ICHARG = 11/.test(e.subject));
+    }
+    error({...settings,version:'5.4.4',r2scanPatch:'yes',additional:'METAGGA=R2SCAN'},'metaBands',/R2SCAN/);
+    for(const value of ['SCANL','RSCANL','R2SCANL','OFR2','SREGTM2L','NONE','LIBXC','FUTURE_SCAN']){
+        const p=build({...settings,additional:'METAGGA='+value});
+        assert.match(p.incar,/ICHARG\s+= 11/);
+        assert.ok(!p.compatibility.tauDependent);
+        assert.doesNotMatch(file(p,'CHECKLIST.txt'),/TAUCAR/);
+    }
+    for(const additional of ['METAGGA=FUTURE_SCAN','XC=MGGA_X_SCAN','XC=PE UNRECOGNIZED']){
+        const p=build({...settings,additional});
+        assert.ok(p.compatibility.unchecked.includes(additional.split('=')[0]));
+        assert.ok(!p.compatibility.tauDependent);
+    }
+});
+test('6.6 fixed-density meta-GGA bands require legacy density inputs regardless of output switches',()=>{
+    for(const extra of ['','\nLH5 = T','\nLCHARGH5 = T']){
+        const p=build({job:'bands',path,version:'6.6.0',hdf5:'yes',additional:'METAGGA = r2ScAn'+extra});
+        assert.equal(p.compatibility.tauDependent,true);
+        assert.ok(p.warnings.includes('tauBands'));
+        assert.ok(!p.warnings.includes('charge'));
+        assert.match(p.incar,/METAGGA\s+= r2ScAn/);
+        assert.match(p.incar,/LCHARG\s+= \.FALSE\./);
+        assert.match(file(p,'CHECKLIST.txt'),/matching CHGCAR and TAUCAR.*vaspwave\.h5 file alone cannot/);
+        assert.ok(!p.files.some(f=>['CHGCAR','TAUCAR','vaspwave.h5'].includes(f.name)));
+    }
+});
+test('Known-issue checks match the target version, method and output, without changing INCAR',()=>{
+    const checks=(options,key,id,expected)=>{
+        const p=build(options);
+        assert.equal(p.warnings.includes(key),expected,key+' '+options.version);
+        assert.equal(file(p,'CHECKLIST.txt').includes('known issue '+id),expected);
+        if(expected)assert.ok(p.compatibility.sources.includes('https://vasp.at/wiki/Known_issues'));
+        return p;
+    };
+    for(const version of ['6.5.0','6.6.0','6.6.1']){
+        const opts={version,spin:2,mag:{Fe:'2 -2',O:0},additional:'METAGGA=SCAN\nLKPOINTS_OPT=T',projection:true};
+        checks(opts,'metaSpinForce',94,version==='6.6.0');
+        checks(opts,'spinOptDos',69,version==='6.6.0');
+        checks({...opts,projection:false},'spinOptDos',69,false);
+        checks({version,additional:'METAGGA=SCAN'},'metaSpinForce',94,false);
+        for(const ivdw of [0,11,12,13])checks({version,ivdw},'d3Coordination',127,version==='6.6.1'&&[11,12].includes(ivdw));
+    }
+    const optics={optics:true,optBands:64,locpot:'electrostatic'};
+    for(const version of ['5.4.4','6.0.0','6.2.0','6.6.1']){
+        const p=checks({version,...optics},'hartreeOptics',118,version==='6.2.0'||version==='6.6.1');
+        for(const k of ['LVHAR','LOPTICS'])assert.match(p.incar,new RegExp(k+'\\s+= \\.TRUE\\.'));
+        checks({version,...optics,locpot:'total'},'hartreeOptics',118,false);
+        checks({version,locpot:'electrostatic'},'hartreeOptics',118,false);
+        checks({version,dfpt:true,bulkGap:true},'clampedPiezo',119,true);
+    }
+    for(const version of ['6.4.0','6.4.3','6.6.1'])
+        checks({version,additional:'METAGGA=SREGTM2L'},'sregDerivative',108,version!=='6.4.0');
+});
+test('Meta-GGA availability and output controls apply to named tags as well as compound XC',()=>{
+    for(const additional of ['METAGGA=MSPBEL','XC=RMSB86BL','XC=TASK_X PW92_C']){
+        error({additional,version:'6.4.3'},'version',/6\.5\.0/);
+        assert.ok(build({additional,version:'6.5.0'}).compatibility.tauDependent);
+    }
+    error({additional:'LTAU=T',version:'6.5.0'},'version',/6\.6\.0/);
+    error({additional:'LTAU=unknown',version:'6.6.0'},'boolean',/LTAU/);
+    for(const name of ['TAUCAR','TMPCAR'])error({additional:name+'=foo'},'fileTag',new RegExp(name));
+});
+test('a charge seed for a self-consistent DOS run is not a fixed-density path',()=>{
+    for(const version of ['5.4.4','6.5.0','6.6.0']){
+        const p=build({job:'dos',version,additional:'METAGGA=SCAN',restart:'charge'});
+        assert.match(p.incar,/ICHARG\s+= 1\n/);
+        assert.ok(!p.warnings.includes('tauBands'));
+        if(version==='6.6.0')assert.match(file(p,'CHECKLIST.txt'),/TAUCAR if present/);
+        else assert.doesNotMatch(file(p,'CHECKLIST.txt'),/TAUCAR/);
+    }
+});
 test('KPOINTS_OPT is an external file and optional-driver tags have separate release gates',()=>{
     error({version:'6.3.0',additional:'KPOINTS_OPT=foo'},'fileTag',/KPOINTS_OPT/);
     error({version:'6.4.1',additional:'KPOINTS_OPT_MODE=1'},'version',/6\.5\.0/);

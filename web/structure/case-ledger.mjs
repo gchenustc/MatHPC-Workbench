@@ -84,7 +84,7 @@ export function matchesPoint(asked,actual){
 }
 export function classifyCaseItem(name){
     if(!caseName(name))return;
-    if(/(?:\.restart(?:[.-]\d+)?|\.restart\.bak-\d+|\.wfn(?:\.bak-\d+)?|\.rst|\.checkpoint|\.chk)$|^(?:WAVECAR|restart(?:\..*)?|RESTART)$/i.test(name))return 'restart';
+    if(/(?:\.restart(?:[.-]\d+)?|\.restart\.bak-\d+|\.wfn(?:\.bak-\d+)?|\.rst|\.checkpoint|\.chk)$|^(?:WAVECAR|TMPCAR|TAUCAR|vaspwave\.h5|restart(?:\..*)?)$/i.test(name))return 'restart';
     if(/^(?:INCAR|KPOINTS|POTCAR)(?:[._-].*)?$|^in(?:\.|$)|\.(?:inp|inc|lmp|in)$/i.test(name))return 'input';
     if(/^(?:POSCAR|CONTCAR|XDATCAR)(?:[._-].*)?$|\.(?:xyz|extxyz|pdb|cif|vasp|data|dump|lammpstrj|xdatcar|traj|dcd)$/i.test(name))return 'structure';
     if(/^(?:OUTCAR|OSZICAR|PROCAR|DOSCAR|CHGCAR|ELFCAR|LOCPOT|EIGENVAL|log\.lammps|cp2k|stdout|stderr|output)(?:[._-].*)?$|\.(?:out|err|log|ener|cell|cube|pdos|o\d+|e\d+)$/i.test(name))return 'output';

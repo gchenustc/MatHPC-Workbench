@@ -357,6 +357,9 @@
 .swb .swb-fit-result:empty { display: none; }
 .swb .swb-fit-result p { margin: 1px 0; }
 .swb .swb-compare-dialog { width: min(1180px,calc(100vw - 26px)); }
+.swb .swb-compare-dialog .swb-toolbar .swb-compare-path {flex:3 1 18rem;min-width:0;max-width:100%}
+.swb .swb-compare-source { gap: 8px; flex-wrap: wrap; }
+.swb .swb-compare-source .swb-hint { margin: 0; overflow-wrap: anywhere; }
 .swb .swb-compare-stage { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .swb .swb-compare-overlay { grid-template-columns: 1fr; }
 .swb .swb-compare-pane { min-width: 0; }
@@ -487,7 +490,13 @@ html[data-theme="dark"] .swb input, html[data-theme="dark"] .swb select { backgr
   padding: 18px;
 }
 .swb-export-dialog::backdrop { background: rgba(5, 13, 23, .55); }
-.swb-export-dialog form { display: grid; gap: 9px; }
+.swb-export-dialog form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.swb-export-dialog h2 { font-size:17px; line-height:1.45; font-weight:var(--rd-bold); }
+.swb-export-dialog p { line-height:1.6; font-size:14px; }
+.swb-overwrite-dialog p { color:var(--rd-caution); font-weight:var(--rd-medium); }
+.swb-overwrite-dialog code { display:block; overflow-wrap:anywhere; max-height:30vh; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; color:var(--rd-value); font-size:13px; font-weight:var(--rd-bold); }
+.swb-overwrite-dialog button[type=submit] { color:var(--rd-danger); background:var(--card); border:1px solid currentColor; font-weight:var(--rd-bold); }
+.swb-overwrite-dialog button[type=submit]:is(:hover,:focus-visible) { color:var(--rd-danger); background:color-mix(in srgb,var(--rd-danger) 9%,var(--card)); }
 .swb-export-dialog :is(h2, p) { margin: 0; }
 .swb-export-dialog .toolbar { justify-content: flex-end; }
 .swb .swb-workspace-top {

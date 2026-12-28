@@ -4,8 +4,9 @@
 import {lammpsWritePlan, normalizeElementSymbol, writeLammps} from './md.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {intMax,fail,option,number,positive,count,enabled,seed,tokens} from './lammps-values.mjs';
+import {drawDefaults,drawWarnings,sparseLoopIssue,velocityCommand,lammpsVelocityFrame} from './lammps-velocity.mjs';
 import {isDynamics,normalizeWorkflow} from './lammps-workflow.mjs';
-import {compileWorkflow} from './lammps-workflow-commands.mjs';
+import {compileWorkflow,resumeChecks,resumeClockRelease} from './lammps-workflow-commands.mjs';
 import {analyticPairs,filePotential,analyticCoefficients,usesPPPM,pairPackage,qeq} from './lammps-potentials.mjs';
 import {verifyBuildStyles} from './lammps-build-profile.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
@@ -50,7 +51,7 @@ export function lammpsDefaults(job='minimize',units='metal'){
         solidStyle:'eam/alloy',hybridTypes:'',hybridPairs:'',hybridReady:false,
         potential:'',elements:'',masses:'',bond:'none',bondK:100,bondR0:1,
         dt,temperature,endTemperature:temperature,tdamp:100*dt,pressure:1,pdamp:1000*dt,
-        velocity:'auto',seed:4928459,steps:1000,thermo:100,dump:0,restart:0,
+        velocity:'auto',seed:4928459,...drawDefaults,steps:1000,thermo:100,dump:0,restart:0,
         dumpCoords:'wrapped',dumpVelocity:true,dumpForce:false,thermoCell:false,thermoPressureTensor:false,
         etol:1e-6,ftol:1e-8,maxiter:1000,maxeval:10000,version:'',packages:''};
 }
@@ -107,8 +108,8 @@ function installedPackages(value){
         fail('packages','packages','填写已编译包列表，留空表示未知，用 none 表示无包。','Enter installed package names; leave blank if unknown, or use none for no packages.');
     return new Set(names);
 }
-function checkBuild(c,plan,data,manyBody,warn){
-    const version=releaseDate(c.version),packages=installedPackages(c.packages);
+function checkBuild(c,plan,data,manyBody,warn,version=releaseDate(c.version)){
+    const packages=installedPackages(c.packages);
     // https://docs.lammps.org/Howto_type_labels.html
     // https://github.com/lammps/lammps/releases/tag/patch_17Apr2024
     const general=/ abc origin$/m.test(data), labels=/^(Atom|Bond) Type Labels$/m.test(data);
@@ -139,7 +140,8 @@ function checkBuild(c,plan,data,manyBody,warn){
     }
     // Keep the byte-for-byte legacy templates for unspecified and earlier
     // targets. This is the tested output profile, not a command introduction date.
-    return {requiredPackages,minimumVersion:requires,synchronousFlow,writeContext:version>=20260930};
+    return {requiredPackages,minimumVersion:requires,synchronousFlow,writeContext:version>=20260930,
+        fileProbe:version>=20210408};
 }
 
 function checkBoundary(c,frame,warn){
@@ -157,29 +159,36 @@ function checkBoundary(c,frame,warn){
     return b;
 }
 
+// Match writeLammps: scale the origin and cell separately before adding.
+// A fractional transform alone can put an exact face on the wrong side.
+function axisAlignedBounds({cell,origin},scale){
+    // General triclinic data uses rotated vectors. In a restricted box a
+    // face normal is axial only when no other lattice vector tilts into it.
+    if(cell.some((row,i)=>row[i]<=0||row.some((v,j)=>j>i&&v!==0)))return null;
+    return cell.map((row,i)=>{
+        if(cell.some((other,j)=>j!==i&&other[i]!==0))return null;
+        const lo=(origin?.[i]??0)/scale;
+        return {lo,hi:lo+row[i]/scale};
+    });
+}
+
 // LAMMPS stable_22Jul2025_update4: src/lmptype.h (IMGMASK/IMGMAX),
 // Atom::data_atoms and Domain::remap. read_data packs each signed flag first,
 // then adds the box crossings. A later crossing cannot repair an invalid input.
-function checkImageRange(frame,boundary,transform,warn){
-    const origin=frame.origin??[0,0,0],scale=frame.lammpsExportScale;
-    const orthogonal=frame.cell.every((row,i)=>row.every((v,j)=>i===j?v>0:v===0));
+function checkImageRange(frame,boundary,transform,bounds,warn){
     let big=false;
     for(const atom of frame.atoms){
         const fraction=transform.toFractional(atom.position);
         for(let i=0;i<3;i++){
+            const face=bounds?.[i],x=atom.position[i]/frame.lammpsExportScale;
             if(boundary[i]!=='p'){
-                if(fraction[i]< -1e-12||fraction[i]>=1)
+                if(face ? x<face.lo||x>=face.hi : fraction[i]< -1e-12||fraction[i]>=1)
                     fail('outside','boundary','非周期方向存在盒外或上边界上的原子。','An atom lies outside or on the upper face of a nonperiodic axis.');
                 continue;
             }
             const flag=atom.imageFlags?.[i]??0;
             let shift=Math.floor(fraction[i]);
-            if(orthogonal){
-                // Compare the exported coordinates directly at a half-open face:
-                // transforming an exact upper bound can round it down to 0.999… .
-                const x=atom.position[i]/scale,lo=origin[i]/scale,hi=lo+frame.cell[i][i]/scale;
-                shift=x<lo?Math.min(-1,shift):x>=hi?Math.max(1,shift):0;
-            }
+            if(face)shift=x<face.lo?Math.min(-1,shift):x>=face.hi?Math.max(1,shift):0;
             const effective=flag+shift;
             if(flag< -1048576||flag>1048575||effective< -1048576||effective>1048575)
                 fail('imageRange','structure',
@@ -227,13 +236,19 @@ function prepareData(frame,c,plan,boundary,md,warn){
     const create=md && (c.velocity==='create'||c.velocity==='auto'&&!hasVelocity);
     if(!create&&(hasVelocity||md)&&!plan.velocities)
         fail('velocity','velocity','需要完整速度，或显式选择重新赋速。','Supply complete velocities or explicitly choose to create new ones.');
-    if(!create&&hasVelocity&&source&&source!==c.units)
-        fail('velocityUnits','units','速度单位与目标不符，请重新赋速或使用原单位。','Velocity units differ. Recreate velocities or use the original unit style.');
-    if(!create&&hasVelocity&&!source)
+    const velocityStyle=frame.velocityUnit==='angstrom/fs'?'real':frame.velocityUnit==='angstrom/ps'?'metal':source;
+    if(!create&&hasVelocity&&frame.velocityUnit==='direct/step')
+        fail('velocityUnits','velocity','Direct 速度缺少原时间步，不能直接写成笛卡尔速度。请先换算或重新赋速。',
+            'Direct velocities need the original time step. Convert first or create new velocities.');
+    if(!create&&hasVelocity&&velocityStyle&&velocityStyle!==c.units)
+        fail('velocityUnits','units','速度单位与目标不符。物理单位明确时可选「换算并沿用」，也可重新赋速。','Unit mismatch. With known physical units choose Convert and use, or reinitialize.');
+    if(!create&&hasVelocity&&!velocityStyle&&md&&c.velocity==='keep')
+        fail('velocityUnits','velocity','请确认源速度单位后再保留，或重新赋速。','Confirm the velocity units before keeping them, or reinitialize.');
+    if(!create&&hasVelocity&&!velocityStyle)
         warn('unknownVelocityUnits','units','原始速度单位未知，请核对。','The source velocity units are unknown. Check the selected units.');
     if(create&&hasVelocity)warn('newVelocity','velocity','已有速度不会导出，将重新赋速。','Existing velocities will be omitted and reinitialized.');
     if(create&&frame.atoms.length<2)
-        fail('velocityAtoms','velocity','清除质心速度后至少需要两个原子。','Velocity initialization with zero net momentum requires at least two atoms.');
+        fail('velocityAtoms','velocity','初始化速度至少需要两个原子。','Velocity initialization requires at least two atoms.');
     const explicit=tokens(c.masses);
     if(explicit.length&&explicit.length!==plan.groups.length)
         fail('massCount','masses','按类型顺序，每个类型提供一个质量。','Supply one mass per atom type in type order.');
@@ -250,16 +265,17 @@ function prepareData(frame,c,plan,boundary,md,warn){
     if(!(Number.isFinite(scale)&&scale>0))fail('units','units','长度换算比例无效。','Invalid length conversion scale.');
     const prepared={...frame,atoms,lammpsExportScale:scale,lammpsExportUnits:c.units};
     if(plan.topology&&!plan.topology.rows.length&&!plan.topology.types)delete prepared.lammpsBonds;
-    let data;
+    let data,bounds;
     try{
         const transform=coordinateTransform(frame.cell,frame.origin??[0,0,0]);
-        checkImageRange(prepared,boundary,transform,warn);
+        bounds=axisAlignedBounds(frame,scale);
+        checkImageRange(prepared,boundary,transform,bounds,warn);
         data=writeLammps(prepared);
     }catch(e){
         if(e.issue)throw e;
         fail('data','structure','请检查坐标、晶胞右手性、占有率和 data 格式。','Check positions, right-handed cell, occupancies and data layout.');
     }
-    return {data,create,scale,groups:plan.groups.map((g,i)=>({...g,mass:masses[i]??g.mass}))};
+    return {data,create,scale,bounds,groups:plan.groups.map((g,i)=>({...g,mass:masses[i]??g.mass}))};
 }
 
 function potentialName(value,field='potential'){
@@ -412,6 +428,17 @@ function setupCommands(c,plan,frame,warn){
 }
 
 // https://docs.lammps.org/dump.html, thermo_style.html, read_restart.html.
+// Both editors generate the same quantities under different stage-specific names.
+const rdfVolumeAdvice=[
+    '非周期或不均匀体系的全盒密度归一化可能失真，勿将 g(r) 当作体相结果。',
+    'Box-density normalization can bias g(r) for nonperiodic or nonuniform systems; do not interpret it as a bulk RDF.'];
+const boxDataAdvice=file=>[
+    file+' 仅在求解后写出末态结构，不含力场系数，不是可续算的重启文件。',
+    file+' is the final state written at runtime, without force-field coefficients. It is not a restart.'];
+const scaledDumpAdvice=units=>[
+    'xs/ys/zs 是无量纲分数；盒矢量、速度和力仍采用 '+units+' 单位制。重建坐标时应使用每帧原点、晶胞及镜像标记。',
+    'xs/ys/zs are dimensionless fractions; box vectors, velocities and forces retain '+units+' units. Use each frame’s origin, cell and image flags when reconstructing coordinates.'];
+
 // A restart does not restore output commands. Derive both scripts and the UI
 // preview from one allow-listed plan. Files below are run-time outputs, not ZIP
 // entries or a guarantee that a particular timestep will be sampled.
@@ -454,9 +481,7 @@ function rdfPlan(c,plan,restart,warn){
     if(plan.topology?.rows.length)warn('rdfBonds','rdfEnabled',
         'RDF 使用邻居表，special_bonds 可能排除部分成键近邻；长程静电下排除行为不同。',
         'RDF uses neighbor lists: special_bonds may omit bonded neighbors. Long-range electrostatics can change this behavior.');
-    if(tokens(c.boundary).some(x=>x!=='p'))warn('rdfVolume','rdfEnabled',
-        '非周期或不均匀体系的全盒密度归一化可能失真，勿将 g(r) 当作体相结果。',
-        'Box-density normalization can bias g(r) for nonperiodic or nonuniform systems; do not interpret it as a bulk RDF.');
+    if(tokens(c.boundary).some(x=>x!=='p'))warn('rdfVolume','rdfEnabled',...rdfVolumeAdvice);
     const files=restart?['rdf.dat','rdf.continue.dat']:['rdf.dat'];
     if(!c.pair.startsWith('lj/')&&!analyticPairs.includes(c.pair)&&files.includes(c.potential.toLowerCase()))
         fail('rdfConflict','potential','外部势文件名与 RDF 输出冲突。','The external potential name conflicts with RDF output.');
@@ -559,9 +584,7 @@ function boxRelaxPlan(c,frame,boundary,data,external,warn){
     warn('boxConvergence','boxRelax',
         '正目标压力通常压缩晶胞。压力日志用维里项、不含热运动；核对迭代停止原因、盒长与残余应力。变胞不保证收敛，也不是 NPT。',
         'A positive target typically compresses the cell. Pressure output uses the virial without thermal motion. Inspect the exit criterion, box lengths and residual stress. This is not NPT and does not guarantee convergence.');
-    if(file)warn('boxRuntimeData','boxWriteData',
-        file+' 仅在求解后写出末态结构，不含力场系数，不是可续算的重启文件。',
-        file+' is the final state written at runtime, without force-field coefficients. It is not a restart.');
+    if(file)warn('boxRuntimeData','boxWriteData',...boxDataAdvice(file));
     return {mode,vmax,targets,pressureUnit,file,coordinates:'orthogonal',pressure:'virial'};
 }
 function densityPlan(c,frame,boundary,data,external,restart,warn){
@@ -732,7 +755,8 @@ function heatPlan(c,plan,frame,boundary,data,restart,external,warn){
     const every=count('heatEvery',c.heatEvery),lags=count('heatLagCount',c.heatLagCount);
     const frequency=count('heatFrequency',c.heatFrequency);
     if(lags<2||lags>4096)fail('heatLagCount','heatLagCount','请选择 2 至 4096 个滞后（包含 0）。','Choose 2 to 4096 lag points, including zero.');
-    if(frequency%every||lags>Math.floor(frequency/every)||count('steps',c.steps)<frequency)
+    // The workflow checks the first complete window at the actual start step.
+    if(frequency%every||lags>Math.floor(frequency/every)||(!c.workflow&&count('steps',c.steps)<frequency))
         fail('heatCadence','heatFrequency','Nfreq 必须是 Nevery 的整数倍且至少覆盖全部滞后点；运行至少到 Nfreq。',
             'Nfreq must be a multiple of Nevery covering the requested lag points; run through Nfreq.');
     if(external.some(name=>heatFiles.includes(name.toLowerCase())))
@@ -793,11 +817,7 @@ function outputPlan(c,md,plan,frame,boundary,data,external,warn,writeContext){
     }
     if(enabled(c,'heatEnabled'))output.heat=heatPlan(c,plan,frame,boundary,data,restart,external,warn);
     if(dump&&(scaled||writeContext))output.dumpFrameUnits=c.units;
-    if(scaled){
-        warn('scaledDump','dumpCoords',
-            'xs/ys/zs 是无量纲分数；盒矢量、速度和力仍采用 '+c.units+' 单位制。重建坐标时应使用每帧原点、晶胞及镜像标记。',
-            'xs/ys/zs are dimensionless fractions; box vectors, velocities and forces retain '+c.units+' units. Use each frame’s origin, cell and image flags when reconstructing coordinates.');
-    }
+    if(scaled)warn('scaledDump','dumpCoords',...scaledDumpAdvice(c.units));
     if(md&&enabled(c,'rdfEnabled'))output.rdf=rdfPlan(c,plan,restart,warn);
     if(md&&enabled(c,'msdEnabled'))output.msd=motionPlan('msd',c,restart,warn);
     if(md&&enabled(c,'vacfEnabled'))output.vacf=motionPlan('vacf',c,restart,warn);
@@ -822,10 +842,7 @@ function mdBlock(c,plan,create,continuing,output){
     const end=bath||langevin?positive('endTemperature',c.endTemperature):null;
     const {dump,restart,dumpFiles,dumpColumns,restartFiles}=output;
     lines.push('timestep '+positive('dt',c.dt));
-    if(create&&!continuing){
-        const sparse=plan.sparseIds;
-        lines.push('velocity all create '+t+' '+seed('seed',c.seed)+' mom yes rot no dist gaussian'+(sparse?' loop geom':''));
-    }
+    if(create&&!continuing)lines.push(velocityCommand(c,'all',t,plan.sparseIds));
     if(output.equilibrate){
         const e=output.equilibrate;
         lines.push(['fix wbEquil all nvt temp',e.temperature,e.temperature,e.damp].join(' '),
@@ -949,7 +966,7 @@ function writeProject(frame,settings){
     }
     option('pair',c.pair,lammpsPairs);
     option('bond',c.bond,['none','harmonic']);
-    option('velocity',c.velocity,['auto','create','keep']);
+    option('velocity',c.velocity,['auto','create','keep','convert']);
     const warnings=[];
     const warn=(code,field,zh,en)=>warnings.push({code,field,zh,en});
     if(c.pair==='reaxff'&&enabled(c,'zeroCharge')){
@@ -957,35 +974,44 @@ function writeProject(frame,settings){
             fail('existingCharge','zeroCharge','当前帧已有电荷字段，请关闭零初值并核对电荷。','Charge fields already exist. Disable zero initialization and check the charges.');
         if(frame?.atoms)frame={...frame,atoms:frame.atoms.map(a=>({...a,charge:0}))};
     }
-    const plan=typePlan(frame);
-    const boundary=checkBoundary(c,frame,warn);
     const md=workflow?workflow.stages.some(s=>isDynamics(s.kind)):['nve','nvt','npt'].includes(c.job);
-    let prepared;
-    try{prepared=prepareData(frame,c,plan,boundary,md,warn);}
+    let prepared,plan,boundary;
+    try{
+        frame=lammpsVelocityFrame(frame,c,md,warn);
+        plan=typePlan(frame);
+        boundary=checkBoundary(c,frame,warn);
+        prepared=prepareData(frame,c,plan,boundary,md,warn);
+    }
     catch(error){
-        if(workflow&&md&&['velocity','velocityUnits'].includes(error.code)){
+        if(workflow&&md&&error.field!=='velocityPotim'&&['velocity','velocityUnits'].includes(error.code)){
             error.issues=[{stage:null,key:'velocity',code:error.code,zh:error.zh,en:error.en,
                 repair:{values:{velocity:'create'},zh:'舍弃源速度并重新赋速',en:'Discard input velocities and reinitialize'}}];
         }
         throw error;
     }
     const {data,create,groups}=prepared;
+    if(!workflow&&create){
+        if(plan.sparseIds&&c.velocityLoop==='all')fail('velocitySparse','velocityLoop',...sparseLoopIssue);
+        drawWarnings(c,warn);
+    }
     const {styles,coeffs,manyBody,external}=forceField(c,plan,groups,warn);
     if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&!usesPPPM(c.pair)&&c.pair!=='reaxff'&&frame.atoms.some(a=>a.charge!==0))
         warn('unusedCharge','pair','当前对势没有库仑项，电荷不会产生静电作用。','This pair style does not use the supplied charges for electrostatics.');
     const setup=setupCommands(c,plan,frame,warn);
-    if(workflow)return compileWorkflow({workflow,frame,plan,c,lengthScale:prepared.scale,selectedIndices:c.selectedIndices,create,
+    if(workflow)return compileWorkflow({workflow,frame,plan,c,lengthScale:prepared.scale,bounds:prepared.bounds,selectedIndices:c.selectedIndices,create,
+        release:releaseDate(c.version),
         // Share the single-job geometry and topology checks. Supply only values
         // from this stage. A workflow restart happens between completed runs.
         modules:{
             box:(s,note)=>boxRelaxPlan({...c,...s,job:s.kind,boxWriteData:false},frame,boundary,data,[],note),
             shake:(s,note)=>shakePlan({...c,...s,job:s.kind},plan,false,note),
             heat:(s,note)=>heatPlan({...c,...s,job:s.kind},plan,frame,boundary,data,false,[],note),
-            firstAverageStep
+            firstAverageStep,rdfVolumeAdvice,boxDataAdvice,scaledDumpAdvice
         },
         boundary,styles,coeffs,manyBody,external,groups,setup,data,warnings,
-        checkBuild:()=>checkBuild(c,plan,data,manyBody,warn)});
-    const {requiredPackages,minimumVersion,writeContext}=checkBuild(c,plan,data,manyBody,warn);
+        checkBuild:release=>checkBuild(c,plan,data,manyBody,warn,release)});
+    const release=releaseDate(c.version);
+    const {requiredPackages,minimumVersion,writeContext,fileProbe}=checkBuild(c,plan,data,manyBody,warn,release);
     const outputSchedule=outputPlan(c,md,plan,frame,boundary,data,external,warn,writeContext);
     const logFiles=outputSchedule.restart?[firstLog,continueLog]:[firstLog];
     if(c.pair==='meam'&&external.some(name=>['rdf','msd','vacf'].some(k=>outputSchedule[k]?.files.includes(name.toLowerCase()))))
@@ -1011,9 +1037,19 @@ function writeProject(frame,settings){
     const script=mainScript(c,plan.style,boundary,styles,coeffs,setup,plan,create,outputSchedule);
     const files=[{name:'in.workbench',text:script},{name:'structure.data',text:data}];
     if(outputSchedule.restart){
+        // A single MD job reads data at step zero. Equilibration and adaptive
+        // timesteps are mutually exclusive with restart in stagePlan().
+        const end=count('steps',c.steps),dt=positive('dt',c.dt),endTime=end*dt;
+        const resumeClock=release>=resumeClockRelease;
+        const resumeFiles=[outputSchedule.restartFiles[2],...outputSchedule.dumpFiles.slice(1),
+            ...['rdf','msd','vacf'].flatMap(key=>outputSchedule[key]?.files.slice(1)??[])];
+        Object.assign(outputSchedule,{resumeStep:end,resumeDt:dt,resumeTime:endTime,
+            resumeClock,resumeFileProbe:fileProbe,resumeFiles});
+        const stage=resumeClock?{end,dt,timing:{endTime}}:{end};
         // read_restart restores LJ and harmonic coefficients, but file-based
         // many-body interactions must be read from the potential again.
         const continuation=['# Continue a completed in.workbench run','read_restart '+outputSchedule.restartFiles[1],
+            ...resumeChecks(stage,plan.rows.length,resumeFiles,fileProbe),
             ...(manyBody?[...styles,...coeffs]:[]),...setup,'',...runBlock(c,plan,false,outputSchedule,true),''].join('\n');
         files.push({name:'in.continue',text:continuation});
     }
@@ -1026,7 +1062,12 @@ function writeProject(frame,settings){
         'External files (not bundled): '+(external.join(', ')||'none'),
         'Check lmp -help on the target. No run, plugin loading or potential verification was performed.',
         ...(files.length===3?['Optional next segment: use the same LAMMPS build, restart.final and lmp -log '+continueLog+' -in in.continue.',
-            'The restart binary is produced by the first run, not included. Temperature ramps hold their final target.']:[]),
+            'The restart binary is produced by the first run, not included. Temperature ramps hold their final target.',
+            outputSchedule.resumeClock?'Continuation checks step, atom count, elapsed time and dt in native units.':
+                'Continuation checks step and atom count only. Verify elapsed time and dt manually.',
+            fileProbe?'Continuation stops on readable files: '+outputSchedule.resumeFiles.join(', ')+'.':
+                'This target has no output file checks. Use a fresh directory.',
+            'Verify unit style and run identity separately. Back up restart.step.* and use a new log name for every attempt. Neither is protected.']:[]),
         '',...warnings.map(w=>w.en),'','Type | Element | Mass',...groups.map(g=>[g.id,normalizeElementSymbol(g.symbol)??'?',g.mass].join(' | ')),''];
     files.push({name:'CHECKLIST.txt',text:notes.join('\n')});
     return {files,script,data,groups,style:plan.style,requiredPackages,minimumVersion,external,warnings,outputSchedule,logFiles};

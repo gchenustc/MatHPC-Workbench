@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {hasLammpsRunner,runLammps} from './lammps-test-runner.mjs';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -95,14 +95,14 @@ test('bad active intervals and output collisions fail; recovery, short runs and 
     }
 });
 
-const executable=process.env.RDT_LMP_EXE;
+const solverEnabled=hasLammpsRunner();
 function run(p,verify,t){
     const root=mkdtempSync(join(tmpdir(),'matHPC-wb09-lmp-'));
     for(const {name,text} of p.files)writeFileSync(join(root,name),text,'utf8');
     const outputs=[];
     for(const input of ['in.workbench','in.continue']){
         const log=input+'.log';
-        const r=spawnSync(executable,['-log',log,'-in',input],{cwd:root,encoding:'utf8',timeout:60000});
+        const r=runLammps(['-log',log,'-in',input],{cwd:root,encoding:'utf8',timeout:60000});
         assert.equal(r.status,0,String(r.error??'')+'\n'+r.stdout+'\n'+r.stderr+'\nEvidence: '+root);
         outputs.push(r.stdout);
     }
@@ -125,11 +125,11 @@ function run(p,verify,t){
     };
     t.diagnostic(outputs[0].split(/\r?\n/).find(line=>line.startsWith('LAMMPS ('))??'LAMMPS executable output did not show a version banner');
     verify({read,series});
-    rmSync(root,{recursive:true,force:true});
+    rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }
 
 test('real LAMMPS: ballistic periodic crossing, optional mass-weighted COM removal and true segment lags',
-    {skip:!executable&&'RDT_LMP_EXE not set'},t=>{
+    {skip:!solverEnabled&&'Set RDT_LMP_EXE or RDT_LMP_WSL=1 on Windows'},t=>{
     for(const com of [false,true]){
         const f=frame(),p=build(f,{...dynamics,...active,msdCom:com});
         run(p,({series})=>{
@@ -149,7 +149,7 @@ test('real LAMMPS: ballistic periodic crossing, optional mass-weighted COM remov
 });
 
 test('real LAMMPS: continuation VACF uses its own initial velocities, not the restart store from the main run',
-    {skip:!executable&&'RDT_LMP_EXE not set'},t=>{
+    {skip:!solverEnabled&&'Set RDT_LMP_EXE or RDT_LMP_WSL=1 on Windows'},t=>{
     const f=frame();
     f.atoms[0].position=[4,2,3];f.atoms[1].position=[5.3,2,3];
     f.atoms[0].velocity=[.01,0,0];f.atoms[1].velocity=[-.02,0,0];

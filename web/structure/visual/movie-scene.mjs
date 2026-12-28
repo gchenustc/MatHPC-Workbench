@@ -58,7 +58,7 @@ export function alignMovieFrame(ref,f,assumeOrder){
 }
 
 export function movieScene(source,base,config){
-    const {range,edges,keepOnly=false,section,plane,cutoffs,uniform,mic,bondMode,bondKey,hidden,outside,wet}=config;
+    const {range,edges,keepOnly=false,section,visualOnly=false,planes=[],plane,cutoffs,uniform,mic,bondMode,bondKey,hidden,outside,wet}=config;
     const frame=config.wrap&&source.cell&&knownPeriodicAxes(source).some(Boolean)?wrapPeriodic(source).frame:source;
     const {bonds,issue}=base.renderMode==='ball-stick'?findBonds(frame,cutoffs,mic,uniform,bondMode):{bonds:[]};
     if(issue&&!['units','elements','topology','coincident'].includes(issue))throw Error('bonds');
@@ -77,14 +77,44 @@ export function movieScene(source,base,config){
     const at=s=>showPrimary&&!s.some(Boolean)?PRIMARY_IMAGE:all.get(s.join(','));
     const sampled=images.filter(v=>!v.boundaryAtoms).length;
     if(collectSparseBonds(images,bonds,at,filter))throw Error('images');
-    const cut=section.enabled?structureSection(frame,section):null;
+    const cut=section&&!visualOnly&&section.enabled?structureSection(frame,section):null;
+    const sectionGuides=[],sectionGuideStyles=[];
+    const seenGuides=new Set();
+    const guideKey=result=>{
+        const points=(result.polygons??[]).flat().map(point=>point.map(x=>Math.round(x*1e9)/1e9))
+            .map(point=>point.join(',')).sort();
+        return JSON.stringify(points);
+    };
+    const addGuides=result=>{
+        if(!result.polygons?.length)return;
+        const key=guideKey(result);
+        if(seenGuides.has(key))return;
+        seenGuides.add(key);
+        for(const polygon of result.polygons??[]){
+            sectionGuides.push(polygon);sectionGuideStyles.push(result.style);
+        }
+    };
+    if(visualOnly&&section&&!section.suppressCurrentPlane){
+        try{
+            const result=structureSection(frame,{...section,enabled:false,guide:true});
+            addGuides(result);
+        }catch{}
+    }
+    for(const value of planes){
+        try{
+            const result=structureSection(frame,{...value,enabled:false,guide:true});
+            addGuides(result);
+        }catch{}
+    }
     const shell=plane&&crystalLayer(frame,plane);
     const layer=restrictLayer(shell&&plane.mode!=='all'?{...shell,isolate:plane.mode==='only'}:null,cut);
     const model=wet.enabled?fixedLayer(frame,{...wet,radiusFor:(atom,spacing)=>
         (isAngstrom(frame)?displayRadius(atom.element,base.renderMode,base.radiusProfile):.035*spacing)*base.size*(base.styles.get(atom.element)?.size??1)}):null;
     const settings={...base,images,showPrimary,layer,bonds,
         hiddenBonds:hidden.size?new Set(bonds.filter(b=>hidden.has(bondKey(frame,b)))):null,
-        sectionGuides:cut?.polygons,sectionGuideStyle:cut?.style,sectionClip:cut?.clipEdge,outside:filter,isOutsideAtom:outsideMask.isOutside,requiredMirrorAtoms:filter?.required,
+        sectionGuides:sectionGuides.length?sectionGuides:cut?.polygons,
+        sectionGuideStyles,
+        sectionGuideStyle:section?.style??cut?.style,sectionClip:cut?.clipEdge,outside:filter,isOutsideAtom:outsideMask.isOutside,requiredMirrorAtoms:filter?.required,
         allowImplicitEndpoints:!edges,repeatImageBonds:keepOnly||sampled*bonds.length<=12000,
         cellGrid:region.images.length?{cell:frame.cell,origin:frame.origin,bounds:region.bounds}:undefined,
         mirrorSample:mirrorAtomSample(frame.atoms.length,sampled,base.visible,-1),physicalGrid:false,

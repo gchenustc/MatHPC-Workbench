@@ -23,16 +23,29 @@ function fit(x,y,avg){
     }
     return {center,slope:xy/xx};
 }
-function rolling(y,width){
-    const output=new Float64Array(y.length).fill(NaN);
-    const ref=y[0];
-    let sum=0;
+// A missing sample or an explicit break ends both windows. Keep the global
+// mean and fit, but never turn separated records into a contiguous block.
+function windowed(y,slots,gaps,width,length){
+    const rolling=new Float64Array(y.length).fill(NaN),blocks=[];
+    let sum=0,first=0,blockStart=0,interruptions=0;
     for(let i=0;i<y.length;i++){
+        if(i && (slots[i]!==slots[i-1]+1 || gaps?.[slots[i]])){
+            sum=0;first=blockStart=i;interruptions++;
+        }
+        const ref=y[first];
         sum+=y[i]-ref;
-        if(i>=width)sum-=y[i-width]-ref;
-        if(i>=width-1)output[i]=ref+sum/width;
+        if(i-first>=width)sum-=y[i-width]-ref;
+        if(i-first+1>=width)rolling[i]=ref+sum/width;
+        if(i-blockStart+1===length){
+            const from=slots[blockStart],to=slots[i];
+            const breakBefore=blocks.length>0 && (from!==blocks.at(-1).to+1 || !!gaps?.[from]);
+            blocks.push({from,to,avg:mean(y.subarray(blockStart,i+1)),breakBefore});
+            blockStart=i+1;
+        }
     }
-    return output;
+    const means=blocks.map(r=>r.avg);
+    const sem=means.length>=2?deviation(means,mean(means))/Math.sqrt(means.length):undefined;
+    return {rolling,blocks,sem,interruptions,remainder:y.length-blocks.length*length};
 }
 // Integrate the initial positive part of the normalized autocorrelation.
 // A non-decaying series supplies no reliable candidate or effective count.
@@ -45,7 +58,7 @@ function correlation(y){
     if(k===acf.length)return {acf,unresolved:true};
     return {acf,g,lag:k,effective:n/g};
 }
-export function mdStatistics(input,{start=0,stop=input.x.length-1,window=0,block=0,recommend=true}={},progress){
+export function mdStatistics(input,{start=0,stop=input.x.length-1,window=0,block=0,recommend=true,driven=false,cumulative=false}={},progress){
     const {x,y}=input;
     if(x.length!==y.length || ![start,stop,window,block].every(Number.isInteger) || start<0 || stop>=x.length ||
        start>stop || window<0 || block<0)fail('统计范围或窗口无效。');
@@ -64,19 +77,18 @@ export function mdStatistics(input,{start=0,stop=input.x.length-1,window=0,block
     if(width>n || length*2>n)fail('滑动窗口不能超过有效点数，分块至少需要两个完整块。');
     const avg=mean(b),sd=deviation(b,avg),dt=regular(a),trend=fit(a,b,avg);
     if(![avg,sd,trend.slope].every(Number.isFinite))fail('数值范围过大，请先核对单位。');
-    const blocks=[];
-    for(let i=0;i+length<=n;i+=length){
-        const data=b.subarray(i,i+length);
-        blocks.push({from:slots[i],to:slots[i+length-1],avg:mean(data)});
-    }
-    const means=blocks.map(r=>r.avg),sem=deviation(means,mean(means))/Math.sqrt(means.length);
-    const result={n,start,stop,slots,width,length,blocks,sem,avg,sd,trend,dt,
-        rolling:rolling(b,width),remainder:n%length,missing:stop-start+1-n,
+    const result={n,start,stop,slots,width,length,avg,sd,trend,dt,
+        ...windowed(b,slots,input.gaps,width,length),missing:stop-start+1-n,
         change:trend.slope*(a[n-1]-a[0])};
+    // Running integrals and driven trajectories have no stationary-window
+    // interpretation. Keep the trace, trend and raw block means.
+    if(driven||cumulative){
+        result.sem=undefined;result.reason=driven?'driven':'cumulative';return result;
+    }
     // Keep observed statistics for irregular samples, but do not interpret
     // lag numbers as physical time or optimize a start on an uneven grid.
-    if(!dt || n<8 || result.missing || input.gaps?.some((v,i)=>v && i>slots[0] && i<=slots.at(-1))){
-        result.reason=!dt?'irregular':n<8?'short':'gap';return result;
+    if(!dt || n<8 || result.missing || result.interruptions){
+        result.reason=!dt?'irregular':result.missing || result.interruptions?'gap':'short';return result;
     }
     const full=correlation(b);
     Object.assign(result,full);

@@ -2,6 +2,13 @@ import {prettyNumber} from './research-ui.mjs';
 import {axisTitle} from './evolution-data.mjs';
 
 const fmt=x=>prettyNumber(x,5);
+// Keep short labels unless they would hide a change between adjacent samples.
+export function axisValue(x,k,digits=5){
+    const value=x[k],label=prettyNumber(value,digits);
+    if((k>0 && label===prettyNumber(x[k-1],digits)) ||
+        (k+1<x.length && label===prettyNumber(x[k+1],digits)))return String(value);
+    return label;
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // One x transform for all lanes. Keep incompatible quantities on different
 // scales. Dense lines retain extrema in every pixel bin, including gaps.
@@ -111,7 +118,8 @@ export function linkedChart(ui,onSeek){
             l.marker.style.top=4+(1-(value-lo)/(hi-lo))*(h-8)+'px';
         }
         guide.style.left='calc(var(--ne-axis) + (100% - var(--ne-axis)) * '+position()+')';
-        readout.textContent=axisTitle(axis,tr)+'  '+prettyNumber(axis.x[k]);
+        readout.textContent=axisTitle(axis,tr)+'  '+axisValue(axis.x,k,8);
+        readout.title=String(axis.x[k]);
         slider.value=k;
         slider.setAttribute('aria-valuetext',readout.textContent);
     }
@@ -136,7 +144,7 @@ export function linkedChart(ui,onSeek){
             return {...s,lane,domain,canvas,marker,value};
         });
         lanes.replaceChildren(...lines.map(s=>s.lane),guide);
-        foot.replaceChildren(el('span','',fmt(a.x[0])),readout,el('span','',fmt(a.x.at(-1))));
+        foot.replaceChildren(el('span','',axisValue(a.x,0)),readout,el('span','',axisValue(a.x,a.x.length-1)));
         slider.max=a.x.length-1;update();paint();
     }
     function request(next,commit){

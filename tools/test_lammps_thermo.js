@@ -5,9 +5,176 @@ import {parseLammps} from '../web/structure/md.mjs';
 import {openMdStream} from '../web/structure/md-stream.mjs';
 import {dumpColumnKey} from '../web/structure/lammps-columns.mjs';
 import {readLammpsLog} from '../web/structure/lammps-source.mjs';
-import {lammpsDumpRunKey,verifiedLammpsClock} from '../web/structure/lammps-session.mjs';
+import {lammpsDumpRunKey,packLammpsClock,verifiedLammpsClock} from '../web/structure/lammps-session.mjs';
+import {thermoPlot,uniqueThermoStep,thermoLineIndex} from '../web/structure/lammps-rows.mjs';
+import {paintOutcarPlot} from '../web/structure/vasp-output-plot.mjs';
 
 const parse = lines => parseLammpsThermo(lines.join('\n'),{incompleteTail:true});
+
+test('the selected temperature follows the original record, including repeated times and missing values',()=>{
+    const {rows}=parse(['units metal','run 60','Step Time Temp','0 0 200','10 1 210','20 1 nan','30 1 290','40 2 300','']).segments[0];
+    const plot=thermoPlot(rows,'time',2,800);
+    function marked(index) {
+        const markers=[];
+        const ctx=new Proxy({
+            measureText:t=>({width:String(t).length*6}),
+            arc:(x,y,r)=>{if (r===3.6) markers.push(y);}
+        },{get:(o,k)=>o[k]??(()=>{})});
+        const {top,h,ymin,ymax}=paintOutcarPlot({getContext:()=>ctx},{
+            ...plot.selection(index),active:rows[index].time,axis:{label:'Time',value:r=>r.time},
+            curves:[{color:'#fff',value:r=>r.values[2]}],breakBefore:()=>false
+        },{width:800,height:400});
+        return markers.map(y=>Math.round(ymax-(y-top)*(ymax-ymin)/h));
+    }
+    assert.deepEqual(marked(1),[210]);
+    assert.deepEqual(marked(2),[]);
+    assert.deepEqual(marked(3),[290]);
+});
+
+test('thermo cursor reads original rows between plotted samples and finds the first valid tie',()=>{
+    const rows=Array.from({length:12289},(_,i)=>({line:i+4,step:2*i,time:i/2,values:[i]}));
+    rows[257].values[0]=null;
+    rows[2048].time=null;
+    rows[4096].step=null;
+    rows[8192].breakBefore=true;
+    const plot=thermoPlot(rows,'index',0,200);
+    assert.ok(plot.rows.length<rows.length);
+    const skipped=3463;
+    assert.ok(!plot.rows.some(r=>r.ordinal===skipped));
+    assert.equal(plot.nearest(skipped+1),skipped);
+    const selected=plot.selection(skipped);
+    assert.equal(selected.activeRow.index,skipped+1);
+    assert.equal(selected.activeRow.values[0],skipped);
+    assert.ok(selected.rows.includes(selected.activeRow));
+    assert.equal(selected.rows.length,plot.rows.length+1);
+    assert.ok(selected.rows.every((r,i)=>!i || r.ordinal>selected.rows[i-1].ordinal));
+    assert.ok(!plot.rows.some(r=>r.ordinal===skipped),'temporary marker must not alter the cached curve');
+    assert.equal(plot.selection(0).activeRow,plot.rows[0]);
+    assert.equal(plot.selection(257).rows,plot.rows);
+    assert.equal(plot.nearest(258),256);
+    assert.equal(plot.nearest(8192.5),8191);
+    assert.equal(thermoPlot(rows,'time',0,200).nearest(1024),2047);
+    assert.equal(thermoPlot(rows,'step',0,200).nearest(8192),4095);
+    assert.equal(plot.nearest(-100),0);
+    assert.equal(plot.nearest(1e8),rows.length-1);
+    assert.equal(plot.nearest(NaN),-1);
+    assert.equal(thermoPlot(rows,'time',1,200).nearest(0),-1);
+    assert.equal(thermoPlot(rows.slice(0,4),'step',0,800).nearest(3),1);
+    assert.equal(thermoPlot([],'step',0,800).nearest(3),-1);
+    assert.equal(uniqueThermoStep(rows,8192),-1);
+    assert.equal(uniqueThermoStep(rows,514),257,'a missing plotted value does not invalidate a step');
+    assert.equal(thermoLineIndex(rows,8196),8192);
+    assert.equal(thermoLineIndex(rows,1),-1);
+    assert.equal(thermoLineIndex(rows,99999),-1);
+});
+
+test('sparse lookup does not assume sorted external data or silently pick duplicate steps',()=>{
+    const rows=Array.from({length:8301},(_,i)=>({line:3*i+4,step:i,time:i,values:[i]}));
+    rows[0].time=10000;
+    rows[7280].step=255;
+    rows[7281].time=8;
+    rows[8000].step=1.25;
+    for(let i=255;i<768;i++)rows[i].values[0]=null;
+    const plot=thermoPlot(rows,'time',0,340);
+    assert.equal(plot.nearest(8),8);
+    assert.equal(plot.nearest(10000),0);
+    assert.equal(plot.nearest(511),254);
+    assert.equal(plot.nearest(511.25),768);
+    assert.equal(uniqueThermoStep(rows,255),-1);
+    assert.equal(uniqueThermoStep(rows,7280),-1);
+    assert.equal(uniqueThermoStep(rows,1.25),-1);
+    assert.equal(uniqueThermoStep(rows,8001),8001);
+    assert.equal(thermoLineIndex(rows,900),-1);
+});
+
+test('paged thermo lookup follows mapped segments, keeps its own fork and does not decode the whole table on every click',()=>{
+    const parser=createThermoParser('paged lookup',true);
+    parser.write(['units metal','thermo_style custom v_i v_t temp','run 12000','v_i v_t Temp',
+        ...Array.from({length:8705},(_,i)=>(i===4095?'NaN':i)+' '+i+' '+(290+i%21))]);
+    const tail=parser.fork();
+    tail.write(['8704 8705 299','8705 8706 300']);
+    const mapped=p=>{
+        const report=p.end();
+        return mappedLammpsThermoReport(report,new Map([[lammpsThermoRunKey(report.segments[0]),{step:0,time:1}]])).segments;
+    };
+    const [original]=mapped(parser);
+    const [before,after]=mapped(tail);
+    assert.deepEqual([original.rows.length,before.rows.length,after.rows.length],[8705,8705,2]);
+    const rows=original.rows;
+    let decodes=0;
+    const counted=rows.view(r=>{decodes++;return r});
+    const plot=thermoPlot(counted,'step',2,340);
+    decodes=0;
+    assert.equal(plot.nearest(4095),4094);
+    assert.equal(uniqueThermoStep(counted,4096),4096);
+    assert.equal(uniqueThermoStep(counted,4095),-1);
+    assert.equal(thermoLineIndex(counted,4101),4096);
+    assert.ok(decodes<1024,'decoded '+decodes+' rows on repeated lookups');
+    const full=thermoPlot(rows,'step',2,3000).selection(4096);
+    assert.equal(full.rows[4096],full.activeRow,'decoded rows must keep a stable identity for drawing');
+    assert.equal(uniqueThermoStep(before.rows,8704),8704);
+    assert.equal(uniqueThermoStep(after.rows,8704),0);
+    assert.equal(uniqueThermoStep(original.rows,8705),-1);
+    assert.equal(uniqueThermoStep(after.rows,8705),1);
+    assert.match(exportLammpsDat(original,[0,2],{rowIndices:[4096]}),/^4097\t4101\t4096\t291$/m);
+});
+
+test('run boundaries survive missing readings and reset both clocks on either reversal',()=>{
+    const head=['units metal','run 15','Step Time Temp'];
+    const rows=['5 2.5 300','10 NaN 303','15 1 250','***** 1.1 251','15 NaN 252',
+        '16 .25 253','17 .25 254','NaN .1 255','1 .2 256'];
+    const lines=[...head,...rows,'Loop time of 1 on 1 procs','run 1','Step Time Temp','0 0 270'];
+    const signature=report=>report.segments.map(run=>Array.from(run.rows,row=>row.line));
+    const report=parse([...lines,'']);
+    assert.deepEqual(signature(report),[[4,5],[6,7],[8,9,10],[11,12],[16]]);
+    assert.deepEqual(report.diagnostics.filter(d=>d.message.includes('reversed')).map(d=>d.line),[6,8,11]);
+    assert.equal(report.segments[0].rows[1].time,null);
+    assert.deepEqual(report.segments.map(s=>s.complete),[false,false,false,true,false]);
+    assert.match(exportLammpsDat(report.segments[1]),/^2\t7\tNaN\t1.1\t251$/m);
+    const stream=createThermoParser('restart',true);
+    for (let i=0;i<lines.length;i++) {
+        stream.write([lines[i]]);
+        assert.deepEqual(signature(stream.fork().end()),signature(parse([...lines.slice(0,i+1),''])));
+    }
+    assert.deepEqual(signature(stream.end()),signature(report));
+});
+
+test('a gap spanning a compact page never hides an older clock, including user-selected time',()=>{
+    const rows=Array.from({length:4096},(_,i)=>i+' '+i+' 300');
+    for(const mapped of [false,true]){
+        const stream=createThermoParser('paged',true);
+        stream.write(['units metal','run 4200',mapped?'Step v_clock Temp':'Step Time Temp',...rows,
+            '4096 NaN 301','4097 ***** 302','4098 NaN 303']);
+        const branch=stream.fork();
+        branch.write(['4099 4500 304']);
+        stream.write(['4099 1 305','4100 2 306']);
+        const result=parser=>{
+            const raw=parser.end();
+            if(!mapped)return raw;
+            const source=raw.segments[0];
+            assert.equal(source.rows[0].time,null);
+            return mappedLammpsThermoReport(raw,new Map([[lammpsThermoRunKey(source),{time:1}]]));
+        };
+        assert.deepEqual(result(branch).segments.map(s=>s.rows.length),[4100]);
+        const report=result(stream);
+        assert.deepEqual(report.segments.map(s=>s.rows.length),[4099,2]);
+        assert.equal(report.segments[1].startLine,4103);
+        assert.equal(report.segments[0].rows.at(-1).time,null);
+        assert.equal(report.segments[1].rows[0].time,1);
+        assert.equal(report.diagnostics.filter(d=>d.message.includes('reversed')).length,1);
+    }
+});
+
+test('YAML and multi keep a simulation clock through invalid samples without manufacturing values',()=>{
+    const data=[[0,'2.5'],[1,'NaN'],[2,'****'],[3,'1']];
+    for(const lines of [
+        ['---','keywords: [Step, Time, Temp]','data:',...data.map(([i,t])=>'- ['+i+', '+t+', 300]'),'...'],
+        data.flatMap(([i,t])=>['----- Step '+i+' ----- CPU = 0 (sec) -----','Time = '+t+' Temp = 300'])
+    ]) {
+        const report=parse(['units metal','run 3',...lines,'']);
+        assert.deepEqual(report.segments.map(r=>r.rows.map(row=>row.time)),[[2.5,null,null],[1]]);
+    }
+});
 
 test('LAMMPS header lookahead keeps parallel warnings and a missing first value without losing the run',()=>{
     const prefix=['units metal','thermo_style custom step time temp','run 200','Step Time Temp'];
@@ -258,6 +425,44 @@ test('LAMMPS clock joins sparse observations only in the chosen run',()=>{
         rows:[{step:0},{step:0,time:2},{step:10,time:3}]},{start:2,end:3});
     assert.deepEqual([...duplicate.times],[[3,3]]);
     assert.equal(verifiedLammpsClock(source,{runKey:lammpsDumpRunKey(run),units:'metal',rows:[]},{start:1,end:3}),null);
+});
+
+test('only the requested dump step range travels to the worker, without filling clock gaps or rounding step IDs',()=>{
+    const source=parseLammps(frame(0,0,'metal')+frame(10,1)+frame(20,2)+frame(30,3)+frame(40,4),'lammps-dump');
+    const runKey=lammpsDumpRunKey(source.getLammpsSegments()[0]);
+    const rows=[{step:null,time:0},{step:0,time:0},{step:10,time:0.999,timeTolerance:0.0011},
+        {step:20,time:null},{step:30,time:3.2,timeTolerance:0.001},{step:40,time:4}];
+    const range={start:1,end:3};
+    const samples=packLammpsClock(rows,source.stepAt(1),source.stepAt(3));
+    assert.ok(samples instanceof Float64Array);
+    assert.equal(samples.buffer.byteLength,3*3*Float64Array.BYTES_PER_ELEMENT);
+    const packed=structuredClone({runKey,units:'metal',samples},{transfer:[samples.buffer]});
+    assert.equal(samples.byteLength,0);
+    const clock=verifiedLammpsClock(source,packed,range);
+    assert.deepEqual([...clock.times],[[1,0.999]]);
+    assert.deepEqual(clock,verifiedLammpsClock(source,{runKey,units:'metal',rows},range));
+    assert.equal(verifiedLammpsClock(source,{...packed,runKey:'other'},range),null);
+    assert.equal(verifiedLammpsClock(source,{...packed,units:'real'},range).times.size,0);
+    assert.equal(verifiedLammpsClock(source,{...packed,samples:new Float64Array(2)},range),null);
+    assert.equal(packLammpsClock([{step:Number.MAX_SAFE_INTEGER,time:-1}])[0],Number.MAX_SAFE_INTEGER);
+    assert.equal(packLammpsClock([{step:Number.MAX_SAFE_INTEGER+1,time:0},{step:null,time:2}]).length,0);
+    assert.equal(packLammpsClock(rows,20,10).length,0);
+    assert.equal(rows[3].time,null);
+});
+
+test('a missing timestamp on a duplicate step still blocks that step in a packed log',()=>{
+    const source=parseLammps(frame(0,0,'metal')+frame(10,1)+frame(20,2),'lammps-dump');
+    const runKey=lammpsDumpRunKey(source.getLammpsSegments()[0]);
+    for (const [rows,first,last,expected] of [
+        [[{step:0,time:0},{step:0},{step:10,time:1}],0,20,[[1,1]]],
+        [[{step:20,time:2},{step:0,time:0},{step:10,time:1},{step:20},{step:0,time:0}],0,20,[[1,1]]],
+        [Array.from({length:5},()=>({step:10,time:1})),10,10,[]]
+    ]) {
+        const samples=packLammpsClock(rows,first,last);
+        assert.equal(samples.length,rows.length*3);
+        const clock=verifiedLammpsClock(source,{runKey,units:'metal',samples},{start:0,end:2});
+        assert.deepEqual([...clock.times],expected);
+    }
 });
 
 test('LAMMPS live refresh reuses complete bytes, re-reads the open line, and handles replacement',async()=>{

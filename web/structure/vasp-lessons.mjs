@@ -1,4 +1,5 @@
 // Add detail to the shared VASP course without writing to the active project.
+import {vaspDensityPlan} from './vasp-project-inventory.mjs';
 // Defaults are engine behavior, not convergence claims. Examples are trial settings.
 const bi=(zh,en)=>({zh,en});
 const card=(id,title,meaning,system,example,check,defaults,version,unit='',more=[])=>({
@@ -7,6 +8,24 @@ const card=(id,title,meaning,system,example,check,defaults,version,unit='',more=
 });
 const base=bi('VASP 5.4.4 和所列 6.x 目标','VASP 5.4.4 and the listed 6.x targets');
 export const vaspExtraLessons=[
+    card('TEBEG',bi('初速度 · 温度或当前帧','Initial velocities · temperature or frame'),
+        bi('省略 POSCAR 速度时，VASP 依 TEBEG 随机生成初速度。有速度时，NVE 初始动能取决于输入速度。',
+            'Without POSCAR velocities VASP draws initial velocities at TEBEG. In NVE, supplied velocities set the initial kinetic energy.'),
+        bi('同一结构的两种起点','Two starting points for the same structure'),
+        bi('1 Å/ps 转为 0.001 Å/fs。Direct 速度要先乘源晶胞，再除以源 POTIM。新时间步长只用于后续积分。',
+            '1 Å/ps converts to 0.001 Å/fs. Multiply Direct velocities by the original cell and divide by the original POTIM. The new step is for integration.'),
+        bi('核对元素重排、固定晶格方向、总动量与首步温度。只传坐标和离子速度，控温器和晶格运动需重新初始化。',
+            'Check species order, fixed lattice directions, total momentum and first-step temperature. Reset thermostat and cell motion when transferring positions and ion velocities.'),
+        bi('VASP 默认 0 K。工作台预设 300 K，按温度起算。','VASP defaults to 0 K. Workbench initializes from 300 K.'),base,'K',['POSCAR','CONTCAR','MDALGO']),
+    card('SMASS',bi('速度缩放 · 升温或降温','Velocity rescaling · heating or cooling'),
+        bi('固定胞下 −1 在指定步缩放动能。0 用 Nosé 控温做 NVT，−3 做 NVE。升降温阶段不能代替平衡系综采样。',
+            'At fixed cell, −1 rescales kinetic energy at selected steps. 0 selects Nosé NVT and −3 selects NVE. Equilibrate separately before production sampling.'),
+        bi('4 步升温，首步开始每 2 步缩放','Four heating steps, rescale every other step from step 1'),
+        bi('TEBEG = 300 K，TEEND = 600 K，NBLOCK = 2。第 1、3 步目标分别为 375、525 K，第 4 步不缩放。',
+            'With TEBEG = 300 K, TEEND = 600 K and NBLOCK = 2, steps 1 and 3 target 375 and 525 K. Step 4 runs without rescaling.'),
+        bi('NBLOCK 也控制 XDATCAR 写出。核对 OUTCAR 实际温度。切换系综时，去掉 CONTCAR 的预测校正块，并保留末帧坐标和速度。',
+            'NBLOCK also controls XDATCAR output. Check temperatures in OUTCAR. On ensemble changes remove predictor-corrector data from CONTCAR and keep final positions and velocities.'),
+        bi('VASP 默认 −3。工作台控温任务默认 0，分段默认关闭。','VASP defaults to −3. The temperature-control preset uses 0 with additional stages off.'),base,'',['TEBEG','TEEND','NBLOCK','CONTCAR']),
     card('LCALCPOL',bi('Berry 相极化 · 双结构','Berry-phase polarization · two structures'),
         bi('写参考相和目标相两组 LCALCPOL 输入，不直接计算材料绝对极化。','Writes reference and target LCALCPOL inputs, not an absolute polarization.'),
         bi('同晶格、同采样、同原子对应的三维绝缘体','Periodic 3D insulator with a shared lattice, sampling and site mapping'),
@@ -42,8 +61,8 @@ export const vaspExtraLessons=[
         bi('非共线使用三分量 MAGMOM；LSORBIT 把自旋与晶格耦合。都需要 vasp_ncl；此配方要求相容 PAW。','Noncollinear runs use three MAGMOM components. LSORBIT couples spin and the lattice. Both use vasp_ncl; this preset needs compatible PAW.'),
         bi('固定结构、半局域参考的磁性体相','Magnetic solid at fixed geometry with a semilocal reference'),
         bi('例如两亚晶格：0 0 2 与 0 0 −2 是格式试例。以源原子顺序输入，自动重排到 POSCAR。','For syntax try 0 0 2 and 0 0 −2 on two sublattices. Enter source atom order; export reorders to POSCAR.'),
-        bi('核对实际轴和对称性；SOC 可与单独的 ISYM=−1 对照。非共线不写 ISPIN，避免新版本组合错误。','Check axes and symmetry. Compare SOC with a separate ISYM=−1 run. No ISPIN is written in spinor mode.'),
-        bi('默认关闭。官方自 VASP 4.5 有此功能；本工具目标为 5.4.4 和所列 6.x。','Off by default. Available in VASP since 4.5; this tool targets 5.4.4 and the listed 6.x.'),base,'',['LSORBIT','SAXIS','MAGMOM']),
+        bi('核对实际轴和对称性；SOC 可与单独的 ISYM=−1 对照。非共线不写 ISPIN。6.6 起，另配动能密度泛函光谱或杂化计算前核查已知问题 100、116。','Check axes and symmetry. Compare SOC with a separate ISYM=−1 run. Spinor mode omits ISPIN. For 6.6+, check known issues 100 and 116 before separate kinetic-density optical or hybrid runs.'),
+        bi('默认关闭。官方自 VASP 4.5 有此功能；本工具目标为 5.4.4 和所列 6.x。','Off by default. Available in VASP since 4.5; this tool targets 5.4.4 and the listed 6.x.'),base,'',['LSORBIT','SAXIS','MAGMOM','Known_issues']),
     card('HFSCREEN',bi('HSE06 基态静态自洽','HSE06 ground-state static SCF'),
         bi('PBE 半局域基底上加入 25% 短程精确交换；HFSCREEN=0.2 Å⁻¹。','Adds 25% short-range exact exchange to PBE; HFSCREEN=0.2 Å⁻¹.'),
         bi('完整周期网格的固定结构基态 SCF','Fixed-geometry ground-state SCF on a regular mesh'),
@@ -196,9 +215,9 @@ export const vaspExtraLessons=[
         bi('已收敛后加密 k 网格','Densify a mesh after SCF'),
         bi('保持结构、势和自旋一致，可用 0 / 1 从 CHGCAR 再自洽。相同 k 点和带数可试 1 / 0 从 WAVECAR 取波函数；续变胞固定基组选 2 / 0。',
             'With matching geometry, potentials and spin, use 0 / 1 for SCF from CHGCAR. For matching k points and bands try 1 / 0 from WAVECAR. To resume a cell relaxation at constant basis use 2 / 0.'),
-        bi('检查 OUTCAR 是否回退到从头计算，核对 LMAXMIX。只恢复电子初态，不保证轨迹连续。固定密度路径使用独立的能带任务。',
-            'Check OUTCAR for fallback to a fresh start. Verify LMAXMIX. Electronic seeds do not restore a trajectory. Use Bands for a fixed-density path.'),
-        bi('有 WAVECAR 时通常 1，否则 0。','Normally 1 with WAVECAR, otherwise 0.'),base,'',['ICHARG','WAVECAR','CHGCAR','LMAXMIX']),
+        bi('ISTART = 1 或 2 时检查 OUTCAR 是否回退到从头计算。ISTART = 3 需要波函数和 TMPCAR。波函数通常来自 WAVECAR（6.5 起启用 LH5 时核对 vaspwave.h5 的 /wave），缺失或不匹配会中止计算。核对 LMAXMIX。电子态续算不保证轨迹连续。固定密度路径使用独立的能带任务。',
+            'For ISTART = 1 or 2, check OUTCAR for fallback to a fresh start. ISTART = 3 needs matching wavefunctions and TMPCAR. Check WAVECAR or, from 6.5 with LH5 enabled, /wave in vaspwave.h5. Missing or inconsistent files stop the run. Verify LMAXMIX. Electronic seeds do not restore a trajectory. Use Bands for a fixed-density path.'),
+        bi('有 WAVECAR 时通常 1，否则 0。','Normally 1 with WAVECAR, otherwise 0.'),base,'',['ICHARG','WAVECAR','TMPCAR','CHGCAR','LMAXMIX']),
     card('EDIFFG',bi('EDIFFG · 用力判断弛豫','EDIFFG · Relax by force'),
         bi('负值按所有离子的力范数判断停机；正值比较相邻离子步的能量。与电子收敛 EDIFF 不同。',
             'A negative threshold tests the force norm on every ion; a positive one tests the energy change between ionic steps. EDIFF controls electronic convergence instead.'),
@@ -211,7 +230,7 @@ export const vaspExtraLessons=[
     card('PSTRESS',bi('PSTRESS · 施加静水压力','PSTRESS · Hydrostatic pressure'),
         bi('正值对应压缩。工作台按 GPa 接受外压，INCAR 使用 kbar。',
             'Positive values compress the cell. Workbench accepts GPa and writes kbar in INCAR.'),
-        bi('块体晶体 · 变胞优化','Bulk crystal · cell relaxation'),
+        bi('块体晶体 · 变胞优化或 Langevin NpT','Bulk crystal · cell relaxation or Langevin NpT'),
         bi('ISIF = 3 时，对照 0 和 2 GPa；后者写入 20 kbar。ISIF = 4 固定体积。',
             'With ISIF = 3, compare 0 and 2 GPa. The latter writes 20 kbar. ISIF = 4 fixes the volume.'),
         bi('加大 ENCUT 后复核平衡体积和应力，避免把基组不充分造成的 Pulay 应力当成外压。',
@@ -262,14 +281,14 @@ export const vaspExtraLessons=[
             'Check orbital columns, site order and spin channels. Weights are qualitative, not atomic net charges.'),
         '0',base,'',['DOSCAR','PROCAR','RWIGS']),
     card('LCHARG',bi('LCHARG · 保留电荷密度','LCHARG · Keep charge density'),
-        bi('控制电荷密度输出。传统格式下，CHGCAR 可用于后续固定电荷计算。',
-            'Controls density output. A legacy CHGCAR can supply a subsequent fixed-density run.'),
+        bi('控制电荷密度输出。做固定密度能带时，先在规则网格上做静态自洽。',
+            'Controls charge-density output. For fixed-density bands, first converge a static calculation on a regular mesh.'),
         bi('静态自洽后接能带','Static SCF followed by bands'),
-        bi('先在自洽任务打开 LCHARG，使用传统格式。再把已收敛的 CHGCAR 放入能带任务目录。',
-            'Enable LCHARG with legacy output for SCF. Then supply the converged CHGCAR in the bands folder.'),
-        bi('核对结构、势、LMAXMIX 及存储格式。在能带任务打开输出开关不能补齐输入文件。',
-            'Check structure, potentials, LMAXMIX and format. Enabling output on the band path cannot supply the missing input.'),
-        bi('通常 .TRUE.；6.0–6.4.2 为 .NOT. LH5','Usually .TRUE.; .NOT. LH5 in 6.0–6.4.2'),base,'',['CHGCAR','ICHARG','LH5','LCHARGH5']),
+        bi('静态自洽用 LCHARG = T、LH5 = F。依赖动能密度的 meta-GGA 从 6.6.0 起还要保留同次输出的 TAUCAR。',
+            'Use LCHARG = T and LH5 = F for static SCF. From 6.6.0, also keep TAUCAR from that run for meta-GGAs that use kinetic-energy density.'),
+        bi('核对结构、势和 LMAXMIX。不要把 MD 的外推密度用于固定密度能带。杂化泛函请使用规则网格与附加路径。',
+            'Match the structure, potentials and LMAXMIX. Avoid extrapolated MD density for fixed-density bands. Use a regular mesh with an added path for hybrids.'),
+        bi('通常 .TRUE.；6.0–6.4.2 为 .NOT. LH5','Usually .TRUE.; .NOT. LH5 in 6.0–6.4.2'),base,'',['CHGCAR','ICHARG','LH5','LCHARGH5','TAUCAR','LTAU','Band-structure_calculation_using_DFT','Band-structure_calculation_using_hybrid_functionals']),
     card('LWAVE',bi('LWAVE · 保留波函数','LWAVE · Keep wavefunctions'),
         bi('控制计算结束时的波函数输出。工作台默认关闭以节省磁盘空间。',
             'Controls wavefunction output at the end of a run. Workbench starts with it off to save space.'),
@@ -316,11 +335,11 @@ export const vaspExtraLessons=[
         bi('启用后电荷和波函数使用 HDF5 容器，原有文件可能不再产生。编译状态选择框本身不会写入标签。',
             'Enabling this tag redirects charge and wavefunction data to HDF5. The build selector does not itself write a tag.'),
         bi('自洽计算后接能带路径','SCF followed by a band path'),
-        bi('5.4.4 中省略 LH5。要为后续任务保留传统 CHGCAR，启用 LCHARG 并检查输出。',
-            'Omit LH5 on 5.4.4. For a legacy CHGCAR, enable LCHARG and verify the resulting file.'),
+        bi('5.4.4 中省略 LH5。要为后续任务保留传统 CHGCAR，启用 LCHARG 并关闭 LH5。6.5 起，另设 LCHARGH5 = T 可同时保存 /charge，仍需传统文件续算密度。',
+            'Omit LH5 on 5.4.4. For a legacy CHGCAR, enable LCHARG and disable LH5. From 6.5, add LCHARGH5 = T to also write /charge. A density restart still needs CHGCAR.'),
         bi('检查实际可执行文件及下游读取方式，不要只看版本号。','Verify both the executable and the downstream reader, not only the version number.'),
         bi('受支持版本默认 .FALSE.','.FALSE. on supported versions'),
-        bi('LH5 要求 ≥ 6.0 和 HDF5 支持。自 6.2 起可查 -DVASP_HDF5。','LH5 requires ≥ 6.0 and HDF5 support. Check -DVASP_HDF5 from 6.2.'),'',['Precompiler_flags']),
+        bi('LH5 要求 ≥ 6.0 和 HDF5 支持。自 6.2 起可查 -DVASP_HDF5。','LH5 requires ≥ 6.0 and HDF5 support. Check -DVASP_HDF5 from 6.2.'),'',['Precompiler_flags','Restart_and_output_files_cheat_sheet']),
     card('LWANNIER90',bi('LWANNIER90 · 确认接口','LWANNIER90 · Verify the interface'),
         bi('启用向 Wannier90 传递数据的接口。编译状态与实际 INCAR 开关分开设置。','Enables the Wannier90 interface. Build availability is separate from the INCAR switch.'),
         bi('晶体能带插值','Crystal band interpolation'),
@@ -333,7 +352,7 @@ export const vaspExtraLessons=[
 
 // Read only the generated one-tag-per-line INCAR, including validated Extra tags.
 // This is guidance, not a result parser or a list of files to add to the ZIP.
-export function vaspOutputGuide({incar,files,pot,dosGrid,response,k,workflow},tr){
+export function vaspOutputGuide({incar,files,pot,dosGrid,response,k,workflow,md,manualPartial,compatibility},tr){
     if(workflow?.folders)return {
         exported:files.map(f=>f.name),
         needs:[tr('为每个目录提供同一套许可 POTCAR。不是自动运行。','Use the same licensed POTCAR datasets in each folder. Nothing is run automatically.')],
@@ -345,22 +364,44 @@ export function vaspOutputGuide({incar,files,pot,dosGrid,response,k,workflow},tr
     const tags=Object.fromEntries(Array.from(incar.matchAll(/^(\w+)\s*=\s*(.+)$/gm),m=>[m[1],m[2].trim()]));
     const on=key=>/^(?:T|TRUE|\.T(?:RUE)?\.)$/i.test(tags[key]);
     const bands=tags.ICHARG==='11',fixed=tags.NSW==='0'&&!bands;
+    const density=vaspDensityPlan(tags,compatibility);
     const needs=[pot.checked?
         tr('POTCAR · 已核对元素顺序，仍需自备授权文件。','POTCAR · Element order checked. Supply the licensed file.'):
         tr('POTCAR · 仅有元素清单。请自备授权文件，核对顺序、势版本和 ENMAX。','POTCAR · Element list only. Supply the licensed file and check order, variants and ENMAX.')];
     if(bands)needs.push(tr('CHGCAR · ICHARG = 11 需要匹配的自洽密度。核对结构、势和 LMAXMIX；本步输出不能替代输入。',
         'CHGCAR · ICHARG = 11 needs a matching SCF density. Check structure, potentials and LMAXMIX. Output cannot replace input.'));
+    if(density.tauInput)needs.push(tr('TAUCAR · 动能密度须与 CHGCAR 来自同一次收敛的规则网格自洽。不能只提供 vaspwave.h5。',
+        'TAUCAR · Use kinetic-energy density from the same converged regular-mesh SCF run as CHGCAR. A vaspwave.h5 file alone is insufficient.'));
     if(tags.ICHARG==='1')needs.push(tr('CHGCAR · 核对结构、原子顺序、势、自旋和 LMAXMIX。ICHARG = 1 会更新密度。',
         'CHGCAR · Match geometry, atom order, potentials, spin and LMAXMIX. ICHARG = 1 updates the density.'));
-    if(tags.ICHARG==='1'&&tags.METAGGA&&!/^NONE$/i.test(tags.METAGGA))needs.push(tr('按实际版本核对 TAUCAR 的读取与初始化。','Check TAUCAR support and initialization in your version.'));
-    if(response?.kind==='parchg')needs.push(tr(
+    if(density.tauSeed)needs.push(tr('TAUCAR · 可选初值。缺少时从空动能密度开始，在自洽过程中更新。',
+        'TAUCAR · Optional seed. Without it, the initially empty kinetic-energy density updates during SCF.'));
+    const seed=density.waveSeed==='vaspwave.h5'?'vaspwave.h5 (/wave)':'WAVECAR';
+    if(Number(tags.ISTART)===3)needs.push(tr(
+        'ISTART = 3 · 自备上一次计算中匹配的 '+seed+' 和 TMPCAR，缺失或不一致会中止计算。工作台未核验这两个文件。电子态续算不恢复离子速度或控温器状态。',
+        'ISTART = 3 · Supply matching '+seed+' and TMPCAR from the previous run. Missing or inconsistent files stop the run. Neither file was verified. Electronic restart does not restore ionic velocities or thermostat state.'));
+    else if(response?.kind==='parchg'||manualPartial)needs.push(tr(
         'WAVECAR · 自备源固定几何自洽的收敛副本，核对结构、势、ENCUT、对称性、k 点、自旋及带数。用独立目录保护源结果，工作台未读取文件。',
         'WAVECAR · Supply a converged copy from the matching fixed-geometry SCF. Verify structure, potentials, ENCUT, symmetry, k points, spin and bands. Protect the original run in a separate directory. File not read.'));
-    else if([1,2,3].includes(Number(tags.ISTART)))needs.push(tr('ISTART 续算 · 需匹配的 WAVECAR 等重启数据，未核验。','ISTART restart · Supply matching restart data such as WAVECAR. Not verified.'));
+    else if([1,2].includes(Number(tags.ISTART)))needs.push(md?
+        tr('ISTART 仅控制电子初始化。请自备匹配的 '+seed+'。离子速度和控温器状态不能从波函数恢复。',
+            'ISTART sets electronic initialization only. Supply a matching '+seed+'. '+seed+' cannot restore ionic velocities or thermostat state.'):
+        tr('ISTART 续算 · 需匹配的 '+seed+'，未核验。','ISTART restart · Supply matching '+seed+'. Not verified.'));
     if(response?.kind==='dfpt')needs.push(tr(
         '请先核实实际泛函下有带隙、占据合理及固定几何；不需单独提供波函数。确认势适用，使用干净目录。',
         'Verify a gap, valid occupations and fixed geometry for the actual functional. No separate wavefunctions are required. Check the potentials and use a fresh directory.'));
     if(on('LKPOINTS_OPT')&&!tags.KSPACING_OPT)needs.push(tr('KPOINTS_OPT · 请另备可选网格文件。','KPOINTS_OPT · Supply the optional mesh file separately.'));
+    if(manualPartial){
+        if(tags.KPUSE)needs.push(tr(
+            'KPUSE 将 k 点权重重置为 1。核对两次计算的 k 点和对称性，通常均应设 ISYM = -1。',
+            'KPUSE resets k-point weights to 1. Verify the k points and symmetry in both runs, usually with ISYM = -1.'));
+        const use=manualPartial==='CHGCAR'?tr(
+            'LPARD 后处理只写价电荷，不含增广电荷。此文件不适合作自洽续算的输入。',
+            'LPARD postprocessing writes valence density without augmentation charges. Do not use it as an SCF restart.'):tr(
+            'LPARD 分波电荷后处理。请核对选带、k 点、输出格式和版本，不会重新自洽。',
+            'LPARD charge-density postprocessing. Check bands, k points, output format and version. No new SCF is performed.');
+        return {exported:files.map(f=>f.name),needs,outputs:[[manualPartial,use]],grid:'',sampling:''};
+    }
     const projected=Number(tags.LORBIT)===11;
     const dos=fixed?tr('静态网格：在「材料分析 → 电子结构与弹性」读态密度，核对费米能和 k 网格收敛。',
         'Static mesh: open Materials analysis → Electrons and elasticity for DOS. Check the Fermi energy and k-mesh convergence.'):
@@ -372,24 +413,47 @@ export function vaspOutputGuide({incar,files,pot,dosGrid,response,k,workflow},tr
         tags.LORBIT!=null||tags.RWIGS!=null?tr('附加投影设置：请核对 LORBIT、RWIGS 与实际列格式。','Custom projections: verify LORBIT, RWIGS and the actual columns.'):
         tr('未请求投影。可在「自旋与输出」开启 LORBIT = 11。','No projections requested. Enable LORBIT = 11 under Spin and output.');
     const output=(key,override,use)=>{
-        if(tags[override]!=null)return key+' = '+tags[key]+' · '+override+' = '+tags[override]+' · '+
+        const mapped=on('LH5');
+        if(override&&tags[override]!=null)return key+' = '+tags[key]+' · '+override+' = '+tags[override]+' · '+
             tr('请按版本与编译配置核对传统文件和 vaspwave.h5。','Check legacy files and vaspwave.h5 against the VASP version and build.');
         if(!on(key))return key+' = .FALSE. · '+tr('未请求输出。','Output not requested.');
-        return key+' = .TRUE. · '+(on('LH5')?
-            tr('LH5 将数据改写至 vaspwave.h5，不生成此传统文件。请核对 HDF5 支持。',
-                'LH5 redirects data to vaspwave.h5 instead of this legacy file. Verify HDF5 support.'):use);
+        if(!mapped)return key+' = .TRUE. · '+use;
+        if(override)return tr('LH5 已启用，请按版本核对 vaspwave.h5 和传统文件。','LH5 is enabled. Check vaspwave.h5 and legacy files for this version.');
+        return key==='LCHARG'?tr('LH5 已启用，未写出传统 CHGCAR。','LH5 is enabled. No legacy CHGCAR is requested.'):
+            tr('LH5 将波函数写至 vaspwave.h5 的 /wave 组。','LH5 writes wavefunctions to /wave in vaspwave.h5.');
     };
+    function chargeMeaning(){
+        const dynamics=md||tags.IBRION==='0';
+        const extrapolated=dynamics?tr('下一步的外推密度，对应 CONTCAR。','Extrapolated density for the next step (CONTCAR). '):'';
+        if(on('LHFCALC'))return extrapolated+tr('杂化泛函能带需规则网格配合零权重路径点，或使用支持的 KPOINTS_OPT。不要使用 ICHARG = 11。',
+            'For hybrid bands use a regular mesh with zero-weight path points or a supported KPOINTS_OPT workflow. Avoid ICHARG = 11.');
+        if(dynamics)return extrapolated+tr('做能带请对选定帧另做规则网格静态自洽。','For bands, run static SCF on a regular mesh for the chosen frame.');
+        if(bands)return tr('本步使用固定密度。请保留源自洽文件。','This step uses fixed density. Keep your source SCF files.');
+        if(!fixed)return tr('做能带请对目标结构另做规则网格静态自洽。','For bands, run a static regular-mesh SCF calculation on the chosen geometry.');
+        if(compatibility?.tauDependent&&!density.tauFile)return tr('此计算没有配套的传统 TAUCAR，不能只靠 CHGCAR 做此泛函的固定密度能带。',
+            'Without a matching legacy TAUCAR, CHGCAR alone cannot supply fixed-density bands with this functional.');
+        return tr('核对自洽收敛。「差分电荷密度」读取首个总密度网格，差分前需对齐晶胞与网格。',
+            'Check SCF convergence. Charge density difference reads the first total-density grid. Align cells and grids before subtraction.');
+    }
+    const charge=output('LCHARG',!density.modern&&'LCHARGH5',chargeMeaning());
     const outputs=response?.kind==='parchg'?[[response.split?'PARCHG.<band>.ALLK':'PARCHG',response.split?
         tr('每带一个文件，保留所有 k 点；例如 ','One file per selected band, with all k points; e.g. ')+
             'PARCHG.'+String(response.bands[0]).padStart(4,'0')+'.ALLK.':
         tr('所选能带在所有 k 点的合并分波密度，不是完整基态电荷。','Combined partial density for the selected bands across all k points, not the full ground-state charge.')]]:[
         ['DOSCAR',dos+(fixed&&projected?tr(' LORBIT = 11 还提供投影态密度。',' LORBIT = 11 also requests projected DOS.'):'')],
         ['PROCAR',pro],
-        ['CHGCAR',output('LCHARG','LCHARGH5',tr('可供后续能带计算。「差分电荷密度」读取首个总密度网格，差分前需对齐晶胞与网格。',
-            'For subsequent bands. Charge density difference reads the first total-density grid. Align cells and grids before subtraction.'))],
-        ['WAVECAR',output('LWAVE','LWAVEH5',tr('供兼容的波函数续算。核对磁盘空间；工作台不解析波函数。',
+        ['CHGCAR',charge],
+        ['WAVECAR',output('LWAVE',!density.waveRedirect&&'LWAVEH5',tr('供兼容的波函数续算。核对磁盘空间；工作台不解析波函数。',
             'For compatible restarts. Check disk space. Workbench does not parse wavefunctions.'))]
     ];
+    if(response?.kind!=='parchg'){
+        if(density.tauOutput)outputs.push(['TAUCAR',density.tauFile?
+            tr('动能密度。与本次 CHGCAR 一起保留。','Kinetic-energy density. Keep it together with this run’s CHGCAR.'):
+            tr('未请求传统文件。需 LCHARG = T、LTAU = T、LH5 = F。','No legacy file requested. Requires LCHARG = T, LTAU = T and LH5 = F.')]);
+        if(density.h5Charge||density.h5Wave)outputs.push(['vaspwave.h5',[
+            density.h5Charge&&'/charge',density.h5Tau&&'/kinetic_energy_density',density.h5Wave&&'/wave'
+        ].filter(Boolean).join(' · ')]);
+    }
     if(on('LVHAR')||on('LVTOT'))outputs.push(['LOCPOT',on('LVHAR')?
         tr('静电势 · 离子与 Hartree 项，按表面法向核对真空平台。','Electrostatic · ionic and Hartree terms. Check vacuum plateaus along the surface normal.'):
         tr('总局域势 · 含交换关联。请勿与仅含静电项的势混用。','Total local potential · includes exchange-correlation. Distinguish from electrostatic-only grids.')]);
@@ -403,7 +467,10 @@ export function vaspOutputGuide({incar,files,pot,dosGrid,response,k,workflow},tr
     if(response?.kind==='dfpt')outputs.push(['OUTCAR · LEPSILON',
         tr('宏观静态介电张量（含 DFT 局域场，无量纲）、逐原子 Born 有效电荷（e）及适用时的电子压电张量。这里不含离子松弛贡献，也不输出频率谱。',
             'Macroscopic static dielectric tensor (DFT local fields, dimensionless), site-resolved Born effective charges (e), and the electronic piezoelectric tensor where applicable. No ionic relaxation contribution or frequency spectrum.')]);
+    if(md?.stages)needs.push(tr('后两段各需上段最终 CONTCAR 中的结构与离子速度。按 MD-PLAN.txt 手工准备下一段 POSCAR。','Each later stage needs the preceding final structure and ion velocities. Prepare its POSCAR from CONTCAR as described in MD-PLAN.txt.'));
     if(workflow?.kind==='npt')outputs.push(['OUTCAR / XDATCAR',tr('运行后核对目标温压、体积振幅与轨迹。','After running, verify target temperature/pressure, volume fluctuations and trajectory.')]);
+    else if(md)outputs.push(['OUTCAR / XDATCAR',tr('核对轨迹、温度和能量变化。NBLOCK 影响帧间隔。','Check trajectory, temperature and energy. NBLOCK affects frame spacing.')]);
+    if(md)outputs.push(['CONTCAR',tr('核对末帧晶胞、坐标、约束与速度。切换系综时去掉预测校正块。','Verify final lattice, positions, constraints and velocities. Strip predictor-corrector data when changing ensembles.')]);
     const sampling=k?.mode==='native'?tr(
         'KPOINTS 有意省略，并非缺失。目录已有 KPOINTS 时会覆盖该设置；运行后核对实际 IBZKPT / OUTCAR。',
         'KPOINTS is intentionally omitted, not missing. A KPOINTS already in the run directory overrides this setup. Verify the actual IBZKPT / OUTCAR after running.'):'';

@@ -9,7 +9,9 @@ export function lammpsClock(unitStyle) {
 // segment are ambiguous, even when one of them happens to have a closer time.
 export function createLammpsTimeline() {
     const steps = [], times = [], segments = [];
-    function append(step, time, units, newHeader=false) {
+    let previousAxes, previousIds;
+    const bits=axes=>axes && (Number(axes[0]) | (Number(axes[1])<<1) | (Number(axes[2])<<2));
+    function append(step, time, units, newHeader=false, {pbc,pbcKnown,explicitIds}={}) {
         const index = steps.length;
         let segment = segments.at(-1);
         if (!segment || newHeader || step < steps[index - 1] || segment.units !== units ||
@@ -21,6 +23,15 @@ export function createLammpsTimeline() {
             // step), but cannot demonstrate continuous physical motion.
             (segment.repeats??=[]).push(index);
         }
+        // These affect distances and identity, not the log's run ID. Store
+        // transitions only, including a return to the previous settings.
+        // Explicitly open axes and an omitted boundary header are different
+        // evidence, even when both have an all-false periodic mask.
+        const axes=bits(pbc) | (bits(pbcKnown)<<3);
+        if (index && axes!==previousAxes) (segment.periodicChanges??=[]).push(index);
+        if (index && explicitIds!==previousIds) (segment.identityChanges??=[]).push(index);
+        previousAxes=axes;
+        previousIds=explicitIds;
         segment.end = index;
         if (time !== undefined) segment.lastTime = time;
         steps.push(step);
@@ -29,9 +40,13 @@ export function createLammpsTimeline() {
     function snapshot() {
         const count = steps.length, segmentCount = segments.length;
         function getLammpsSegments() {
-            return segments.slice(0, segmentCount).map(({start, end, units, repeats}, id) => {
+            return segments.slice(0, segmentCount).map(({start, end, units, repeats, periodicChanges, identityChanges}, id) => {
                 end = Math.min(end, count - 1);
+                const axes=periodicChanges?.filter(index=>index<=end);
+                const ids=identityChanges?.filter(index=>index<=end);
                 return {id, start, end, count:end - start + 1, firstStep:steps[start], lastStep:steps[end],
+                    ...(axes?.length && {periodicChanges:axes}),
+                    ...(ids?.length && {identityChanges:ids}),
                     firstTime:times[start], lastTime:times[end], units,
                     continuityBreaks:repeats?.filter(index=>index<=end)??[]};
             });

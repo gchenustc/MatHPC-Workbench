@@ -26,9 +26,11 @@ export function researchUI(doc) {
     };
     const field=(label,control,tip)=>{
         const node=el('label','rs-field'+(control.type==='checkbox' ? ' rs-check':''));
-        if (tip) node.title=tip;
-        if (control.type==='checkbox') node.append(control,el('span','',label));
-        else node.append(el('span','',label),control);
+        const caption=el('span','',label);
+        if (tip && win.rdtReading) win.rdtReading.bind(caption,tip);
+        else if (tip) node.title=tip;
+        if (control.type==='checkbox') node.append(control,caption);
+        else node.append(caption,control);
         return node;
     };
     function dialog(cls,title,desc,parent=doc.body) {
@@ -39,11 +41,40 @@ export function researchUI(doc) {
         const heading=el('div','rs-heading');
         const label=el('h2','',title);
         label.dataset.glyph=cls==='rs-studio' ? 'chart' : cls==='rs-cases' ? 'layers' : 'compare';
-        heading.append(label,el('p','rs-sub',desc));
+        if (desc?.sections && win.rdtReading) {
+            const head=row(label,win.rdtReading.details(desc.label||tr('说明','Details'),desc.title||title,desc.sections));
+            heading.append(head);
+            if (desc.summary) heading.append(el('p','rs-sub',desc.summary));
+        } else {
+            const summary=el('p','rs-sub',desc?.summary??desc);
+            heading.append(label,summary);
+        }
         const actions=row(btn(tr('关闭','Close'),'close',()=>panel.close(),'plain'));
         header.append(heading,actions);
         panel.append(header,main);parent.append(panel);
         const abort=new AbortController();
+        // The nested close guard runs before a browser's native search-field
+        // clear. Handle this first so one Escape does only one thing.
+        if(panel.classList.contains('pw'))panel.addEventListener('keydown',event=>{
+            const query=event.target;
+            if(event.key!=='Escape'||event.isComposing||event.keyCode===229||event.defaultPrevented||
+                !query.matches?.('input[type=search]')||!query.value||query.closest('dialog')!==panel)return;
+            event.preventDefault();
+            query.value='';
+            query.dispatchEvent(new win.Event('input',{bubbles:true}));
+        });
+        // An async action can open two modal dialogs in one native close
+        // group. Scope Escape to the focused child and preserve cancel guards.
+        if(panel.classList.contains('pw')&&doc.querySelector('dialog[open]')){
+            doc.addEventListener('keydown',event=>{
+                if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||!panel.open||
+                    event.target?.closest?.('dialog')!==panel)return;
+                event.preventDefault();
+                if(event.repeat)return;
+                if(panel.requestClose)panel.requestClose();
+                else if(panel.dispatchEvent(new win.Event('cancel',{cancelable:true})))panel.close();
+            },{signal:abort.signal});
+        }
         panel.addEventListener('close',()=>{abort.abort();panel.remove();},{once:true});
         return {panel,actions,main,signal:abort.signal};
     }
@@ -83,4 +114,21 @@ export function convergenceText(r,labels) {
     }
     if (r.scfReports) return labels[r.scf]+' · '+(r.scfReports-r.scfFailures)+'/'+r.scfReports;
     return (labels[r.scf] || '—')+(r.cycles ? ' · '+r.cycles : '');
+}
+
+// Keep small lists flat. A long list can use native keyboard-accessible
+// option groups without changing option values or selection events.
+export function setQuantityOptions(select,items,value){
+    const doc=select.ownerDocument,fragment=doc.createDocumentFragment(),groups=new Map();
+    for(const [id,label,group] of items){
+        if(group&&!groups.has(group)){
+            const box=doc.createElement('optgroup');
+            box.label=group;fragment.append(box);groups.set(group,box);
+        }
+        const option=doc.createElement('option');
+        option.value=id;option.textContent=label;
+        (groups.get(group)??fragment).append(option);
+    }
+    select.replaceChildren(fragment);
+    if(value!=null)select.value=value;
 }

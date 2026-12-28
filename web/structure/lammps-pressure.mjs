@@ -96,11 +96,32 @@ export function pressureRows(segment,{dimension}={}) {
  * first point at maximum |mean - Press|; a zero difference is valid. Component
  * counts are raw finite observations, not necessarily comparable pressures. */
 export function pressureSummary(segment,{dimension}={}) {
+    return summarize(segment,dimension,false);
+}
+
+/** The interactive pressure card needs both summaries for the same rows. */
+export function pressureOverview(segment,{dimension}={}) {
+    return summarize(segment,dimension,true);
+}
+
+function summarize(segment,dimension,withPrincipal) {
     const layout=plan(segment,dimension);
     const {unit,components}=layout;
     const summary={dimension:layout.dimension,unit,total:segment.rows.length,valid:0,compared:0,
         components,reasons:{},maxAbsDiff:null};
-    for (const p of records(segment,layout)) {
+    if (withPrincipal) summary.principal=emptyPrincipalSummary(layout,summary.total);
+    // Dimension and Pxx are the first checks on every record. Later columns
+    // cannot override them, but their raw finite counts are still useful.
+    const unavailable=layout.reason ?? components.pxx.reason;
+    if (unavailable && summary.total) {
+        summary.reasons[unavailable]=summary.total;
+        if (withPrincipal) summary.principal.reasons[unavailable]=summary.total;
+        const observed=Object.values(components).filter(c=>c.index!==null);
+        if (observed.length) for (const row of segment.rows) {
+            for (const c of observed) if (Number.isFinite(row.values[c.index])) c.count++;
+        }
+    } else for (const p of records(segment,layout)) {
+        if (withPrincipal) addPrincipal(summary.principal,principal(layout,p));
         for (const key of fields) if (p[key]!==null) components[key].count++;
         if (p.mean!==null) summary.valid++;
         if (p.reason) summary.reasons[p.reason]=(summary.reasons[p.reason] ?? 0)+1;
@@ -150,13 +171,12 @@ function principalValues(d,shear) {
 
 const tensor2=['pxx','pyy','pxy'];
 const tensor3=['pxx','pyy','pzz','pxy','pxz','pyz'];
-function principal(layout,row,index) {
+function principal(layout,p) {
     // Reuse pressureAt's provenance and column mapping, not its scalar test:
     // Press is optional and can be missing, duplicated or non-finite.
-    const p=read(layout,row,index);
     const {dimension,unit,line,endLine,step,time}=p;
     const point={index:p.index,line,endLine,step,time,dimension,unit,values:null,span:null,
-        reason:row ? layout.reason : 'out-of-range'};
+        reason:p.index===null ? 'out-of-range' : layout.reason};
     if (point.reason) return point;
     for (const key of dimension===2 ? tensor2 : tensor3) {
         point.reason=layout.components[key].reason ?? (p[key]===null ? 'non-finite' : null);
@@ -173,25 +193,31 @@ function principal(layout,row,index) {
 /** Ascending signed eigenvalues in the native pressure unit. No shear defaults. */
 export function principalPressureAt(segment,index,{dimension}={}) {
     const row=Number.isSafeInteger(index) && index>=0 && index<segment.rows.length ? segment.rows[index] : null;
-    return principal(plan(segment,dimension),row,index);
+    const layout=plan(segment,dimension);
+    return principal(layout,read(layout,row,index));
 }
 
 /** Stream every row, including reasons for unavailable values, without downsampling. */
 export function* principalPressureRows(segment,{dimension}={}) {
     const layout=plan(segment,dimension);
-    for (const [index,row] of segment.rows.entries()) yield principal(layout,row,index);
+    for (const p of records(segment,layout)) yield principal(layout,p);
+}
+
+function emptyPrincipalSummary({dimension,unit},total) {
+    return {dimension,unit,total,valid:0,reasons:{},maxSpan:null};
+}
+
+function addPrincipal(summary,p) {
+    if (p.reason) summary.reasons[p.reason]=(summary.reasons[p.reason] ?? 0)+1;
+    else {
+        summary.valid++;
+        if (!summary.maxSpan || p.span>summary.maxSpan.span) summary.maxSpan=p;
+    }
 }
 
 export function principalPressureSummary(segment,{dimension}={}) {
     const layout=plan(segment,dimension);
-    const summary={dimension:layout.dimension,unit:layout.unit,total:segment.rows.length,valid:0,reasons:{},maxSpan:null};
-    for (const [index,row] of segment.rows.entries()) {
-        const p=principal(layout,row,index);
-        if (p.reason) summary.reasons[p.reason]=(summary.reasons[p.reason] ?? 0)+1;
-        else {
-            summary.valid++;
-            if (!summary.maxSpan || p.span>summary.maxSpan.span) summary.maxSpan=p;
-        }
-    }
+    const summary=emptyPrincipalSummary(layout,segment.rows.length);
+    for (const p of records(segment,layout)) addPrincipal(summary,principal(layout,p));
     return summary;
 }

@@ -87,6 +87,9 @@ test('28–29 · shuffled dump rows, POSCAR order, pressure tensor permutations 
 
 test('28 · mismatched settings, IDs, incomplete labels and ambiguous files fail closed',async()=>{
   const j=await batch(),text=outcar(j);
+  const atLimit=text.replace('aborting loop','NELM = 1\n---- Iteration 1(1) ----\ntotal energy-change (2. order) : 1e-8 (-2e-7)\naborting loop');
+  assert.doesNotThrow(()=>referenceLabel(j,atLimit));
+  assert.throws(()=>referenceLabel(j,atLimit.replace('(-2e-7)','(-277.2145)')),/EDIFF/);
   for(const [src,bad] of [['520.0','600.0'],['ISPIN = 1','ISPIN = 2'],['ISMEAR = 0','ISMEAR = -5'],['GGA = --',''],
     ['0 0 0 1\n','0.5 0 0 1\n'],['EDIFF is reached','limit reached'],['VRHFIN =H','VRHFIN =B'],['0.1 1 1','0.7 1 1'],
     ['1 2 3 4 5 6','1 2 3 4 5'],['Elapsed time','CPU time']]){

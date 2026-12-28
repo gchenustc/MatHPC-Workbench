@@ -111,7 +111,10 @@ export function electronicPlotGeometry(model,width,height) {
         const v=dosValue(row,i);min=Math.min(min,v);max=Math.max(max,v);
     }
     if (max===min) max=min+1;
-    const densityX=value=>dosX+dosWidth*(value-min)/(max-min);
+    // Flat traces at either extreme otherwise coincide with the plot frame.
+    // Inset coordinates only, so labels, sample values and DAT keep their scale.
+    const inset=Math.min(dosWidth*.08,Math.max((3+(model.style.line || 1.5)/2)*ratio,dosWidth*.015));
+    const densityX=value=>dosX+inset+(dosWidth-2*inset)*(value-min)/(max-min);
     return {activeBand,activeDos,ratio,top,left,w,h,bandWidth,dosX,dosWidth,legendsPerRow,y,energyAt,kAt,bandX,
         densityX,densityMin:min,densityMax:max};
 }

@@ -68,6 +68,9 @@
 #app .vout-curve:hover { background:var(--rdt-hover); border-color:var(--line); }
 #app .vout-curve input { width:14px; height:14px; margin:0; }
 #app .vout-curve i { width:17px; height:3px; flex-shrink:0; }
+#app .vout-curve i.vout-event-marker {
+  width:11px; height:11px; margin-inline:3px; border:2px solid var(--vout-event); border-radius:50%; box-sizing:border-box;
+}
 #app .vout-tabs,.rdt-pane-tabs {
   display:flex; gap:3px; background:var(--rdt-secondary); padding:4px; border-radius:10px; border:0; align-items:stretch;
 }
@@ -81,7 +84,9 @@
 }
 :root body .rdt-pane-tabs button[role=tab]:hover:not([aria-selected=true]),#app .vout-tabs button:hover:not([aria-pressed=true]) { background:var(--rdt-hover); color:var(--green); }
 #app .vout-aside > .rdt-pane-tabs { border:1px solid var(--line); border-radius:11px; background:var(--card); }
-#app .vout-aside > .rdt-pane-tabs button[role=tab][aria-selected=true] { background:var(--soft); box-shadow:none; }
+#app .vout-aside > .rdt-pane-tabs button[role=tab][aria-selected=true] {
+  background:var(--soft); color:var(--identity,var(--green)); border-color:var(--line); box-shadow:inset 0 -2px currentColor;
+}
 #app .vout-aside > .rdt-pane-tabs button[role=tab] { white-space:normal; }
 #app .vout-chart-head,#app .la-axes { gap:6px 10px; align-items:center; }
 #app .vout-chart-head .vout-field,#app .la-axes .la-field { display:flex; align-items:center; gap:6px; min-width:0; }
@@ -255,17 +260,6 @@ dialog.cp2k-builder :is(.cp2k-project-actions,.cp2k-builder-footer-actions,.cp2k
 dialog.cp2k-builder :is(.cp2k-builder-block,.cp2k-builder-tuple) { padding:11px; border-radius:10px; }
 dialog.cp2k-builder .cp2k-builder-block summary::marker { color:var(--builder-accent); }
 dialog.cp2k-builder .cp2k-builder-block[open] summary { color:var(--builder-accent); }
-.cp2k-routes { display:grid; gap:6px; margin-top:5px; }
-:root body dialog.cp2k-builder button.cp2k-route[data-glyph] {
-  display:flex; flex-wrap:nowrap; gap:12px; width:100%; text-align:left; padding:9px 12px;
-  font-size:13px; color:var(--ink); background:var(--card); border:1px solid var(--line);
-  white-space:normal; overflow-wrap:anywhere; border-radius:10px;
-}
-:root body dialog.cp2k-builder button.cp2k-route:hover { border-color:var(--builder-accent); background:var(--identity-bg); }
-.cp2k-route[data-glyph]::before { color:var(--builder-accent); --symbol-size:20px; }
-.cp2k-route span { flex:1; display:grid; gap:2px; }
-.cp2k-route small { font-size:12px; line-height:1.4; font-weight:400; color:var(--muted); }
-.cp2k-route .rdt-symbol { color:var(--muted); }
 dialog.cp2k-builder .cp2k-project-layout > .rdt-pane-tabs { margin:12px 16px 0; border:0; }
 dialog.cp2k-builder .cp2k-project-tree-item:hover { background:var(--rdt-hover)!important; }
 dialog.cp2k-builder .cp2k-project-tree-item[aria-current=true] { box-shadow:inset 3px 0 var(--rdt-teal); }
@@ -308,6 +302,4 @@ dialog.result-review [data-status=ok] small { color:var(--rdt-teal); background:
 }
 @media (prefers-reduced-motion:no-preference) {
   dialog.cp2k-builder[open],dialog.cp2k-diff[open] { animation:rdt-shade .14s ease-out; }
-  .cp2k-route .rdt-symbol { transition:transform .16s ease-out; }
-  .cp2k-route:hover .rdt-symbol { transform:translateX(3px); }
 }

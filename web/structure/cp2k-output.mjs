@@ -9,6 +9,9 @@ const numberPattern='[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[EeDd][+-]?\\d+)?';
 const real=new RegExp('^'+numberPattern+'$');
 const number=value=>real.test(value ?? '') ? Number(value.replace(/[dD]/,'e')) : NaN;
 const finite=Number.isFinite;
+// Total energies from 9.1 and newer builds share the Hartree scale.
+const forceEvalEnergy=/^ENERGY\|\s+Total FORCE_EVAL\s*\(\s*([^\s)][^)]*)\)\s+energy\s+\[(?:a\.u\.|hartree)\](?:\s*:\s*|\s+)(\S+)\s*$/i;
+const compactEnergy=/^ENERGY\|\s+(?:E|total)\s+\[(?:a\.u\.|hartree)\](?:\s*:\s*|\s+)(\S+)$/i;
 export const cp2kClose=(a,b,tolerance)=>finite(a) && finite(b) && Math.abs(a-b)<=tolerance;
 const parts=line=>line.trim().split(/\s+/);
 const xyzComment=new RegExp('^i\\s*=\\s*(\\d+)\\s*,\\s*(?:time\\s*=\\s*('+numberPattern+')\\s*,\\s*)?E\\s*=\\s*('+numberPattern+')\\s*$','i');
@@ -62,6 +65,48 @@ function recordHeader(meta,key,value,radius) {
   meta[key]=value;
   if (radius!=null) meta[key+'Radius']=Math.min(radius,meta[key+'Radius'] ?? Infinity);
 }
+// Keep references, never paths. A request is not proof of a read, and a
+// timing entry is not proof of a usable wavefunction or of SCF convergence.
+function wavefunctionTracker() {
+  let evidence,warning,timing=false;
+  return function observe(line,lineNumber,start,end) {
+    const ref=()=>start==null ? {line:lineNumber} : {line:lineNumber,start,end};
+    if (warning) {
+      const part=line.length<=1024 && /^\*{3}\s+(.+?)\s+\*{3}$/.exec(line);
+      if (!part || /^WARNING\b/i.test(part[1]) || lineNumber-warning.line>64 ||
+          warning.text.length+part[1].length>8192) warning=undefined;
+      else {
+        warning.text+=' '+part[1];
+        if (/^User requested to restart the wavefunction\b/i.test(warning.text) &&
+            /\bCalculation continues using ATOMIC GUESS\.?$/i.test(warning.text)) {
+          const {text,...first}=warning;
+          evidence={...evidence,fallbacks:(evidence?.fallbacks??0)+1,
+            fallback:evidence?.fallback ?? {...first,...(end!=null && {end}),lastLine:lineNumber}};
+          warning=undefined;
+          return evidence;
+        }
+      }
+    }
+    if (line[0]==='*' && line.length<=1024) {
+      const header=/^\*{3}\s+WARNING in qs_initial_guess\.F:\d+\s*::\s*(User requested to restart\b.+?)\s+\*{3}$/i.exec(line);
+      if (header) warning={...ref(),text:header[1]};
+    }
+    if (line[0]==='S' && /^SCF PARAMETERS\s+Density guess:\s+RESTART$/i.test(line) && !evidence?.requested)
+      return evidence={...evidence,requested:ref()};
+    if (line[0]==='S' && /^SUBROUTINE\s+CALLS\s+ASD\s+SELF TIME\s+TOTAL TIME$/i.test(line)) timing=true;
+    else if (timing) {
+      if (/^MAXIMUM\s+AVERAGE\s+MAXIMUM\s+AVERAGE\s+MAXIMUM$/.test(line)) return;
+      const [label,count,...values]=parts(line),calls=Number(count);
+      if (!/^\d+$/.test(count) || !Number.isSafeInteger(calls) || values.length!==5 ||
+          !values.every(v=>{const n=number(v);return finite(n) && n>=0;})) timing=false;
+      else if (label==='read_mo_set_from_restart' && calls>0 && !evidence?.read) {
+        timing=false;
+        return evidence={...evidence,read:{...ref(),calls}};
+      }
+    }
+  };
+}
+
 function newRun() {
   return {meta:{files:{}},rows:[],evaluations:[],unmatched:[],bands:[],ended:false,failed:false,optimization:''};
 }
@@ -174,7 +219,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
     segment.rows.push(frame);
   });
   let recognized=false, cursor=0, trailingCr=false, physicalLine=0;
-  let scfTables=[], scfTable, band;
+  let scfTables=[], scfTable, band, observeGuess=wavefunctionTracker();
   let order,orderRef;
   function addEvaluation(values={}) {
     const next={ordinal:run.evaluations.length+1,...values};
@@ -206,12 +251,16 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
     pendingSpin=undefined;block=undefined;blockOwner=undefined;scf=undefined;scfTables=[];scfTable=undefined;band=undefined;evaluation=undefined;evaluations=[];initial=false;cell=firstVectors=undefined;
     if (hasRunEvidence(run)) runs.push(run);
     order=orderRef=undefined;
-    run=newRun();
+    run=newRun();observeGuess=wavefunctionTracker();
   }
   function logLine(line,at,end,lineNumber,raw) {
     if (/\bPROGRAM STARTED AT\b/.test(line)) {
       flushRun();run.started=line.split('PROGRAM STARTED AT').at(-1).trim();
       return;
+    }
+    if (kind==='log' && !run.ended) {
+      const evidence=observeGuess(line,lineNumber,at,end);
+      if (evidence) run.meta.wavefunction=evidence;
     }
     const timing=/^CP2K\s+\d+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+(\d+(?:\.\d+)?)$/.exec(line);
     if (timing) {run.meta.wallSeconds=Number(timing[1]);return;}
@@ -372,10 +421,10 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
       if (!scf.scfOK) run.scfFailures=(run.scfFailures ?? 0)+1;
       return;
     }
-    match=/^ENERGY\|\s+Total FORCE_EVAL\s*\(\s*([^)]+?)\s*\)\s+energy\s+\[(?:a\.u\.|hartree)\](?:\s*:\s*|\s+)(\S+)\s*$/i.exec(line);
+    match=forceEvalEnergy.exec(line);
     if (match) {
       discardPendingSummary();
-      evaluation=addEvaluation({...(/^CELL_OPT|^GEO_OPT|^ENERGY/.test(run.meta.type ?? '') ? cell : {}),...scf,method:match[1],lineOffset:at,evalRef:{start:at,end:at+new TextEncoder().encode(raw).length,line:lineNumber},
+      evaluation=addEvaluation({...(/^CELL_OPT|^GEO_OPT|^ENERGY/.test(run.meta.type ?? '') ? cell : {}),...scf,method:match[1].trim(),lineOffset:at,evalRef:{start:at,end:at+new TextEncoder().encode(raw).length,line:lineNumber},
         ...(scfTables.length && {scfTrace:scfTables})});
       if (run.meta.type==='CELL_OPT')cell=firstVectors=undefined;
       if (pendingSpin) appendValues(evaluation,pendingSpin);
@@ -626,28 +675,54 @@ export async function readCp2kScf(read,refs) {
 
 // Bounded single-job snapshots for input design. Share table formats with
 // the streaming result reader. A partial table never inherits the last one.
-export function cp2kProbeTables(text) {
+export function cp2kProbeTables(text,{trialEvidence}={}) {
   const curves=[],energies=[],tables={},cell=[],geometry=[];
-  let curve,table,atoms=[],positions=false,reports=0,failures=0,launches=0,ends=0,seconds,peak,expected,runType,project;
+  let curve,table,atoms=[],positions=false,reports=0,failures=0,launches=0,banners=0,ends=0,seconds,peak,expected,runType,project;
   let aborted=false,optimized=false,steps=[],scfSeconds=0,lineNo=0;
-  const md={},grid={},resolution={},conditions={};
+  const md={},grid={},resolution={},conditions={},observeGuess=wavefunctionTracker();
+  let wavefunction;
   for (const raw of text.split(/\r\n?|\n/)) {
     const line=raw.trim();
     lineNo++;
     let m;
     if(!energies.length&&line)collectCondition(conditions,line);
-    if (/PROGRAM STARTED AT/i.test(line)) launches++;
+    if (!ends) wavefunction=observeGuess(line,lineNo)??wavefunction;
+    // The start line can be missing at a concatenation boundary. A second
+    // version banner, or a launch after a banner, is still a new run.
+    if (/^CP2K\|\s*version string:\s*CP2K version\s+\S+/i.test(line)) banners++;
+    if (/PROGRAM STARTED AT/i.test(line)) launches=Math.max(launches,banners,ends)+1;
     if (/PROGRAM ENDED AT/i.test(line)) ends++;
     if (/\bABORT\b|Abnormal termination|CPASSERT failed/i.test(line)) aborted=true;
     if (/GEOMETRY OPTIMIZATION COMPLETED/i.test(line)) optimized=true;
-    if ((m=/^GLOBAL\|\s+Run type\s+(\S+)/i.exec(line))) runType=m[1].toUpperCase();
-    if ((m=/^GLOBAL\|\s+Project name\s+(\S+)/i.exec(line))) project=m[1];
-    if ((m=/^MD\|\s+Step number\s+(\d+)/i.exec(line))) steps.push(+m[1]);
-    if ((m=/^MD\|\s+Time \[fs\]\s+(\S+)/i.exec(line))) md.time=number(m[1]);
+    // A short trial must check earlier declarations as well as the final
+    // summary. Other readers do not need to keep this per-line evidence.
+    if ((m=/^GLOBAL\|\s+Run type(?:\s+(.+))?$/i.exec(line))) {
+      runType=m[1]?.toUpperCase();
+      trialEvidence?.push({key:'task',value:runType,line:lineNo});
+    }
+    if ((m=/^GLOBAL\|\s+Project name(?:\s+(.+))?$/i.exec(line))) {
+      project=m[1];
+      trialEvidence?.push({key:'project',value:project,line:lineNo});
+    }
+    if ((m=/^MD\|\s+Step number(?:\s+(.*))?$/i.exec(line))) {
+      const step=/^\d+$/.test(m[1])?Number(m[1]):NaN;
+      if (Number.isSafeInteger(step)) steps.push(step);
+      trialEvidence?.push({key:'step',value:step,line:lineNo});
+    }
+    if ((m=/^MD\|\s+Time \[fs\](?:\s+(.*))?$/i.exec(line))) {
+      md.time=number(m[1]);
+      trialEvidence?.push({key:'time',value:md.time,token:m[1],line:lineNo});
+    }
     if ((m=/^MD_PAR\|\s+Ensemble type\s+(\S+)/i.exec(line))) md.ensemble=m[1].toUpperCase();
-    if ((m=/^MD_PAR\|\s+Time step \[fs\]\s+(\S+)/i.exec(line))) md.dt=number(m[1]);
+    if ((m=/^MD_PAR\|\s+Time step \[fs\](?:\s+(.*))?$/i.exec(line))) {
+      md.dt=number(m[1]);
+      trialEvidence?.push({key:'timestep',value:md.dt,token:m[1],line:lineNo});
+    }
     if ((m=/^MD_PAR\|\s+Temperature \[K\]\s+(\S+)/i.exec(line))) md.temperature=number(m[1]);
-    if ((m=/^MD_PAR\|\s+Number of time steps\s+(\S+)/i.exec(line))) md.count=number(m[1]);
+    if ((m=/^MD_PAR\|\s+Number of time steps(?:\s+(.*))?$/i.exec(line))) {
+      md.count=number(m[1]);
+      trialEvidence?.push({key:'step-count',value:md.count,line:lineNo});
+    }
     if ((m=/^MD_PAR\|\s+Print MD information every\s+(\d+)\s+step/i.exec(line))) md.printEvery=+m[1];
     // CP2K prints the two density cutoffs in Hartree, normally to 0.1 Ha.
     if ((m=/^QS\|\s+(Relative )?density cutoff \[a\.u\.\]:\s+(\S+)/i.exec(line))) {
@@ -677,7 +752,14 @@ export function cp2kProbeTables(text) {
       const row=scfIteration(line);
       if (row) {curve.rows.push({...row,line:lineNo});scfSeconds+=row.seconds;}
     }
-    if ((m=/^ENERGY\|.*?\[hartree\]\s+(\S+)/i.exec(line))) energies.push(number(m[1]));
+    if (/^ENERGY\|/i.test(line)) {
+      // Keep a malformed total in the sequence. Dropping it would certify
+      // a truncated series from the remaining valid steps.
+      const total=forceEvalEnergy.exec(line);
+      if (total) energies.push(number(total[2]));
+      else if (/^ENERGY\|\s+(?:Total FORCE_EVAL\b|(?:E|total)\s+\[)/i.test(line))
+        energies.push(number(compactEnergy.exec(line)?.[1]));
+    }
     if ((m=/^MEMORY\|\s+Estimated peak process memory \[MiB\]\s+(\S+)/i.exec(line))) peak=number(m[1]);
     if (/^CP2K\s+1\s+[\d.]+\s+/.test(line)) seconds=number(parts(line).at(-1));
     const kind=tableType(line);
@@ -694,13 +776,15 @@ export function cp2kProbeTables(text) {
       } else if (table.invalid || lineNo-table.start>atoms.length+20) table=null;
     }
   }
-  const finished=ends===1 && launches<=1 && !aborted;
+  const oneRun=launches<=1 && banners<=1 && ends<=1;
+  const finished=ends===1 && oneRun && !aborted;
   const converged=!!reports && !failures && !curves.some(c=>c.converged===false) && !curve;
   const ok=finished && converged && energies.length>0 && energies.every(finite);
   const single=ok && energies.length===1 && (!runType || ['ENERGY','ENERGY_FORCE'].includes(runType));
   const valid=geometry.length>0 && (!expected || geometry.length===expected) &&
     geometry.every((a,i)=>a.id===i+1 && a.position.length===3 && a.position.every(finite)) && cell.length===3 && cell.flat().every(finite);
-  return {project,runType,md,grid,conditions,resolution,curves,energies,energy:energies.at(-1),seconds,scfSeconds,peak,steps,optimized,
+  return {project,runType,md,grid,conditions,resolution,curves,energies,
+    ...(wavefunction && oneRun && {wavefunction}),energy:energies.at(-1),seconds,scfSeconds,peak,steps,optimized,
     residual:curves.at(-1)?.rows.at(-1)?.residual,finished,converged,ok,single,failures,aborted,
     geometry:valid?geometry:[],cell,forces:tables.force??[],stress:tables.tensor,mulliken:tables.mulliken,hirshfeld:tables.hirshfeld};
 }

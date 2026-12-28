@@ -13,5 +13,5 @@ test('portable update: Windows PowerShell 5.1 isolated staging, rejection, rollb
         {windowsHide:true,shell:false,encoding:'utf8',timeout:120000});
     if(p.error) throw p.error;
     assert.equal(p.status,0,p.stdout+'\n'+p.stderr);
-    assert.equal((p.stdout.match(/^PASS:/gm)||[]).length,4,p.stdout);
+    assert.equal((p.stdout.match(/^PASS:/gm)||[]).length,5,p.stdout);
 });

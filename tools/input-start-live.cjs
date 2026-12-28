@@ -24,7 +24,36 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
         },scope);
         assert.deepEqual(issues,[],'fit at '+await cdp.eval('innerWidth'));
     }
-    const set=(k,v,p=scope)=>run((sel,v)=>{
+    const chooseJob=async(k,v)=>{
+        const engine=await run(s=>document.querySelector(s+'[data-start-input][aria-pressed=true]').dataset.startInput,scope);
+        const prefix='start-'+engine,card='dialog.pw-task-picker[open] ';
+        await show(rs(prefix+'-chooseTask'));await click(rs(prefix+'-chooseTask'));
+        const group=id=>require('./input-job-driver.cjs').taskGroup(engine,id);
+        await show(rs(prefix+'-task-'+group(v),card));
+        const options=await run(s=>[...document.querySelector(s).options].map(o=>o.value).sort(),rs(k));
+        const choices=await run((s,p)=>[...document.querySelectorAll(s+'.pw-md-choices button')].map(b=>b.dataset.rs.slice(p.length)).sort(),card,prefix+'-task-');
+        assert.deepEqual(choices,[...new Set(options.map(group))].sort(),engine+' exposes all supported starter tasks');
+        await click(rs(prefix+'-task-'+group(v),card));await settle();
+        assert.equal(await run(()=>document.activeElement.dataset.rs),prefix+'-chooseTask');
+        const modes=options.filter(o=>group(o)===group(v));
+        if(modes.length>1){
+            const variant=rs(prefix+'-variant');
+            await show(variant);
+            if(engine==='cp2k'&&group(v)==='ENERGY'){
+                assert.equal(await run(s=>document.querySelector(s).type,variant),'checkbox');
+                if(await value(rs(k))!==v)await click(variant);
+            }else{
+                assert.deepEqual(await run(s=>[...document.querySelector(s).options].map(o=>o.value).sort(),variant),modes);
+                if(await value(rs(k))!==v)await run((s,v)=>{
+                    const input=document.querySelector(s);input.focus();input.value=v;
+                    input.dispatchEvent(new Event('change',{bubbles:true}));
+                },variant,v);
+            }
+            await settle();
+        }
+        assert.equal(await value(rs(k)),v);
+    };
+    const set=(k,v,p=scope)=>p===scope&&(k==='job'||k==='run')?chooseJob(k,v):run((sel,v)=>{
         const el=document.querySelector(sel);
         if(!el||el.disabled)throw Error('Missing input '+sel);
         el.value=v;
@@ -42,8 +71,9 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
             file.files=dt.files;
             file.dispatchEvent(new Event('change',{bubbles:true}));
         },rs('input-structure'),name,text);
-        await wait('read file','!document.querySelector(".input-start .is-source-box").inert');
+        await ready();
     };
+    const ready=()=>wait('read file','document.querySelector(".input-start .is-source-box")?.getAttribute("aria-busy")==="false"');
     const saveZip=async(engine,names)=>{
         const count=await cdp.eval('fixture.inputArchives.length');
         await click(b('zip'));
@@ -62,6 +92,7 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
         await wait('dialog closes','!document.querySelector('+q(s)+')');
     };
     await wait('home','!!document.querySelector("#homeCalculationInputs")');
+    await require('./potential-fixture.cjs')(cdp);
     await run(()=>{
         fixture.inputArchives=[];fixture.unsolicited=0;
         window.rdtNative.pickLocal=async()=>{fixture.unsolicited++;return {cancelled:true};};
@@ -79,11 +110,18 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await set('cutoff',410);await set('solver','ot');
     const cp=await preview();
     assert.match(cp,/CUTOFF \[Ry\] 410/);assert.match(cp,/@INCLUDE "subsystem.inc"/);
+    assert.match(cp,/RUN_TYPE ENERGY_FORCE\b[^]*&FORCES ON/);
+    await set('run','ENERGY');
+    assert.match(await preview(),/RUN_TYPE ENERGY\b/);
+    assert.doesNotMatch(await preview(),/&FORCES\b/);
+    await set('run','ENERGY_FORCE');
+    assert.equal(await preview(),cp);
     await click(b('save'));
     await wait('single control saved','fixture.saves.at(-1)?.name==="input.inp"');
     assert.equal(await cdp.eval('fixture.saves.at(-1).text'),cp);
     await fit();await screenshot('input-start-zh');
-    await click(b('vasp'));await set('encut',578);
+    await click(b('vasp'));await set('job','dos');await show(rs('nedos'));await set('job','static');
+    await set('encut',578);
     const vasp=await saveZip('vasp',['INCAR','KPOINTS']);
     assert.match(vasp.get('INCAR'),/ENCUT\s*=\s*578/);
     await set('encut','');assert.equal(await preview(),'');
@@ -122,7 +160,15 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await show(b('masses'));await click(b('masses'));
     const actual=await preview();
     assert.match(actual,/^velocity all create /m);assert.match(actual,/^units real$/m);
-    await click(rs('input-energy'));await show(rs('preset',ec));await set('preset','compare',ec);
+    const quickLabel=await txt(scope+'.is-potential-copy');
+    assert.match(quickLabel,/能量与力.*外压/);
+    assert.doesNotMatch(quickLabel,/NEP89|MatterSim|NVE/);
+    await click(rs('input-energy'));
+    await show('.pw-workbench[open] [data-rs=task]');
+    const quickTasks=await run(()=>[...document.querySelectorAll('.pw-workbench[open] [data-rs=task] option')].filter(x=>x.value).map(x=>x.value));
+    assert.deepEqual(quickTasks,['single','relax']);
+    await click('.pw-workbench[open] [data-rs=legacyCalculator]');
+    await show(rs('preset',ec));await set('preset','compare',ec);
     await click(rs('run',ec));
     await wait('both offline models finished','!!document.querySelector(".ec-dialog progress")?.hidden',120000);
     assert.match(await txt(scope+'.is-estimates'),/Fmax.*P = .* GPa.*PBC 111/);
@@ -132,6 +178,27 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     assert.equal(await preview(),actual);
     const bundle=await saveZip('lammps',['in.workbench','structure.data','CHECKLIST.txt']);
     assert.equal(bundle.get('in.workbench'),actual);assert.match(bundle.get('structure.data'),/2 atoms/);
+    const inputBeforeRelax=await preview();
+    await click(rs('input-energy'));
+    await show('.pw-workbench[open] [data-rs=task]');
+    const inputQuickTasks=await run(()=>[...document.querySelectorAll('.pw-workbench[open] [data-rs=task] option')].filter(x=>x.value).map(x=>x.value));
+    assert.deepEqual(inputQuickTasks,['single','relax']);
+    const quickField=k=>'.pw-workbench[open] [data-rs="'+k+'"]';
+    await set('task','relax','.pw-workbench ');
+    await set('cellMode','volume','.pw-workbench ');
+    await set('pressureGPa',1,'.pw-workbench ');
+    await set('steps',2,'.pw-workbench ');
+    await click(quickField('calculate'));
+    await wait('input quick relaxation result','!!document.querySelector(".pw-workbench[open] [data-rs=applyResult]")',120000);
+    await click('.pw-workbench[open] [data-rs=applyResult]');
+    await wait('relaxed input applied','document.querySelector(".input-start [data-start-input=undoRelax]")?.hidden===false');
+    assert.equal(await preview(),inputBeforeRelax,'relaxation must leave the generated input text untouched');
+    const relaxedInput=await saveZip('lammps',['in.workbench','structure.data','CHECKLIST.txt']);
+    assert.notEqual(relaxedInput.get('structure.data'),bundle.get('structure.data'),'apply must update the selected structure copy');
+    await click(b('undoRelax'));
+    assert.equal(await preview(),inputBeforeRelax,'undo relaxation must restore the prior input preview');
+    const restoredInput=await saveZip('lammps',['in.workbench','structure.data','CHECKLIST.txt']);
+    assert.equal(restoredInput.get('structure.data'),bundle.get('structure.data'),'undo must restore the original structure bytes');
     await full('.sc-lammps');
     assert.equal(await value('.sc-lammps [data-rs=lg-units]'),'real');
     assert.match(await txt('.sc-lammps [data-rs=lg-unit-guide]'),/atm/);
@@ -144,12 +211,32 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await close('.sc-lammps[open]');
     await click(b('cp2k'));assert.match(await preview(),/CUTOFF \[Ry\] 410/);
     assert.doesNotMatch(await preview(),/@INCLUDE/);
-    await full('.cp2k-builder');await close('.cp2k-builder[open]');
+    await set('run','MD');await set('steps',777);
+    const budget=scope+'[data-output-budget=cp2k]';
+    await show(budget);
+    assert.match(await txt(budget),/TRAJECTORY/);
+    await click(budget+' summary');
+    const outputText=await txt(budget);
+    await set('steps',7);
+    assert.notEqual(await txt(budget),outputText);
+    await set('steps',777);
+    assert.equal(await txt(budget),outputText);
+    await click(budget+' summary');
+    assert.match(await preview(),/STEPS 777\b/);
+    await set('ensemble','NPT_I');await set('pressure',42);
+    assert.match(await preview(),/PRESSURE \[bar\] 42\b/);
+    await set('ensemble','NVT');
+    assert.doesNotMatch(await preview(),/PRESSURE \[bar\]/);
+    await full('.cp2k-builder');
+    assert.equal(await run(()=>[...document.querySelectorAll('.cp2k-builder input')].some(n=>n.value==='777')),true);
+    await close('.cp2k-builder[open]');
+    await set('run','ENERGY_FORCE');
+    assert.equal(await txt(budget),'');
     await click(b('vasp'));await full('.sc-vasp');
     assert.equal(await value('.sc-vasp [data-rs=vg-encut]'),'578');
     await close('.sc-vasp[open]');
     await pick('XDATCAR',header+'Direct configuration= 1\n'+p1+'Direct configuration= 2\n.5 0 0\n.25 .25 .25\n');
-    await show(rs('frame'));await set('frame',2);
+    await show(rs('frame'));await set('frame',2);await ready();
     const fullVasp=await saveZip('vasp',['INCAR','KPOINTS','POSCAR','POTCAR.spec','CHECKLIST.txt']);
     assert.match(fullVasp.get('POSCAR'),/0\.5/);assert.equal(fullVasp.get('INCAR'),vasp.get('INCAR'));
     assert.equal(await txt(scope+'.is-estimates'),'');
@@ -157,7 +244,32 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     assert.equal(await preview(),'');await set('frame',1);
     await pick('bad.data','not a structure');
     assert.equal(await preview(),'');assert.equal(await disabled(b('zip')),true);
+    assert.match(await txt(scope+'.is-source-box .is-error'),/请选择.*POSCAR/);
+    assert.match(await txt(scope+'.is-preview .is-error'),/更换|移除/,'failure must also be visible in the empty preview');
     assert.equal(await disabled(rs('input-energy')),true);
+    for(const [name,data] of [['wrong.xyz','2\ntruncated\nSi 0 0 0\n'],['POSCAR','broken'],['empty.pdb',''],['binary.cif','data_\0file']]){
+        await pick(name,data);
+        await show(scope+'.is-source-box .is-error');
+        assert.ok((await txt(scope+'.is-source-box .is-error')).includes(name));
+        assert.equal(await preview(),'');
+        for(const k of ['save','zip','copy','advanced'])assert.equal(await disabled(b(k)),true);
+        await show(b('retry'));await show(b('recover'));
+    }
+    await click(b('cp2k'));await show(b('recover'));await click(b('recover'));
+    assert.equal(await preview(),cp);
+    await click(b('vasp'));await pick('POSCAR','incorrect');await pick('POSCAR',header+'Direct\n'+p1);
+    assert.equal(await txt(scope+'.is-source-box .is-error'),'');
+    assert.equal(await disabled(b('zip')),false);
+    // Replacing an in-flight file without waiting must never repopulate the preview.
+    await run((s,valid)=>{
+        const picker=document.querySelector(s);
+        for(const [name,text] of [['POSCAR',valid],['cancelled.txt','not a structure']]){
+            const dt=new DataTransfer();dt.items.add(new File([text],name));
+            picker.files=dt.files;picker.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+    },rs('input-structure'),header+'Direct\n'+p1);
+    await ready();await settle();
+    assert.match(await txt(scope+'.is-source-box .is-error'),/cancelled\.txt/);assert.equal(await preview(),'');
     await click(b('clear'));assert.equal(await preview(),vasp.get('INCAR'));
     await click(b('create'));await show('.swb-new-structure [name=template]');
     await run(()=>{
@@ -171,6 +283,9 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await run(()=>window.rdtLocale.setLanguage('en'));await settle();
     await size(390,640);
     await click('#homeCalculationInputs');await show(b('choose'));
+    await pick('bad.xyz','not xyz');await show(b('retry'));await fit();
+    assert.match(await txt(scope+'.is-source-box .is-error'),/Could not load.*bad\.xyz/);
+    await click(b('recover'));assert.match(await preview(),/GLOBAL/);
     for(const engine of ['cp2k','vasp','lammps']){
         await click(b(engine));if(engine==='lammps')await set('job','npt');
         await fit();

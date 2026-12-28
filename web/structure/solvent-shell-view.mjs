@@ -3,7 +3,7 @@ import {scanInput} from './trajectory-scan-input.mjs';
 import {researchUI,prettyNumber} from './research-ui.mjs';
 
 export function mountSolventShell({doc,el,button,field,input,choices,help,available,read,selected,
-    seek,stop,save,segments,changed,current}) {
+    seek,stop,save,segments,changed,current,computeShell}) {
     const {tr,win}=researchUI(doc);
     const panel=el('details','swb-tool-card'),heading=el('summary','','溶剂壳层交换与驻留');
     help.add(heading,'按中心与邻居的距离追踪几何交换，不判断化学反应。');
@@ -38,7 +38,8 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
     const status=ref('status',el('p','swb-hint')),progress=el('progress');
     status.setAttribute('role','status');progress.hidden=true;
     const output=el('div'),summary=ref('summary',el('p','swb-hint')),location=ref('position',el('p','swb-hint'));
-    const runSelect=ref('segment',choices([]));
+    const runSelect=ref('segment',choices([])),kernel=ref('kernel',el('span','swb-hint'));
+    kernel.tabIndex=0;
     const exportDat=ref('save',button('导出本段壳层 DAT',()=>act(async()=>{
         const response=await save('solvent-shell-'+run.id,shellDat(result,run));
         if (response?.error) throw Error(response.error);
@@ -52,11 +53,11 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
     const locate=(name,label,key)=>ref(name,button(label,()=>act(()=>seek(item[key].index))));
     const onset=locate('onset','定位起始帧','start'),end=locate('last','定位确认或末帧','end');
     const before=ref('before',button('定位前一帧',()=>act(()=>seek(item.start.index-1))));
-    output.append(group(field('运行段（本段统计与导出）',runSelect),exportDat),summary,location,
+    output.append(group(field('运行段（本段统计与导出）',runSelect),exportDat,kernel),summary,location,
         el('p','swb-hint','同帧交换只汇总同帧开始且均已确认的进出，不推断配对或反应。均值仅用完整驻留，不是寿命估计。'),
         group(field('查看壳层记录',kind),field('当前记录序号',record),prev,next),detail,group(before,onset,end));
     panel.append(heading,caution,form,info,group(scan,cancel),progress,status,output);
-    for (const node of [status,summary,location,detail,runSelect]) node.dataset.rdtVerbatim='';
+    for (const node of [status,summary,location,detail,runSelect,kernel]) node.dataset.rdtVerbatim='';
     let controller,disposed=false,busy=false,result,run,item,labels;
     function note(zh,en) {
         labels=[zh,en];status.textContent=tr(zh,en);
@@ -92,6 +93,7 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
     function clear() {
         controller?.abort();
         result=run=item=undefined;
+        kernel.textContent=kernel.title='';
         note('','');fields();controls();
     }
     function position() {
@@ -111,7 +113,7 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
             return;
         }
         const {start,end}=item;
-        const at=row=>'#'+(row.index+1)+(result.unit==='fs'?' ('+prettyNumber(row.time)+' fs)':'');
+        const at=row=>'#'+(row.index+1)+(result.unit==='fs'?' ('+row.time+' fs)':'');
         let summary;
         if (kind.value==='exchanges') summary=tr('离开 ','Out ')+item.out.join(', ')+tr(' · 进入 ',' · In ')+item.in.join(', ');
         else if (kind.value==='events') summary=item.id+(item.action==='in'?tr(' 进入',' in'):tr(' 离开',' out'))+
@@ -130,6 +132,7 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
         summary.textContent=tr('中心 ','Center ')+result.settings.center+' · '+(result.byId?'ID':tr('已确认行序','Confirmed row order'))+
             ' · '+result.clock+' · '+(run.reason==='range'?tr('范围起点','Range start'):run.reason==='segment'?tr('新运行段','New run'):
             run.reason==='time'?tr('时间重复或回退','Clock reset or repeat'):tr('步号重复或回退','Step reset or repeat'))+
+            (run.elapsed?tr(' · 段内计时，起始步号 ',' · Elapsed from step ')+run.rows[0].step:'')+
             tr(' · 交换 ',' · Exchanges ')+run.exchanges.length+tr(' · 已确认进出 ',' · Confirmed crossings ')+(run.events.length-short-pending)+
             tr(' · 短暂 ',' · Brief ')+short+tr(' · 待确认 ',' · Pending ')+pending+
             tr(' · 完整驻留 ',' · Complete stays ')+run.complete+tr(' · 起点截断 ',' · Left-censored ')+left+tr(' · 终点截断 ',' · Right-censored ')+right+
@@ -139,6 +142,12 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
         position();show(keep?record.valueAsNumber:1);
     }
     function populate(active,keep=false) {
+        const {classified,total}=result.distances;
+        kernel.textContent=tr('距离判定 · ','Distance checks · ')+(classified?'Rust/Wasm':'JS');
+        kernel.title=classified ? tr('全程由 Rust 批量判定的距离为 ','Distances classified by Rust across all runs ')+
+            classified+' / '+total+tr('。临界值与首次越界距离会精确复算。','. Boundary cases and first crossings are measured exactly.') :
+            tr('本次全程逐个计算精确距离。','All distances were measured individually for this scan.');
+        kernel.setAttribute('aria-label',kernel.textContent+' · '+kernel.title);
         runSelect.replaceChildren();
         for (const r of result.runs) {
             const label=tr('段 ','Segment ')+r.id+' · '+tr('帧 ','Frames ')+(r.rows[0].index+1)+'–'+(r.rows.at(-1).index+1);
@@ -161,8 +170,10 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
                 dwell:dwell.valueAsNumber,clock:clock.value,dt:dt.valueAsNumber,periodic:metric.value==='mic',
                 assumeOrder:assume.checked,...(filter.value==='element'?{element:element.value}:
                     {ids:ids.value.trim().split(/[\s,，]+/).filter(Boolean)})};
-            const scan=await scanSolventShell(read,settings,{signal,segments:(await scanInput(signal,()=>segments?.()))??[],
-                onProgress:(n,total)=>{progress.max=total;progress.value=n;}});
+            const update=(done,total)=>{progress.max=total;progress.value=done;};
+            const scan=computeShell ? await computeShell(settings,({done,total})=>update(done,total),signal) :
+                await scanSolventShell(read,settings,{signal,onProgress:update,
+                    segments:(await scanInput(signal,()=>segments?.()))??[]});
             if (disposed||signal.aborted||changed()) return;
             result=scan;
             const index=current();

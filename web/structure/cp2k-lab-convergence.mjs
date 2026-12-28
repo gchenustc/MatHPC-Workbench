@@ -178,7 +178,7 @@ export function gridDraft(p,x,y,{stress=false}={}) {
 }
 export function forComparison(p,op,stress=false) {
   const g=only(p,'GLOBAL'),f=only(p,'FORCE_EVAL');
-  op.set(g,'RUN_TYPE','ENERGY_FORCE').set(g,'PRINT_LEVEL','MEDIUM');
+  op.set(g,'RUN_TYPE','ENERGY_FORCE').set(g,'PRINT_LEVEL','MEDIUM',['IOLEVEL']);
   if(stress)op.set(f,'STRESS_TENSOR','ANALYTICAL');
   const print=child(f,'PRINT'),out=wrap('FORCES ON',['FILENAME __STD_OUT__']);
   const pressure=stress?wrap('STRESS_TENSOR ON',['FILENAME __STD_OUT__']):[];

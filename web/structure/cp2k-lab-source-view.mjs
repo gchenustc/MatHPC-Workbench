@@ -25,13 +25,26 @@ const messages={
   source:['展开失败','Expansion failed'],unclosed:['缺少 &END','Missing &END'],close:['结束标记不匹配','Unmatched &END'],
   value:['取值待核对','Review value'],success:['已完成','Completed'],timeout:['超时','Timed out'],
   initialization:['初始化中止','Initialization stopped'],'scf-failed':['SCF 未收敛','SCF failed'],
+  'unverified-trial':['试算来源待核对','Unverified trial source'],mismatch:['试算结果不匹配','Trial result mismatch'],
   interrupted:['中途退出','Interrupted'],incomplete:['产物不完整','Incomplete outputs'],
   coefficients:['系数不同','Coefficients differ'],annotations:['注释或格式不同','Comments or layout differ'],
   path:['路径不同','Path differs'],equal:['一致','Identical']
 };
 const languages=(t,key)=>messages[key]?t(...messages[key]):key;
+function trialWarning(t,issue) {
+  const fields={task:['计算任务','Task'],project:['项目名称','Project'],'energy-count':['单点能量条数','Single-point energy count'],
+    'step-count':['总步数','Step count'],step:['步号顺序或范围','Step order or range'],time:['时间（fs）','Time (fs)'],timestep:['时间步长（fs）','Time step (fs)']};
+  const label=t(...fields[issue.reason]);
+  const valid=v=>Number.isFinite(v) || issue.reason==='task' && /^[A-Z_]{1,32}$/.test(v??'');
+  const values=issue.reason!=='step' && valid(issue.expected) && valid(issue.actual)?
+    t('，预期 ',' · expected ')+issue.expected+t('，实际 ',' · observed ')+issue.actual:'';
+  const line=issue.line?t('日志第 '+issue.line+' 行','Log line '+issue.line)+' · ':'';
+  return line+label+values+t('。数值仅供排查，请重新准备试算副本。','. Values are for diagnosis only. Prepare a new trial input.');
+}
 // Each action takes the user to the relevant tool without silently changing a model.
 const guides=[
+  [['unverified-trial'],6,'日志缺少任务或项目名称。请核对完整试算输出。','Task or project name missing. Review the full trial output.'],
+  [['mismatch'],6,'试算副本与日志或轨迹不一致。重新准备并试算。','The input, log or trajectories disagree. Prepare the trial again and rerun.'],
   [['spelling','misplaced','value','unclosed','close'],9,'解析可能中止。按所在区块核对名称、取值和结束标记。','Parsing may stop. Check names, values and section endings in context.'],
   [['duplicate'],10,'重复定义可能被拒绝。核对两处别名的来源，保留需要的一处。','Duplicate definitions can abort parsing. Review both aliases and keep the intended occurrence.'],
   [['source'],7,'当前有效输入未知。先解决条件表达式或缺少的引用。','Active input is unknown. Resolve conditions and missing references first.'],
@@ -230,6 +243,11 @@ export function sourcePage(u) {
         },()=>delete cache.trial));
       const r=cache.trial;
       if(r)add(note(status(r.state)+' · '+r.task+' · '+r.seconds+' s',r.state==='success'?'good':'warn'),
+        r.issue?note(trialWarning(t,r.issue),'warn'):null,
+        r.state==='unverified-trial'?
+          note(t('日志缺少任务或项目名称，无法完全核对试算来源。','The log omits the task or project name. Trial identity is only partially verified.'),'warn'):null,
+        r.wavefunction?.fallback?note(t('程序改用了原子初猜。请核对试算日志第 ','CP2K fell back to an atomic guess. Review trial log line ')+
+          r.wavefunction.fallback.line+t(' 行。','.'),'warn'):null,
         table(['SCF','E / Ha'],r.energies.map((v,i)=>[short(r.iterations[i]),short(v)])),
         note('F · '+r.forces.length+'    XYZ · '+r.position.map(f=>f.step).join(', ')+'    V · '+r.velocity.map(f=>f.step).join(', ')),
         r.forces.length?fold(t('各原子受力（原子单位）','Atomic forces (a.u.)'),r.forces.map(a=>[a.id,...a.vector].join('  ')).join('\n')):null,

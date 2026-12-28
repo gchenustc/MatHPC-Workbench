@@ -3,6 +3,21 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const model=Promise.all(['case-ledger','case-evidence','calculation-summary','case-links','cp2k-output','job-progress']
     .map(name=>import('../web/structure/'+name+'.mjs')));
+test('optional VASP restart candidates are separate from geometry, wave and charge evidence',async()=>{
+    const [{classifyCaseItem},{engineFor,restartChecks}]=await model;
+    const names=['vaspwave.h5','TAUCAR','TMPCAR'];
+    for(const name of names){
+        assert.equal(classifyCaseItem(name),'restart');
+        assert.equal(engineFor(name,''),'VASP');
+    }
+    const files=names.map(name=>({name,size:42}));
+    const check=values=>restartChecks('VASP',values).map(r=>r.kind);
+    const core=['coordinates','wave','charge'];
+    assert.deepEqual(check([]),core);
+    assert.deepEqual(check(files.map(e=>({...e,link:true}))),core);
+    assert.deepEqual(check(files),[...core,'hdf5','tau','prediction']);
+    assert.equal(restartChecks('VASP',files)[0].latest,undefined);
+});
 function mockStorage(){
     const map=new Map();
     return {map,get length(){return map.size;},key:i=>[...map.keys()][i],

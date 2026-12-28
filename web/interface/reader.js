@@ -33,9 +33,9 @@
             '<div class="rdt-diff-actions"><span id="diffCount"></span>'+
             '<button id="diffOnly" data-glyph="filter" aria-pressed="false">只看变化</button>'+
             '<button id="diffPrev" data-glyph="up">上一处</button><span id="diffStep" role="status"></span>'+
-            '<button id="diffNext" data-glyph="down">下一处</button><button id="diffSide" data-glyph="compare">并排对照</button></div>'+
-            '<pre id="diffResult" tabindex="0" aria-label="文本对比"></pre>'+
-            '<p class="muted rdt-diff-hint">左、右行号分别对应原文件和对比文件。− 表示删除，+ 表示新增。</p>');
+            '<button id="diffNext" data-glyph="down">下一处</button><button id="diffSide" data-glyph="compare">并排对照</button>'+
+            window.rdtReading.markup('对比符号','左、右行号分别对应原文件和对比文件。− 表示删除，+ 表示新增。')+'</div>'+
+            '<pre id="diffResult" tabindex="0" aria-label="文本对比"></pre>');
         byId('diffPaths').firstChild.textContent=a.path;
         byId('diffPaths').lastChild.textContent=b.path;
         byId('diffSide').onclick=()=>window.rdtEditor.compare(byId('diffResult').closest('.sheet'),a.path,b.path,left,right);
@@ -81,7 +81,7 @@
             start+=line.length+1;
         }
         open('异常定位','alert',
-            '<p class="muted">仅检查当前已加载片段。点击条目回到原文，关键词本身不能判定计算失败。</p>'+
+            '<p class="rd-caution">仅查已加载片段。请回到原文确认，关键词无法判定计算失败。</p>'+
             '<div class="rdt-warning-tools"><select aria-label="异常类型" id="warnType"><option value="">全部关键词</option></select>'+
             '<span id="warnCount" role="status"></span></div><div id="warnList"></div>');
         const type=byId('warnType'),list=byId('warnList');

@@ -1,20 +1,26 @@
 import {parseVasp, parseCif, writePoscar, writeCif, cifOverlapWarning} from './vasp.mjs';
 import {nonUnitOccupancy,unknownOccupancyIssue,xyzOccupancyWarning} from './site-occupancy.mjs';
 import * as md from './md.mjs';
+import {xyzKindMap} from './cp2k-coordinate-source.mjs';
+import {velocityClockConflict} from './potential-velocity.mjs';
 import {parsePdb,writePdb,pdbSerials} from './pdb.mjs';
 import {cp2kInitialSource,exportCp2kPair,readCp2kInput} from './cp2k-input.mjs';
 import {lammpsConversionIssue} from './lammps-settings.mjs';
 
 export {detectStructure} from './filename.mjs';
 export function parseStructure(text, format, options) {
+    // A comparison can supply the already expanded input (including @INCLUDE)
+    // without rereading the file or copying its raw source into the worker.
+    if (format==='cp2k-input' && text===undefined && options?.reference?.cp2k?.model)
+        return cp2kInitialSource(options.reference.cp2k.model,options);
     if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw Error('没有有效的文本结构');
     text = text.replace(/^\ufeff/, '');
     switch (format) {
         case 'poscar': case 'contcar': case 'xdatcar': return parseVasp(text, format, options);
         case 'cif': return parseCif(text);
         case 'pdb': return parsePdb(text);
-        case 'cp2k-input': return cp2kInitialSource(options?.reference?.cp2k?.model ?? readCp2kInput(text,{allowBare:true}));
-        case 'xyz': case 'extxyz': return md.parseXyz(text);
+        case 'cp2k-input': return cp2kInitialSource(options?.reference?.cp2k?.model ?? readCp2kInput(text,{allowBare:true}),options);
+        case 'xyz': case 'extxyz': return md.parseXyz(text,{kinds:xyzKindMap(options?.reference)});
         case 'lammps-data': case 'lammps-dump': return md.parseLammps(text, format, options);
         default: throw Error('不支持该文本结构格式');
     }
@@ -48,11 +54,14 @@ function conversionReview(frame,format,constrained,plan) {
     }
     return undefined;
 }
+const velocityOmitted='本次结构导出不含原子速度。要沿用速度，请在计算输入中选择初速度来源。';
+const hasVelocities=frame=>frame.unreadVelocity||frame.atoms.some(a=>a.velocity!=null||a.cp2kVelocity!=null);
 export function exportStructure(frame,format,{constraintBasis,precision,allowConstraintLoss=false,includeCell,includeFixed,includeKinds,scaled}={}) {
     const overlap = frame?.warnings?.includes(cifOverlapWarning);
     if (format==='cp2k') {
         const result=exportCp2kPair(frame,{precision,constraintBasis,includeCell,includeFixed,includeKinds,scaled});
         if (overlap) result.warnings.push(cifOverlapWarning);
+        if (hasVelocities(frame)) result.warnings.push(velocityOmitted);
         return result;
     }
     if (!frame?.atoms?.length) throw Error('结构至少需要一个原子');
@@ -62,6 +71,17 @@ export function exportStructure(frame,format,{constraintBasis,precision,allowCon
     }
     const warnings = new Set(Array.isArray(frame.losses) ? frame.losses : []);
     if (overlap) warnings.add(cifOverlapWarning);
+    if (hasVelocities(frame)) {
+        if (format==='lammps-data') {
+            // A structure-only export has no target clock for native CP2K or VASP velocities.
+            if (frame.velocitySource==='vasp'||frame.velocityUnit==='direct/step'||frame.unreadVelocity||
+                frame.velocityUnitSource==='conflict'||velocityClockConflict(frame)||
+                frame.atoms.some(a=>a.cp2kVelocity!=null&&a.velocity==null)) {
+                warnings.add(velocityOmitted);
+                frame={...frame,atoms:frame.atoms.map(({velocity,...a})=>a)};
+            }
+        } else if (format!=='extxyz'||!md.canWriteXyzVelocities(frame)) warnings.add(velocityOmitted);
+    }
     if (format!=='xyz' && format!=='extxyz' && frame.atoms.some(atom=>atom.occupancy===null)) throw Error(unknownOccupancyIssue);
     const atoms = frame.atoms, typed = atoms.some(a => a.type != null), labelled = atoms.some(a => a.label);
     if (format!=='lammps-data' && atoms.some(a=>!a.element || a.element==='X')) throw Error('存在未映射的原子类型，请补齐元素再导出');
@@ -82,6 +102,10 @@ export function exportStructure(frame,format,{constraintBasis,precision,allowCon
     }
     const plan=format==='lammps-data' ? md.lammpsWritePlan(frame) : undefined;
     if (plan) for (const warning of plan.warnings) warnings.add(warning);
+    if (plan?.velocities && !frame.lammps) {
+        if (frame.velocityUnit==='angstrom/fs') warnings.add('速度按 Å/fs 写入，适用于 LAMMPS 的 real 单位制。');
+        if (frame.velocityUnit==='angstrom/ps') warnings.add('速度按 Å/ps 写入，适用于 LAMMPS 的 metal 单位制。');
+    }
     if (['pdb','lammps-data','cif'].includes(format) && constrained) warnings.add('固定与部分固定标志不会写入此格式。');
     if (['pdb','lammps-data'].includes(format) && frame.cell) warnings.add(format==='pdb' ?
         'PDB 坐标最多保留 3 位小数，晶胞角保留 2 位；按标准晶轴写入。' :

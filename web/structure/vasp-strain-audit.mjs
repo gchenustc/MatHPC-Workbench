@@ -1,4 +1,5 @@
 import {parseOutcar} from './vasp-output.mjs';
+import {vaspVersions} from './vasp-versions.mjs';
 import {nearestImageSolver} from './periodic-distance.mjs';
 export const strainBranches=['01-zero','02-minus','03-plus'];
 export const strainComponents=['xx','yy','zz','xy','yz','xz'];
@@ -29,7 +30,7 @@ const matrix=m=>Array.isArray(m) && m.length===3 && m.every(row=>Array.isArray(r
 const regularMesh=m=>m?.length===3 && m.every(n=>Number.isSafeInteger(n)&&n>0);
 const lng=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
 const same=(a,b)=>a===b || Math.abs(a-b)<=1e-10*Math.max(Math.abs(a),Math.abs(b));
-const supported=v=>['5.4.4','6.0.0','6.2.0','6.3.0','6.4.0','6.4.1','6.4.3','6.5.0','6.6.0'].includes(v);
+const supported=v=>vaspVersions.includes(v);
 function evaluate(entry,key){
     if(!entry)return ['missing'];
     if(entry.error)return [entry.error];

@@ -3,12 +3,71 @@ import {coordinateTransform} from './geometry-edit.mjs';
 import {boundaryAxes,neighborTable} from './local-order.mjs';
 import {supported,loadNEP89,nep89Kernel,modelName} from './nep89.mjs';
 
-import {matterKernel,loadMatter,matterName} from './mattersim.mjs';
+import {matterKernel,loadMatter,loadMatter5,matterName} from './mattersim.mjs';
+import {elementStyle} from './visual/elements.mjs';
+import {cspElements} from './potential-csp-index.mjs';
+import {dpaElements} from './potential-dpa-index.mjs';
+import {sourceFor} from './potential-sources.mjs';
 
-export const potentials=Object.freeze({
-  nep89:Object.freeze({name:modelName,tag:'NEP89_20250409',cutoff:6,angular:5,load:loadNEP89}),
-  mattersim:Object.freeze({name:matterName,tag:'MatterSim_1M_v1.0.0',cutoff:5,angular:4,load:loadMatter})
+function modelEntry(id,name,tag,cutoff,load,run,options={}){
+  const version=sourceFor(id);
+  return Object.freeze({id,name,tag,cutoff,load,run,version:version.version,digest:version.sha256,
+    maxAtoms:10000,siteEnergies:true,elements:supported,...options});
+}
+function graph(id,name,tag,orb=false){
+  if(id.startsWith('mace'))return modelEntry(id,name,tag,6,
+    async progress=>(await import('./potential-mace.mjs')).loadMace(id,progress),
+    async(...args)=>(await import('./potential-mace.mjs')).maceKernel(...args),{graph:true,maxAtoms:256});
+  const load=async report=>(await import('./potential-runtime.mjs')).loadGraphModel(id,report);
+  if(id.startsWith('csp'))return modelEntry(id,name,tag,6,load,async(...args)=>(await import('./potential-csp.mjs')).cspKernel(...args),
+    {graph:true,maxAtoms:128,elements:cspElements(id)});
+  if(id.startsWith('dpa'))return modelEntry(id,name,tag,6,load,async(...args)=>(await import('./potential-dpa.mjs')).dpaKernel(...args),
+    {graph:true,maxAtoms:128,elements:dpaElements(id)});
+  if(id==='chgnet')return modelEntry(id,name,tag,6,load,async(...args)=>(await import('./potential-chgnet.mjs')).chgnetKernel(...args),
+    {graph:true,maxAtoms:256,magneticMoments:true});
+  const run=async (...args)=>orb?(await import('./orb.mjs')).orbKernel(...args):(await import('./tuga.mjs')).tugaKernel(...args);
+  return modelEntry(id,name,tag,orb?6:8,load,run,{graph:true,maxAtoms:256,siteEnergies:!orb,molecular:id==='orbmol'});
+}
+const matter=async (...args)=>({energies:matterKernel(...args)});
+const officialModels=Object.freeze({
+  nep89:modelEntry('nep89',modelName,'NEP89_20250409',6,loadNEP89,null,{angular:5}),
+  mattersim:modelEntry('mattersim',matterName,'MatterSim_1M_v1.0.0',5,loadMatter,matter,{angular:4}),
+  ms5:modelEntry('ms5','MatterSim · 5M v1.0.0','MatterSim_5M_v1.0.0',5,loadMatter5,matter,{angular:4,maxAtoms:2500}),
+  macemp:graph('macemp','MACE-MP-0 · small','MACE_MP_0_small'),
+  macempa:graph('macempa','MACE-MPA-0 · medium','MACE_MPA_0_medium'),
+  maceomat:graph('maceomat','MACE-OMAT-0 · small','MACE_OMAT_0_small'),
+  macematpes:graph('macematpes','MACE-MatPES-0 · PBE','MACE_MatPES_0_PBE'),
+  csp6:graph('csp6','OpenCSP-L6','OpenCSP_L6'),
+  csp12:graph('csp12','OpenCSP-L12','OpenCSP_L12'),
+  csp24:graph('csp24','OpenCSP-L24','OpenCSP_L24'),
+  dpa33omat:graph('dpa33omat','DPA-3.3 · OMat24','DPA_3.3_1M_Omat24'),
+  dpa33csp:graph('dpa33csp','DPA-3.3 · OpenCSP','DPA_3.3_1M_MPGen_OpenCSP'),
+  dpa32omat:graph('dpa32omat','DPA-3.2 · OMat24','DPA_3.2_5M_OMat24'),
+  dpa32csp:graph('dpa32csp','DPA-3.2 · OpenCSP','DPA_3.2_5M_MPGen_OpenCSP'),
+  chgnet:graph('chgnet','CHGNet · MPtrj','CHGNet_0.3.0_MPtrj'),
+  tuga3d:graph('tuga3d','Tuga-FF · MatPES-3D','Tuga-FF_v1_MatPES-3D'),
+  tuga:graph('tuga','Tuga-FF · MatPES-all','Tuga-FF_v1_MatPES-all'),
+  tugamp:graph('tugamp','Tuga-FF · MP','Tuga-FF_v1_MP'),
+  orbmpa:graph('orbmpa','Orb-v3 · MPA','Orb_v3_conservative_inf_MPA_20250404',true),
+  orbomat:graph('orbomat','Orb-v3 · OMat','Orb_v3_conservative_inf_OMat_20250404',true),
+  orbmol:graph('orbmol','OrbMol · OMol','OrbMol_v3_conservative_OMol_20250820',true)
 });
+export let potentials=officialModels;
+// Local files use the same preflight and gradient path as the fixed models.
+// Keep the download catalogue immutable. No local text supplies executable code.
+export function setCustomModels(sources){
+  const next={...officialModels};
+  for(const source of sources){
+    const {id,name,version,tag,cutoff,angular,elements,sha256:digest}=source;
+    if(!/^local-[0-9a-f]{32}$/.test(id)||!elements.every(e=>supported.includes(e)))continue;
+    let pending;
+    const load=()=>pending??=import('./potential-custom.mjs').then(m=>m.loadCustom(source)).catch(e=>{pending=null;throw e;});
+    const run=(weights,...args)=>weights.kernel(weights.data,...args);
+    next[id]=Object.freeze({id,name,version,tag,cutoff,angular,elements,digest,load,run,local:true,
+      maxAtoms:10000,siteEnergies:true,source});
+  }
+  potentials=sources.length?Object.freeze(next):officialModels;
+}
 export const pressureFactor=160.2176634;
 
 const xyz=[0,1,2],zero=()=>[0,0,0],finite=v=>Number.isFinite(v)&&Math.abs(v)<1e10;
@@ -17,8 +76,44 @@ const validAxes=v=>Array.isArray(v)&&v.length===3&&xyz.every(i=>typeof v[i]==='b
 const axesText=pbc=>pbc.map(x=>x?'T':'F').join(' ');
 export const maxSites=10000;
 const knownElements=new Set(supported);
-function insist(ok,zh,en){
-  if(!ok)throw Object.assign(Error(zh),{english:en});
+function insist(ok,zh,en,code){
+  if(!ok)throw Object.assign(Error(zh),{english:en,...(code?{code}:{})});
+}
+
+// Fail before reading model files or running any calculation. The supported
+// element set is an adapter limit, never inferred from embedding row count.
+export function modelOptions(model,{charge=0,multiplicity=1}={}){
+  insist(typeof model==='string'&&Object.hasOwn(potentials,model),'请选择受支持的势函数版本。','Choose a supported potential version.');
+  if(!potentials[model].molecular){
+    insist(charge===0&&multiplicity===1,'该版本不接收电荷或自旋条件，请选择分子势。','This version does not accept charge or spin inputs. Choose a molecular potential.');
+    return {};
+  }
+  insist(Number.isSafeInteger(charge)&&Math.abs(charge)<=50,'分子总电荷须为 −50 到 50 的整数。','Total molecular charge must be an integer from −50 to 50.');
+  insist(Number.isSafeInteger(multiplicity)&&multiplicity>=1&&multiplicity<=100,
+    '自旋多重度须为 1 到 100 的整数。','Spin multiplicity must be an integer from 1 to 100.');
+  return {charge,multiplicity};
+}
+export function checkModel(frame,model,settings={}){
+  const options=modelOptions(model,settings),p=potentials[model];
+  const {pbc,atoms}=frame;
+  insist(atoms.length<=p.maxAtoms,p.name+' 在本机最多支持 '+p.maxAtoms+' 个原子，请减小体系或选择轻量势。',
+    p.name+' accepts up to '+p.maxAtoms+' atoms locally. Use a smaller structure or a lightweight model.');
+  const missing=[...new Set(atoms.filter(a=>!p.elements.includes(a.element)).map(a=>a.element))].join(', ');
+  insist(!missing,p.name+' 不支持这些元素 '+missing+'。请改选模型。',p.name+' does not support '+missing+'. Choose another model.');
+  if(p.molecular){
+    insist(!pbc.some(Boolean),'OrbMol 用于非周期分子，请先核对边界或改用材料势。',
+      'OrbMol requires a nonperiodic molecule. Check the boundaries or choose a materials model.');
+    const ne=atoms.reduce((s,a)=>s+elementStyle(a.element).z,0)-options.charge;
+    insist(ne>=1&&options.multiplicity<=ne+1&&(ne+1-options.multiplicity)%2===0,
+      '电荷对应 '+ne+' 个电子，请核对自旋多重度。偶数电子选奇数，奇数电子选偶数。',
+      'Check spin multiplicity for '+ne+' electrons. Use an odd multiplicity for even electrons, and vice versa.');
+  }
+  const mode=settings.mode??(settings.task==='md'?settings.ensemble:settings.task);
+  if(mode==='magnetic')insist(p.magneticMoments,'该模型不输出位点磁矩，请改用 CHGNet。','Select CHGNet for site magnetic moments.');
+  if(mode==='scan'||mode==='npt')
+    insist(pbc.every(Boolean),'体积扫描和恒压动力学需要三轴周期晶胞。非周期体系请改用单点或定容动力学。',
+      'Volume scans and NPT require full periodicity. For open boundaries, use single point or fixed-volume MD.','boundary');
+  return options;
 }
 
 export function calculatorAxes(frame,boundary='frame'){
@@ -72,7 +167,7 @@ export function composition(frame){
 }
 
 export function energyDifference(current,reference){
-  if(!current||!reference||current.model!==reference.model||current.composition!==reference.composition||
+  if(!current||!reference||current.model!==reference.model||current.modelDigest!==reference.modelDigest||current.charge!==reference.charge||current.multiplicity!==reference.multiplicity||current.composition!==reference.composition||
       !current.pbc.every((v,i)=>v===reference.pbc[i]))return null;
   return current.energy-reference.energy;
 }
@@ -94,10 +189,11 @@ function checkShell(warnings,shell,i,potential){
 // A single energy derivative on the directed edge i → j acts on both sites.
 // With homogeneous strain the image moves with the cell. A self-image thus
 // contributes to stress even though its net Cartesian force is exactly zero.
-export async function calculate(frame,{boundary='frame',model='nep89',progress}={}){
-  insist(typeof model==='string'&&Object.hasOwn(potentials,model),'请选择内置势函数。','Choose a built-in potential.');
+export async function calculate(frame,{boundary='frame',model='nep89',progress,...settings}={}){
+  insist(typeof model==='string'&&Object.hasOwn(potentials,model),'请选择此计算器支持的势函数。','Choose a potential supported by this calculator.');
   const potential=potentials[model];
   const f=calculatorFrame(frame,boundary),{atoms,pbc,cell}=f,n=atoms.length;
+  const options=checkModel(f,model,settings);
   progress?.(0);
   let neighbors;
   try{neighbors=neighborTable(f,potential.cutoff,pbc,v=>progress?.(.15*v),1024);}
@@ -108,10 +204,10 @@ export async function calculate(frame,{boundary='frame',model='nep89',progress}=
   }
   progress?.(.16);
   let weights;
-  try{weights=await potential.load();}
-  catch{insist(false,'无法读取或校验内置模型，请检查软件安装。','Cannot load or verify the built-in model. Check the installation.');}
+  try{weights=await potential.load(v=>progress?.(.16+.04*v));}
+  catch(e){if(e?.english)throw e;insist(false,'无法校验势文件。请在势函数中心检查该版本或重新获取。','Cannot verify this model. Check the version or get it again from the model library.');}
   const forces=atoms.map(zero),strain=xyz.map(zero),warnings=new Set();
-  let minDistance=Infinity,energies;
+  let minDistance=Infinity,energies,magmoms;
   function getShell(i){
     const shell=neighbors.shell(i);
     minDistance=Math.min(minDistance,checkShell(warnings,shell,i,potential));
@@ -128,8 +224,10 @@ export async function calculate(frame,{boundary='frame',model='nep89',progress}=
     strain[2][0]+=z*fx;strain[2][1]+=z*fy;strain[2][2]+=z*fz;
   }
   const species=atoms.map(a=>a.element);
-  if(model==='mattersim'){
-    energies=matterKernel(weights,species,getShell,gradient,v=>progress?.(.2+.8*v));
+  let energy;
+  if(potential.run){
+    const input=potential.graph?species.map(e=>elementStyle(e).z):species;
+    ({energies,energy,magmoms}=await potential.run(weights,input,getShell,gradient,v=>progress?.(.2+.8*v),warnings,options));
   }else{
     const kernel=nep89Kernel(weights,species);
     energies=atoms.map((_,i)=>{
@@ -137,7 +235,9 @@ export async function calculate(frame,{boundary='frame',model='nep89',progress}=
       return kernel(i,getShell(i),(edge,dx,dy,dz)=>gradient(i,edge,dx,dy,dz));
     });
   }
-  const energy=energies.reduce((s,v)=>s+v,0);
+  if(potential.magneticMoments)insist(magmoms?.length===n&&magmoms.every(v=>finite(v)&&v>=0),
+    '磁矩预测含无效值。','Invalid magnetic moment prediction.');
+  energy??=energies.reduce((s,v)=>s+v,0);
   const magnitudes=forces.map(v=>Math.hypot(...v)),maxForce=Math.max(...magnitudes);
   const netForce=forces.reduce((sum,v)=>sum.map((x,k)=>x+v[k]),zero());
   const rmsForce=Math.sqrt(magnitudes.reduce((s,m)=>s+m*m,0)/n);
@@ -149,40 +249,47 @@ export async function calculate(frame,{boundary='frame',model='nep89',progress}=
   if(pressure>1000)warnings.add('extreme');
   if(!pbc.every(Boolean))warnings.add('nonbulk');
   progress?.(1);
-  return {frame:f,model:potential.name,modelId:model,composition:composition(f),pbc,energy,energies,meanEnergy:energy/n,forces,magnitudes,
+  return {frame:f,model:potential.name,modelId:model,modelDigest:potential.digest,
+    ...(potential.local?{modelTag:potential.tag,modelVersion:potential.version}:{}),...options,composition:composition(f),pbc,energy,energies,...(magmoms?{magmoms:Array.from(magmoms)}:{}),meanEnergy:energy/n,forces,magnitudes,
     maxForce,maxIndex:magnitudes.indexOf(maxForce),rmsForce,netForce,volume,stress,pressure,
     minDistance:Number.isFinite(minDistance)?minDistance:null,warnings:[...warnings]};
 }
 
 // ASE expects energy in eV, positions in Å and Cartesian tensile stress in
 // eV/Å³. Do not project the forces onto the structure's editing constraints.
-export function energyXyz(r){
+export function energyXyz(r,{step,timeFs}={}){
   const {atoms,origin,cell,pbc}=r.frame;
+  const velocity=timeFs!=null;
   // Some ExtXYZ readers store integer properties as int32. Keep large tags
   // verbatim alongside unambiguous new row IDs in that case.
   const longIds=atoms.some(a=>+a.id>2147483647);
-  const header=['Properties=species:S:1:pos:R:3:id:I:1:forces:R:3:energies:R:1'+(longIds?':source_id:S:1':''),
-    'pbc="'+axesText(pbc)+'"','energy='+r.energy,'model="'+potentials[r.modelId].tag+'"','force_units="eV/Angstrom"','length_units=angstrom'];
+  const header=['Properties=species:S:1:pos:R:3:id:I:1:forces:R:3'+(r.energies?':energies:R:1':'')+(r.magmoms?':moment_abs_muB:R:1':'')+(velocity?':velocity:R:3':'')+(longIds?':source_id:S:1':''),
+    'pbc="'+axesText(pbc)+'"','energy='+r.energy,'model="'+(r.modelTag??potentials[r.modelId].tag)+'"','force_units="eV/Angstrom"','length_units=angstrom'];
+  if(r.modelDigest)header.push('model_sha256='+r.modelDigest);
+  if(r.charge!=null)header.push('charge='+r.charge,'multiplicity='+r.multiplicity);
+  if(step!=null)header.push('step='+step);
+  if(velocity)header.push('time_fs='+timeFs,'velocity_units="Angstrom/fs"');
   if(cell)header.push('Lattice="'+cell.flat().join(' ')+'"');
   if(origin.some(x=>x!==0))header.push('Origin="'+origin.join(' ')+'"');
   if(r.stress)header.push('stress="'+r.stress.flat().join(' ')+'"');
   return [atoms.length,header.join(' '),...atoms.map((a,i)=>
-    [a.element,...a.position,longIds?i+1:a.id,...r.forces[i],r.energies[i],...(longIds?[a.id]:[])].join(' ')),''].join('\n');
+    [a.element,...a.position,longIds?i+1:a.id,...r.forces[i],...(r.energies?[r.energies[i]]:[]),...(r.magmoms?[r.magmoms[i]]:[]),...(velocity?a.velocity:[]),...(longIds?[a.id]:[])].join(' ')),''].join('\n');
 }
 
 export function energyTable(r,reference){
   const {atoms,cell,origin,pbc}=r.frame,delta=energyDifference(r,reference);
-  const header=['model '+potentials[r.modelId].tag,'prediction geometry_only unprojected_forces',
+  const header=['model '+(r.modelTag??potentials[r.modelId].tag),r.charge!=null?'prediction molecular charge '+r.charge+' multiplicity '+r.multiplicity+' unprojected_forces':'prediction geometry_only unprojected_forces',
     'pbc '+axesText(pbc),'origin_A '+origin.join(' '),'composition '+r.composition,
     'potential_energy_eV '+r.energy,'energy_per_atom_eV '+r.meanEnergy,
     'max_force_eV_per_A '+r.maxForce,'rms_force_norm_eV_per_A '+r.rmsForce,
     'net_force_eV_per_A '+r.netForce.join(' ')];
+  if(r.modelDigest)header.push('model_sha256 '+r.modelDigest);
   if(cell)header.push('lattice_vectors_A '+cell.flat().join(' '));
   if(r.stress)header.push('stress_eV_per_A3_tension_positive_xx_xy_xz_yx_yy_yz_zx_zy_zz '+r.stress.flat().join(' '),
     'potential_pressure_GPa '+r.pressure);
   if(delta!=null)header.push('reference_energy_eV '+reference.energy,'delta_energy_eV '+delta);
   if(r.warnings.length)header.push('warnings '+r.warnings.join(' '));
-  header.push('index\tid\telement\tx_A\ty_A\tz_A\tsite_eV\tFx_eV_per_A\tFy_eV_per_A\tFz_eV_per_A\tF_norm_eV_per_A');
+  header.push('index\tid\telement\tx_A\ty_A\tz_A\t'+(r.energies?'site_eV\t':'')+(r.magmoms?'moment_abs_muB\t':'')+'Fx_eV_per_A\tFy_eV_per_A\tFz_eV_per_A\tF_norm_eV_per_A');
   return [...header.map(line=>'# '+line),...atoms.map((a,i)=>
-    [i+1,a.id,a.element,...a.position,r.energies[i],...r.forces[i],r.magnitudes[i]].join('\t')),''].join('\n');
+    [i+1,a.id,a.element,...a.position,...(r.energies?[r.energies[i]]:[]),...(r.magmoms?[r.magmoms[i]]:[]),...r.forces[i],r.magnitudes[i]].join('\t')),''].join('\n');
 }

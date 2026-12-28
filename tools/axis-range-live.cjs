@@ -68,7 +68,7 @@ module.exports=async({cdp,wait,nav,assert,button,click,clickText,set})=>{
     try{
         await wait('mount 5 atoms','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
         await tab('显示');await click('[data-work-tool=atoms]');await set('显示原子序号','global');
-        await set('投影','orthographic');await set('定向观察','1');await button('适应窗口');
+        await set('投影','orthographic');await set('从哪边看','1');await cdp.eval('document.querySelector("[data-apply-view]").click()');await button('适应窗口');
         await labels([1,2,3,4,5]);
         const original=await structure(),baseHeight=await svgHeight();
         assert.ok(baseHeight>10,'full unit-cell outline');

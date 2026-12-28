@@ -1,5 +1,5 @@
 import {add,dot,sub,isAngstrom,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
-import {continuityPlan,periodicAxisGuard} from './trajectory-continuity.mjs';
+import {continuityPlan,framesToCheck,periodicAxisGuard,requireIdentityMode} from './trajectory-continuity.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 export const hydrogenDefaults={donors:['N','O','F'],acceptors:['N','O','F'],dh:1.25,ha:2.5,da:3.5,angle:135,periodic:true};
@@ -86,13 +86,14 @@ export async function hydrogenBondStats(read,options=hydrogenDefaults,{start,end
   const continuity=continuityPlan({start,end:lastSample,stride,segments});
   const checkAxes=options.periodic && periodicAxisGuard();
   let first,identity,reset=false,segment=1,deadline=performance.now()+25;
-  for (let frameIndex=start;frameIndex<=lastSample;frameIndex+=continuity.inspectGaps?1:stride) {
+  const step=continuity.inspectGaps ? 1 : stride;
+  for (const frameIndex of framesToCheck(start,lastSample,step,checkAxes,segments)) {
     signal?.throwIfAborted();
     const frame=await scanInput(signal,()=>read(frameIndex));
     signal?.throwIfAborted();
-    // Include gaps already read for continuity, without scanning extra frames.
     if (checkAxes) checkAxes(knownPeriodicAxes(frame),frameIndex);
     if (continuity.observe(frame,frameIndex)) reset=true;
+    if (first) requireIdentityMode(first.explicitIds,frame,frameIndex);
     if ((frameIndex-start)%stride!==0) {
       if (performance.now()>=deadline) {
         await new Promise(resolve=>setTimeout(resolve,0));deadline=performance.now()+25;

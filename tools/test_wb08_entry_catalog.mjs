@@ -34,7 +34,10 @@ test('every card has one real route, separate requirements and a bilingual index
             assert.ok(via.ready && !limited.ready,row.id);
             assert.match(limited.condition[1],/desktop app/i,row.id);
         }
-        if(row.target==='trajectory'||row.target==='structure')assert.ok(catalogPanel(featureEntryId(row)),row.id);
+        if(row.id==='potential-results'||row.id==='potential-jobs'){
+            assert.equal(row.potentialPage,row.id.slice('potential-'.length));assert.equal(via.route,'page');assert.equal(via.picker,false);
+            assert.equal(limited.ready,true);
+        }else if(row.target==='trajectory'||row.target==='structure')assert.ok(catalogPanel(featureEntryId(row)),row.id);
     }
     for(const [id,kind] of [['thermal','analysis'],['reaction-free-energy','analysis'],['vasp-output','folder'],
         ['symmetry','structure'],['cp2k-input','page'],['vasp-input','page'],['lammps-input','page'],['density','file'],['sync','remote'],['about','page']])

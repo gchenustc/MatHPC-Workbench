@@ -139,3 +139,16 @@ test('PROCAR tabulation is separate from energy channels; only full ion/total bl
     assert.equal(readVaspProjectionLayout(band(1,1)+'ion s tot\n1 .3 .3\n',2).tables,undefined);
     assert.equal(readVaspProjectionLayout(band(1,1)+'ion s tot\n1 .3 .3\ngarbage\n',2).tables,undefined);
 });
+test('Strain audit accepts the listed 6.6.1 profile and continues rejecting unlisted versions',async()=>{
+    const {workflow,files}=await wb11StrainFixture();
+    const versioned=async version=>Object.fromEntries(await Promise.all(Object.entries(files).map(async([branch,file])=>{
+        const text=await file.text();
+        return [branch,new File([text.replace('vasp.5.4.4 (synthetic fixture)','vasp.'+version+' (synthetic fixture)')],file.name)];
+    })));
+    const current=auditVaspStrain(readVaspStrainWorkflow(workflow),await extract(await versioned('6.6.1')));
+    assert.ok(current.rows.every(row=>row.issues.length===0));
+    assert.ok(current.fit);
+    const future=auditVaspStrain(readVaspStrainWorkflow(workflow),await extract(await versioned('6.6.2')));
+    assert.equal(future.fit,null);
+    assert.ok(future.rows.every(row=>row.issues.includes('settings')));
+});

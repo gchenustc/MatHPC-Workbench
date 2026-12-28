@@ -13,6 +13,37 @@ export function cp2kScfEvidence(run) {
     return {total,failed,unpaired:total-paired,unreported:evaluations.length-paired};
 }
 
+// Run-level evidence. A run can contain several initial guesses, so an
+// explicit fallback must remain visible even if a later read was attempted.
+export function cp2kWavefunction(ev,english=false) {
+    if (!ev) return;
+    const t=(zh,en)=>english ? en : zh;
+    const {requested,read,fallback,fallbacks}=ev;
+    const note=[];
+    if (requested) note.push(t('本段请求用已有波函数作为初猜。','This run requested a wavefunction restart.'));
+    if (fallback) note.push(t('程序明确改用原子初猜。请检查重启文件名和路径。',
+        'CP2K fell back to an atomic guess. Check the restart filename and path.')+
+        (fallbacks>1 ? t(' 本段回退次数 ',' Fallbacks in this run ')+fallbacks : ''));
+    if (read) note.push(t('计时表记录的读取调用次数 ','Read calls in the timing table ')+read.calls+
+        t('。仅凭调用次数无法确认波函数已被采用。','. This alone cannot confirm that a wavefunction was used.'));
+    if (!read && !fallback && requested)
+        note.push(t('未见读取或回退记录。','No read or fallback was recorded.'));
+    if (!note.length) return;
+    return {title:fallback ? t('已改用原子初猜','Fell back to an atomic guess') :
+        read ? t('已记录波函数读取调用','Wavefunction read call recorded') :
+        t('仅见波函数重启请求','Wavefunction restart requested'),
+        status:fallback ? 'warn' : 'info',note:note.join(english ? ' ' : '')};
+}
+
+export function cp2kWavefunctionDat(ev) {
+    const {requested,read,fallback,fallbacks}=ev ?? {};
+    return [
+        requested && 'WFN run evidence restart_requested line '+requested.line,
+        fallback && 'WFN run evidence atomic_fallback first lines '+fallback.line+'-'+fallback.lastLine+' count '+fallbacks,
+        read && 'WFN run evidence read_mo_set_from_restart line '+read.line+' calls '+read.calls+' (use unconfirmed)'
+    ].filter(Boolean);
+}
+
 // Evidence from the selected run only. An unfinished log can still be growing.
 export function reviewResults(engine,{run={},previous,rows=run.rows || [],priorRows=previous?.rows,
     diagnostics=[],linked,reading=false,mainLog=true,segment=run.id,frameStatus,frameProblem=false,failedWithoutSteps=[],unassignedFailureLines=[]},english=false) {
@@ -77,6 +108,8 @@ export function reviewResults(engine,{run={},previous,rows=run.rows || [],priorR
             unreported && t('未报告 SCF 的力评估 ','Force evaluations without an SCF result ')+unreported].filter(Boolean).join(' · ') :
             t('没有明确的 SCF 记录，请检查输出级别。','No explicit SCF result. Check print settings.'),
             failed ? 'error' : total && !unreported && !unpaired ? 'ok' : 'info');
+        const wfn=cp2kWavefunction(meta.wavefunction,english);
+        if (wfn) add(t('波函数重启','Wavefunction restart'),wfn.note,wfn.status);
     }
     if (run.kind==='relaxation' || /^(GEO_OPT|CELL_OPT)$/i.test(meta.type)) {
         const ok=run.ionicConverged || run.optimization==='converged';

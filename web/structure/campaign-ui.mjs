@@ -84,7 +84,7 @@ export function campaignUI(doc,cls,title,description){
     let controller;
     signal.addEventListener('abort',()=>controller?.abort(),{once:true});
     const update=(n,max)=>{progress.max=max;progress.value=n;progress.setAttribute('aria-label',n+' / '+max);};
-    const message=(e)=>labels[e.campaign] || text(e.message);
+    const message=(e)=>labels[e.campaign] || (e.english ? tr(e.message,e.english) : text(e.message));
     async function withBusy(status,action,lock=()=>{}){
         if(controller || signal.aborted)return;
         controller=new AbortController();

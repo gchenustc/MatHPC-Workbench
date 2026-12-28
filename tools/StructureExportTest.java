@@ -49,9 +49,10 @@ public final class StructureExportTest {
             tree.put(TARGET,new Item(REG,"old"));
         }
         String text(String path) { return new String(tree.get(path).data,StandardCharsets.UTF_8); }
-        void clean() {
+        void clean() { clean("input"); }
+        void clean(String sourceText) {
             check(tree.keySet().stream().noneMatch(s->s.contains("/.rdt-write-")));
-            check(text(SOURCE).equals("input"));
+            check(!tree.containsKey(SOURCE) || text(SOURCE).equals(sourceText));
         }
         @Override public String getExtension(String name) {
             if ("posix-rename@openssh.com".equals(name)) return posix;
@@ -94,7 +95,7 @@ public final class StructureExportTest {
             if(tree.putIfAbsent(to,tree.get(from))!=null)throw new SftpException(SSH_FX_FAILURE,"occupied");
         }
         @Override public void rename(String from,String to) throws SftpException {
-            check(from.contains("/.rdt-write-") && !to.equals(SOURCE) && "1".equals(posix));
+            check(from.contains("/.rdt-write-") && "1".equals(posix));
             if(failPublish)throw new SftpException(SSH_FX_FAILURE,"not supported");
             replaces++;tree.put(to,tree.remove(from));
         }
@@ -103,8 +104,9 @@ public final class StructureExportTest {
     }
 
     private static JsonObject request() {
-        return Json.object().put("server","mock").put("source",SOURCE).put("name","out.xyz").put("text","铜");
+        return Json.object().put("server","mock").put("source",SOURCE).put("name","out.xyz").put("format","xyz").put("text","铜");
     }
+    private static JsonObject sourceRequest() { return request().put("name","input.xyz"); }
     private static StructureExport op(JsonObject params,boolean probe) throws IOException {
         return new StructureExport(params,probe,64);
     }
@@ -131,8 +133,9 @@ public final class StructureExportTest {
     }
 
     private static void validation() throws Exception {
-        for(String n:new String[]{"","  ",".","..","input.xyz","INPUT.xyz","a/b","../other","\\other","a\nb","a\0b","字".repeat(81)})
+        for(String n:new String[]{"","  ",".","..","INPUT.xyz","a/b","../other","\\other","a\nb","a\0b","字".repeat(81)})
             rejects(()->op(request().put("name",n),true));
+        rejects(()->op(request().put("source","/case/café.xyz").put("name","cafe\u0301.xyz"),true));
         for(String s:new String[]{"input.xyz","/case/../a","//case/a","/./a","/case/","/case/\0a","/case/\\a"})
             rejects(()->op(request().put("source",s),false));
         for(String s:new String[]{"","a\0b","x".repeat(65),"\ud800"})
@@ -142,6 +145,8 @@ public final class StructureExportTest {
         rejects(()->op(request().put("expected","a".repeat(43)),false));
         rejects(()->op(confirmed("not-a-token"),false));
         rejects(()->op(confirmed("a".repeat(43)),true));
+        rejects(()->op(request().put("sourceConfirmed",true),false));
+        rejects(()->op(request().put("format","inp").put("replaceConfirmed",true).put("expected","a".repeat(43)),false));
         System.out.println("PASS paths, source aliases, byte bounds and strict confirmation");
     }
 
@@ -183,6 +188,45 @@ public final class StructureExportTest {
         rejects(()->op(confirmed(expected),false).execute(fs,PEER));
         fs.clean();
         System.out.println("PASS server, account, input and target binding, mode retention and verified atomic replacement");
+    }
+
+    private static void sourceReplacement() throws Exception {
+        Memory fs=new Memory();
+        JsonObject same=sourceRequest();
+        JsonObject wrongFormat=op(sourceRequest().put("format","poscar"),true).execute(fs,PEER);
+        check(Boolean.TRUE.equals(wrongFormat.get("sameSource")) && Boolean.FALSE.equals(wrongFormat.get("canReplace")) &&
+                !wrongFormat.containsKey("expected"));
+        JsonObject checked=op(same,true).execute(fs,PEER);
+        check(Boolean.TRUE.equals(checked.get("sameSource")) && Boolean.TRUE.equals(checked.get("exists")) &&
+                Boolean.TRUE.equals(checked.get("canReplace")) && checked.get("path").equals(SOURCE));
+        String expected=(String)checked.get("expected");
+        rejects(()->op(same,false).execute(fs,PEER));
+        rejects(()->op(sourceRequest().put("replaceConfirmed",true).put("expected",expected),false).execute(fs,PEER));
+        rejects(()->op(sourceRequest().put("sourceConfirmed",true),false).execute(fs,PEER));
+        check(fs.text(SOURCE).equals("input") && fs.stages==0);fs.clean();
+        JsonObject accepted=sourceRequest().put("replaceConfirmed",true).put("expected",expected).put("sourceConfirmed",true);
+        JsonObject result=op(accepted,false).execute(fs,PEER);
+        check(Boolean.TRUE.equals(result.get("replaced")) && fs.text(SOURCE).equals("铜") && fs.replaces==1);
+        fs.clean("铜");
+
+        Memory vanished=new Memory();
+        JsonObject vanishedProbe=op(same,true).execute(vanished,PEER);
+        String vanishedToken=(String)vanishedProbe.get("expected");
+        vanished.afterWrite=()->vanished.tree.remove(SOURCE);
+        rejects(()->op(sourceRequest().put("replaceConfirmed",true).put("expected",vanishedToken).put("sourceConfirmed",true),false)
+                .execute(vanished,PEER));
+        check(!vanished.tree.containsKey(SOURCE) && vanished.replaces==0);
+        vanished.clean("input");
+
+        Memory wrongTarget=new Memory();
+        wrongTarget.tree.put("/case/out.vasp",new Item(REG,"old"));
+        JsonObject wrongTargetProbe=op(request().put("name","out.vasp"),true).execute(wrongTarget,PEER);
+        check(Boolean.FALSE.equals(wrongTargetProbe.get("canReplace")) && !wrongTargetProbe.containsKey("expected"));
+        rejects(()->op(request().put("name","out.vasp").put("replaceConfirmed",true).put("expected","a".repeat(43)),false)
+                .execute(wrongTarget,PEER));
+        check(wrongTarget.text("/case/out.vasp").equals("old") && wrongTarget.replaces==0);
+        wrongTarget.clean();
+        System.out.println("PASS exact source requires explicit extra consent and cannot be recreated after disappearance");
     }
 
     private static void guards() throws Exception {
@@ -246,6 +290,6 @@ public final class StructureExportTest {
     }
 
     public static void main(String[] args) throws Exception {
-        validation();exclusive();replace();guards();races();
+        validation();exclusive();replace();sourceReplacement();guards();races();
     }
 }

@@ -7,7 +7,8 @@ const blockSize = 1024*1024;
 // alone cannot establish whether the old parser captured those lines.
 // Revision 7 rejects damaged numeric tokens and indexes static POSITION evidence.
 // Revision 8 verifies model/header evidence and the last SCF iteration.
-const outcarIndexRevision=8;
+// Revision 9 includes KBLOCK, MD header conflicts and evidence for continuous steps.
+const outcarIndexRevision=9;
 const chunks = new Map(), blocks = new Map();
 const channels = ['force','mx','my','mz'];
 let serial = 0, size = 0, output, scanning, atomic, memory;
@@ -168,7 +169,8 @@ self.onmessage = async ({data}) => {
             value=[...runEnds.values()].flatMap(records=>records.length===2 && records[0].id===records[1].id ? records.slice(0,1) : records);
         }
         else if (action==='linkCandidates') {
-            const wanted=new Map(output.runs.map(run=>[run.id,new Set(ionicStepCandidates(data.step,run.settings.NBLOCK))]));
+            const sampling=!scanning && output.runs.length===1 ? data.sampling : undefined;
+            const wanted=new Map(output.runs.map(run=>[run.id,new Set(ionicStepCandidates(data.step,run.settings.NBLOCK,run,sampling))]));
             value=[];
             for (const row of output.records) if (wanted.get(row.run)?.has(row.step) && row.tables.force && row.geometryCell) {
                 value.push({id:row.id,run:row.run,step:row.step});if (value.length>24) break;

@@ -10,6 +10,7 @@ const states={
   'scf-failed':['自洽失败','SCF failed'],timeout:['超时','Timed out'],error:['执行错误','Execution error'],
   'disk-limit':['写盘超限','Scratch limit'],initialization:['启动失败','Initialization failed'],interrupted:['中断','Interrupted'],
   unknown:['证据不足','Insufficient evidence'],complete:['已完成','Complete'],stopped:['未达目标','Target not reached'],
+  'unverified-trial':['试算来源待核对','Unverified trial source'],mismatch:['试算结果不匹配','Trial result mismatch'],
   incomplete:['记录不全','Incomplete data'],neighbor:['参照邻点','Neighbor of reference'],inputs:['沿用输入','Use input'],
   step:['步号','Step'],present:['已找到','Present'],local:['当前输入','Current input'],'inputs-match':['起始输入一致','Inputs match']
 };
@@ -60,14 +61,24 @@ export function experimentPage(u){
       u.box('cl-tree',...candidates.map(v=>fold(v.id,v.q.expanded))),true),
       bar(trialButton(u,candidates,limits,'bench',cache.bench),button(ex,()=>prepare('scf-experiment',candidates.map(x=>[x.id,x.q.files]),{physics:true}))));
     if(!cache.bench?.length)return;
-    const {compared,best,allAgree}=benchmark(cache.bench,energy,force);
+    const {compared,best,status}=benchmark(cache.bench,energy,force);
+    const guidance={
+      insufficient:['还需两项可比较的成功试算。','At least two comparable successes required.'],
+      incomplete:['单点能量记录不完整。','Single-point energy records are incomplete.'],
+      structure:['结构信息缺失或不一致。请核对晶胞、坐标和原子顺序。','Missing or different geometry. Check the cell, positions and atom order.'],
+      forces:['原子力缺失或顺序不一致。','Missing or misordered forces.'],
+      timing:['能量与力在阈值内，还需两项有效耗时才能比较速度。','Energy and forces agree. Two valid timings are required to rank speed.'],
+      over:['成功项差异超限，先复核电子态。','Differences exceed limits. Review electronic states.']
+    };
+    const excluded=r=>['mismatch','unverified-trial'].includes(r.state);
     const headers=['ID',state,'E / Ha','ΔE / Ha','max |ΔF| / au','SCF','s','RSS / MiB',t('临时 / MiB','Temp / MiB')];
-    const rows=compared.map(({result:r,id,diff})=>[id,word(r.state),...[r.energies.at(-1),diff.energy,diff.force,r.iterations.at(-1),r.seconds,r.peakKiB/1024,r.diskBytes/1048576].map(short)]);
+    const rows=compared.map(({result:r,id,diff})=>[id,word(r.state),
+      ...(excluded(r)?Array(7).fill('—'):[r.energies.at(-1),diff.energy,diff.force,r.iterations.at(-1),r.seconds,r.peakKiB/1024,r.diskBytes/1048576].map(short))]);
     add(note(best?t('一致的成功项中本次用时最短 ','Fastest consistent success in this run ')+best.id:
-      !allAgree?t('成功项差异超限，先复核电子态。','Differences exceed limits. Review electronic states.'):t('还需两项可比较的成功试算。','At least two comparable successes required.'),best?'good':'warn'),
+      t(...guidance[status]),best?'good':'warn'),
       note(t('相对首个成功结果。单次速度不代表生产效率，RSS 取辅助进程与引擎的峰值。','Relative to the first success. Timing is for this trial only. Peak RSS includes the helper’s child processes.')),
       table(headers,rows),exportTable(u,'scf',headers,rows),
-      plot(compared.map(x=>cp2kProbeTables(x.result.log).curves.at(-1)?.rows.map(y=>y.residual)??[]),t('残差 · 表格顺序','Residuals · table order'),true),
+      plot(compared.map(x=>excluded(x.result)?[]:cp2kProbeTables(x.result.log).curves.at(-1)?.rows.map(y=>y.residual)??[]),t('残差 · 表格顺序','Residuals · table order'),true),
       ...compared.map(r=>fold(r.id+' · '+word(r.result.state),r.result.log||r.result.context)));
   }
   if(page===37||page===38){

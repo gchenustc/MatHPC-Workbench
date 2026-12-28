@@ -29,6 +29,12 @@ module.exports=async function archiveLive(ctx){
     await tap('error-apply');await set('series-points',true);await set('yLabel','Density (g/cm³)');
     await set('title','Density vs time');await set('error-axis','y');await set('format','zip');
     await fit(root);
+    const summary='.rs-studio [data-rs=package-note]';
+    assert.match(await exec(()=>document.querySelector('.rs-studio [data-rs=package-note]').innerText),/坐标范围外/);
+    await click(summary+' button');await seen('.rd-reading-dialog[open]');
+    assert.match(await exec(()=>document.querySelector('.rd-reading-dialog').innerText),/SVG 与校验清单/);
+    await click('.rd-reading-close');await no('.rd-reading-dialog');
+    await wait('focus returns to the archive note','document.activeElement.matches(".rs-studio [data-rs=package-note] button")');
     await exec(()=>document.querySelector('[data-rs=errors]').scrollIntoView({block:'start'}));await settle();
     await screenshot('plot-errors-zh',root,true);
     await tap('save-figure');await wait('archive created','!!window.packed');

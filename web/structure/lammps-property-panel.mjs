@@ -3,7 +3,7 @@ import {figureStudioButton} from './analysis-figure.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 import {lammpsPropertyChoices,lammpsPropertyData} from './lammps-properties.mjs';
 import {curveLegend,seriesColor} from './msd-panel.mjs';
-import {cardStatus,resultContext} from './panel-controls.mjs';
+import {canPresentResult,cardStatus,resultContext} from './panel-controls.mjs';
 import {paintOutcarPlot} from './vasp-output-plot.mjs';
 
 const axes={dump:'距首个采样帧的 dump 时间',log:'距首个采样帧的日志时间',step:'原始模拟步号',frame:'原始帧序号'};
@@ -198,7 +198,8 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
             coverage.replaceChildren(...issues.map(message=>el('span','swb-property-line',message)));
             badge(`${result.series.length} 条曲线`);
             status.textContent=`${result.series.length} 条曲线 · 实际读取 ${result.total} 帧`;
-            show.hidden=false; openChart();
+            show.hidden=false;
+            if (canPresentResult(show)) openChart();
         } catch (error) {if (!disposed) status.textContent=stop.disabled ? '已取消计算。' : error.message;}
         finally {
             running=false;

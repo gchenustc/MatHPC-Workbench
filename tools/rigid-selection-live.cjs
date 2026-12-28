@@ -32,22 +32,22 @@ module.exports=async function rigidSelection({cdp,wait,nav,assert,button,click,c
         if(n.value!==String(v))throw Error('invalid '+selector+' value '+v);
         for(const type of ['input','change'])n.dispatchEvent(new Event(type,{bubbles:true}));
     },control(key),value);
-    const choose=async()=>{
+    const choose=async(indices=[0,1,5])=>{
         await atomTableTab();
         if(await cdp.eval('!!document.querySelector("[data-atom-check]:checked")'))await button('全不选');
-        for(const i of [0,1,5]) {
+        for(const i of indices) {
             const s='[data-atom-check="'+i+'"]';
             if(!await call(s=>document.querySelector(s).checked,s))await click(s);
         }
-        assert.deepEqual(await call(()=>Array.from(document.querySelectorAll('[data-atom-check]:checked'),n=>+n.dataset.atomCheck)),[0,1,5]);
+        assert.deepEqual(await call(()=>Array.from(document.querySelectorAll('[data-atom-check]:checked'),n=>+n.dataset.atomCheck)),indices);
         await clickText('.swb [role=tab]','编辑');await click('[data-work-tool=rigid]');
         await wait('rigid panel visible','!!document.querySelector(".swb-rigid")?.offsetWidth');
     };
-    const preview=async()=>{
+    const preview=async(expectedIds=[101,108,136])=>{
         await click('[data-action=rigid-preview]');
         await wait('preview available','!!document.querySelector(".swb-edit-review:not([hidden])")');
         const text=await cdp.eval('document.querySelector(".swb-rigid-report").innerText');
-        for(const id of [101,108,136])assert.ok(text.includes(String(id)),text);
+        for(const id of expectedIds)assert.ok(text.includes(String(id)),text);
     };
     const canApply=()=>call(()=>!!document.querySelector('.swb-edit-review:not([hidden]) .swb-primary:enabled'));
     const plane=async(afterRotation,reverse)=>{
@@ -145,6 +145,35 @@ module.exports=async function rigidSelection({cdp,wait,nav,assert,button,click,c
         assert.deepEqual(cdp.errors,[]);
         console.log('PASS right-handed +120° about atoms #3→#4: exact selected coordinates, unselected atoms, cell, flags and undo');
         console.log('PASS local plane: normal +Z→+X, signed height ±2 Å, same foot and reversed vertex order');
+        await choose([0]);
+        await setValue('Mode','directional');await setValue('DirectionKind','xyz');await setValue('DirectionAxis','Z');
+        await setValue('Distance',1);await preview([101]);
+        assert.match(await report(),/单位方向：\(0, 0, 1\) · 实际位移：\(0, 0, 1\)/);
+        await clickText(review+' button','取消预览');
+        await setValue('DirectionKind','vector');
+        await setValue('DirectionVectorx',0);await setValue('DirectionVectory',3);await setValue('DirectionVectorz',4);
+        await setValue('Distance',10);await preview([101]);
+        assert.match(await report(),/单位方向：\(0, 0\.6, 0\.8\) · 实际位移：\(0, 6, 8\)/);
+        await clickText(review+' button','取消预览');
+        await setValue('DirectionKind','atoms');await setValue('A',1);await setValue('B',2);
+        await setValue('Distance',-1);await preview([101]);
+        assert.match(await report(),/单位方向：\(-1\.986027e-16, -0\.8944272, 0\.4472136\) · 实际位移：\(1\.986027e-16, 0\.8944272, -0\.4472136\)/);
+        await clickText(review+' button','取消预览');
+        await setValue('DirectionKind','abc');await setValue('CellAxis','B');
+        await setValue('Distance',-2);await preview([101]);
+        const directional=await report();
+        assert.match(directional,/单位方向/);assert.match(directional,/实际位移/);
+        assert.match(directional,/0\.3939193/);assert.match(directional,/-0\.7878386/);
+        const fixedLabel=panel+' [name=rigidFixed]';
+        if(await call(s=>!document.querySelector(s).closest('label')?.hidden,fixedLabel))await click(control('Fixed'));
+        if(await call(s=>!document.querySelector(s).closest('label')?.hidden,panel+' [name=rigidRisk]'))await click(control('Risk'));
+        await apply();
+        const shifted=structuredClone(rotated);shifted[0]=[2-6/Math.sqrt(58),3-14/Math.sqrt(58),1];
+        await checkExport(shifted);
+        await button('撤销');await checkExport(rotated);
+        await button('重做');await checkExport(shifted);
+        await button('撤销');await checkExport(rotated);
+        console.log('PASS signed -2 Å along normalized skew-cell b: reported vector and actual shift, gates, POSCAR, undo/redo');
     } finally {
         await cdp.eval('fixture.rigid.close();delete fixture.rigid;true');
     }

@@ -5,7 +5,7 @@ import {environmentChart,propertyInfo,propertyMap,palette} from './local-environ
 import {showFigureStudio} from './figure-studio.mjs';
 
 export function mountEnvironment({doc,el,field,button,input,choices,help,frame,original,current,trajectory,available,read,
-    seek,stop,selected,selectMany,redraw,claim,save,saveChart}){
+    seek,stop,selected,selectMany,redraw,claim,save,saveChart,getSegments}){
     const {tr,text,win}=researchUI(doc);
     const id=(k,n)=>{n.dataset.local=k;return n;};
     const group=(cls,...items)=>{const box=el('div',cls);box.append(...items);return box;};
@@ -43,6 +43,22 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
     const progress=id('progress',el('progress'));progress.max=1;progress.hidden=cancel.hidden=true;
     const result=id('result',el('div','le-result'));result.hidden=true;
     const heading=id('heading',el('p','le-heading'));
+    help.add(heading,()=>{
+        const m=detail?.screening;
+        if(!m?.tested && !m?.sites && !m?.fits)return tr('本帧使用常规算法，未使用 Rust 加速。',
+            'This frame used the standard algorithms without Rust acceleration.');
+        const neighbors=m.tested?tr('本帧 Rust 初筛 ','Rust screened ')+m.tested+' / '+m.total+
+            tr(' 对候选近邻。',' candidate pairs in this frame.'):
+            tr('本帧逐对查找近邻。','Neighbors were checked pair by pair in this frame.');
+        const order=tr(' Rust 计算晶型与取向的位点为 ',' Rust evaluated local order at ')+
+            (m.sites??0)+' / '+detail.stats.atoms+tr('。',' sites.');
+        if(!config.compare)return neighbors+order;
+        const fits=detail.stats.valid
+            ? tr(' Rust 应变拟合 ',' Rust strain fits ')+(m.fits??0)+' / '+detail.stats.valid+
+                tr('，分母为有效拟合数。',' out of all valid fits.')
+            : tr(' 本帧无有效应变拟合。',' No valid strain fits in this frame.');
+        return neighbors+order+fits;
+    });
     const stats=id('stats',el('div','le-stats'));
     const warn=id('warning',caption(''));
     const colour=control('color',[]);
@@ -58,6 +74,8 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
     const threshold=num('threshold',10,{min:0,step:'any',max:100});
     const sample=control('sample',[]);
     const jumps=id('jumps',caption(''));
+    help.add(jumps,()=>tr('仅比较同一运行段内的相邻采样。步号或时间未递增时另起一段。各段仍与选定的参考帧比较。',
+        'Adjacent samples are compared within one run. A repeated or decreasing step or time starts a new run. The selected reference applies to all runs.'));
     const scanBox=id('series',group('le-series',el('h4','','轨迹汇总'),
         row(field('曲线',plot),action('plot','绘制曲线',drawPlot),action('series-dat','导出汇总 DAT',()=>write('series'))),
         field('环境变化阈值 (%)',threshold,'相邻采样帧之间，局部晶型标签改变的原子比例。包含从未识别变成已匹配和失去匹配的情况。'),
@@ -68,6 +86,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
     panel.append(title,setup,row(start,cancel),progress,status,result);
     const badge=group('le-badge',el('span'),action('off','关闭着色',()=>{paint.checked=false;updateMap();}));
     badge.hidden=true;
+    const sourceChanged=Symbol('source changed');
     let task,disposed=false,detail,series,config,bound,map,lastSet=false;
     const unit=()=>frame()?.units==='angstrom'?'Å':frame()?.sourceUnits||tr('原始单位','native');
     const notify=(message='',error=false)=>{
@@ -90,6 +109,9 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
     }
     function clear(message=''){
         detail=bound=series=config=map=undefined;
+        if(heading.hasAttribute('aria-describedby')||jumps.hasAttribute('aria-describedby'))help.hide();
+        heading.textContent='';
+        delete heading.dataset.localKernel;
         badge.hidden=result.hidden=true;
         legend.replaceChildren();sample.replaceChildren();
         notify(message);
@@ -126,7 +148,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
             const revisit=target!=null;
             const {indices,settings,index}=revisit?{indices:[target],settings:config,index:target}:setupJob();
             const result=await runEnvironment(settings,{
-                indices,detail:index,signal,read:i=>i===focus?snap:read(i),
+                indices,detail:index,signal,getSegments,read:i=>i===focus?snap:read(i),
                 progress:(i,f,n)=>{
                     progress.value=(i+1+f)/(n+1);
                     notify(i<0?tr('建立参考近邻表…','Building reference neighbors…'):
@@ -136,12 +158,13 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
             signal.throwIfAborted();
             if(!settings.compare && frame()!==snap)throw Error('结构已变化，请重新分析。');
             config=result.config;detail=result.result;
-            if(!revisit)series=result.rows;
+            if(!revisit){series=result.rows;sample.replaceChildren();}
             bound=frame()===snap && current()===index?snap:undefined;
             if(!revisit)paint.checked=true;
             notify();report(revisit);
         }catch(error){
             if(disposed)return;
+            if(signal.reason===sourceChanged)return;
             if(signal.aborted)notify(tr('分析已取消。','Analysis canceled.'));
             else notify((Number.isInteger(error.failedIndex)?tr('帧 ','Frame ')+(error.failedIndex+1)+' · ':'')+text(error.message),true);
         }finally{
@@ -207,10 +230,12 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
         const valid=threshold.validity.valid && Number.isFinite(pct);
         const frames=valid?candidates(series,pct):[];
         const ids=new Set(frames);
-        jumps.textContent=valid?tr('候选变化帧 ','Candidate changes ')+frames.length+' / '+(series.length-1)+
-            tr('。比较相邻采样的晶型标签，含匹配丢失与新增。',' adjacent comparisons, including gained and lost matches.'):
+        const runs=series.at(-1).segment??1,comparisons=series.length-runs;
+        const summary=comparisons?tr('候选变化帧 ','Candidate changes ')+frames.length+' / '+comparisons:
+            tr('段内没有相邻采样','No adjacent samples within a run');
+        jumps.textContent=valid?summary+(runs>1?' · '+runs+tr(' 段，已断开',' runs, separated'):''):
             tr('请填写 0 到 100 之间的比例。','Enter a percentage from 0 to 100.');
-        const old=Number(sample.value);
+        const old=sample.value===''?undefined:Number(sample.value);
         sample.replaceChildren();
         const limit=1500;
         let rows=series;
@@ -222,16 +247,21 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
         }
         const firstChange=frames.find(r=>rows.includes(r));
         for(const r of rows){
-            sample.append(new win.Option((ids.has(r)?'◆ ':'')+tr('帧 ','Frame ')+r.frame+' · '+
-                (Number.isFinite(r.transitionPct)?asText(r.transitionPct)+'%':'—'),String(r.frame-1)));
+            const prefix=runs>1?tr('段 ','Run ')+(r.segment??1)+' · ':'';
+            const value=Number.isFinite(r.transitionPct)?asText(r.transitionPct)+'%':runs>1?tr('段首','Start'):'—';
+            sample.append(new win.Option((ids.has(r)?'◆ ':'')+prefix+tr('帧 ','Frame ')+r.frame+' · '+value,String(r.frame-1)));
         }
-        sample.value=String(firstChange?firstChange.frame-1:rows.some(r=>r.frame===old+1)?old:detail.stats.frame-1);
+        sample.value=String(rows.some(r=>r.frame===old+1)?old:(firstChange??detail.stats).frame-1);
     }
     function report(preserve){
         const {stats:s,unit:u,fields}=detail;
+        if(heading.hasAttribute('aria-describedby')||jumps.hasAttribute('aria-describedby'))help.hide();
         result.hidden=false;
         heading.textContent=tr('帧 ','Frame ')+s.frame+(config.compare?tr(' · 参考帧 ',' · Reference ')+(config.reference+1):'')+
             ' · '+detail.axes.map(a=>a?'P':'F').join('')+' · CNA '+config.cutoff+' '+u;
+        const accelerated=detail.screening?.sites || detail.screening?.tested || detail.screening?.fits;
+        heading.dataset.localKernel=accelerated?'wasm':'js';
+        if(accelerated)heading.textContent+=tr(' · Rust 加速',' · Rust accelerated');
         const values=[[tr('匹配模板','Matched'),(s.atoms-s.other)+' / '+s.atoms],[tr('平均近邻','Mean neighbors'),asText(s.cn)],
             ['Q₄',asText(s.q4)],['Q₆',asText(s.q6)]];
         const warnings=[];
@@ -268,8 +298,8 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
         update();
     }
     function invalidate(){
-        task?.abort();
-        if(detail)clear(tr('数据源已变化，请重新分析。','Source changed. Analyze again.'));
+        task?.abort(sourceChanged);
+        if(detail || task)clear(tr('数据源已变化，请重新分析。','Source changed. Analyze again.'));
         confirm.checked=false;
     }
     win.addEventListener('rdt-language-change',updateLanguage);

@@ -89,6 +89,7 @@ module.exports=async({assert,cdp,click,wait,f})=>{
                 ['structure','symmetry'],['page','cp2k-input'],['file','density'],['folder','cp2k-output'],
                 ['analysis','thermal'],['remote','progress'],['page','feature-favorites']
             ]){
+                if(await cdp.eval("document.querySelector('#featureFilterPanel').hidden"))await tap('[data-feature-filters]');
                 await set('#featureRoute',route);
                 await visible('[data-feature='+id+'][data-route='+route+']');
                 const all=await cdp.eval('[...document.querySelectorAll("[data-feature]")].map(x=>x.dataset.route)');

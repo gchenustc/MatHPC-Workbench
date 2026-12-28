@@ -61,13 +61,14 @@ module.exports=async({assert,cdp,click,wait,f})=>{
     await shown(compare('cp2k-input'));await focus(compare('cp2k-input'));await keyboard(' ',32);
     assert.equal(await on(compare('cp2k-input')),true);
     assert.equal(await cdp.eval('document.activeElement.matches("[data-compare-feature=cp2k-input]")'),true);
+    if(await cdp.eval("document.querySelector('#featureFilterPanel').hidden"))await clickReal('[data-feature-filters]');
     await query('');await clickReal('[data-category=model]');
     await query('空间群');await clickReal(compare('symmetry'));
     await shown(entry('cp2k-input'));await shown(entry('symmetry'));
     await query('');await clickReal('[data-category=all]');
     await query('VASP 热修正');await clickReal(compare('thermal'));
     await shown(entry('thermal'));await query('远程文件与收藏');await clickReal(compare('remote'));
-    assert.match(await text('.fc-tool-strip + .fc-views + [role=status]'),/3 项上限/);
+    assert.match(await text('[data-feature-compare-status][role=status]'),/3 项上限/);
     assert.deepEqual(await cdp.eval('[...document.querySelectorAll("[data-comparison-entry]")].map(e=>e.dataset.comparisonEntry)'),
         ['cp2k-input','symmetry','thermal']);
     assert.deepEqual(await calls(),baseline,'selecting, category changes and searching do not pick/read files');

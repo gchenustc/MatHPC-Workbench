@@ -43,6 +43,7 @@ export function plotPanel(data,config){
         const item={label:labelText(c.label),color:short(c.color,10),dash:!!c.dash,markers:!!c.markers,
             x:array(c.x),y:array(c.y),gaps:c.gaps?Uint8Array.from(c.gaps,Boolean):undefined};
         if(c.pointsOnly)item.pointsOnly=true;
+        if(c.pointsOnly && c.hollow)item.hollow=true;
         if(c.radii){
             if(c.radii.length!==c.x.length)fail('markerSize');
             item.radii=array(c.radii);

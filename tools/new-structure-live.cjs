@@ -88,6 +88,7 @@ module.exports=async function newStructure({cdp,f,wait,nav,assert,click}){
     await wait('FCC ready','document.querySelector(".swb-new-structure [data-action=open]")?.matches(":enabled:not([hidden])")');
     await click(action('open'));
     await wait('FCC in memory','document.querySelector(".swb-frame-label")?.textContent.includes("4")');
+    await require('./generated-comparison-live.cjs')({cdp,f,wait,assert,click,setValue});
     await click('[data-work-tool=symmetry]');
     await click('.swb-symmetry form button[type=submit]');
     await wait('space group 225 from the generated copy','document.querySelector(".swb-standard-dialog[open] .swb-standard-symmetry")?.textContent.includes("225")');

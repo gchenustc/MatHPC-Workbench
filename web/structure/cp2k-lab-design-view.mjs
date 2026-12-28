@@ -132,7 +132,10 @@ export function designPage(u){
   }
   if(page===20){
     add(bar(upload('base',t('原始日志','Baseline output')),upload('variant',t('对照日志','Variant output'))));
-    const a=run('base')??(cache.trial&&cp2kProbeTables(cache.trial.log)),b=run('variant');
+    const trial=cache.trial,excluded=['mismatch','unverified-trial'].includes(trial?.state);
+    const a=run('base')??(trial && !excluded?cp2kProbeTables(trial.log):null),b=run('variant');
+    if(!first('base') && excluded)add(note(t('试算来源待核对，未自动用作对比基准。可导入原始日志或重新试算。',
+      'The unverified trial was not used as the baseline. Load a baseline log or run the trial again.'),'warn'));
     if(!first('base') && a)add(note(t('使用当前草稿的短试算。','Using this draft’s short trial.')));
     const runs=[['A',a],['B',b]];
     metrics(runs);

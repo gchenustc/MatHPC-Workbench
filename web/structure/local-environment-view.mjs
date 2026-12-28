@@ -51,7 +51,8 @@ export function propertyMap(fields,key,tr){
 
 export function environmentChart(rows,kind,unit,tr){
     const x=rows.map(r=>r.frame);
-    const line=(label,color,fn)=>({label,color,x,y:rows.map(fn)});
+    const gaps=Uint8Array.from(rows,r=>r.breakBefore?1:0);
+    const line=(label,color,fn)=>({label,color,x,y:rows.map(fn),gaps});
     const labels=propertyInfo(tr,unit);
     let title,yLabel,curves;
     if(kind==='type'){

@@ -84,7 +84,9 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
           session.on('pty',acceptPty=>acceptPty());
           session.on('shell',acceptShell=>{
             shell=acceptShell();
-            shell.on('data',chunk=>{terminalInput+=chunk.toString();});
+            const current=shell;
+            current.input='';
+            current.on('data',chunk=>{terminalInput+=chunk.toString();current.input+=chunk.toString();});
             shell.write('demo prompt\r\n');
           });
           session.on('exec',(acceptExec,_,{command})=>{
@@ -221,6 +223,8 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
                 handles.delete(handle.toString());s.status(request,S.OK);
             });
             s.on('SETSTAT',(request,name,attrs)=>{
+                // Directories in this fixture always have owner-only access.
+                if(directories.has(name) && (attrs.mode & 0o777)===0o700) return s.status(request,S.OK);
                 if(!files.has(name)){s.status(request,S.NO_SUCH_FILE);return;}
                 if(attrs.mode!==undefined) files.get(name).mode=0o100000|(attrs.mode&0o777);
                 s.status(request,S.OK);
@@ -278,7 +282,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     const server={id:'sftp-fixture',name:'fixture',host:'127.0.0.1',port:sshPort,user:'fixture',mode:'password'};
     await fs.mkdir(path.join(temp,'data'));
     await fs.writeFile(path.join(temp,'VERSION'),'91.2.3\r\n');
-    await fs.writeFile(path.join(temp,'data','hpc-db.json'),JSON.stringify({servers:[server]}));
+    await fs.writeFile(path.join(temp,'data','hpc-db.json'),JSON.stringify({servers:[server,{...server,id:'second'}]}));
     const boot=async()=>{
     java=spawn('java',['-Drdt.home='+temp,'-cp',['build','lib/jsch.jar','lib/bcprov.jar']
         .map(name=>name==='build' && process.env.RDT_TEST_BUILD || path.join(runtime,name)).join(path.delimiter),'cn.hpc.term.Main','--port',String(rpcPort)],
@@ -490,6 +494,36 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.equal(get('unsupported.dat'),undefined);clean();
     extensionMode='all';
 
+    // Exercise the Java probe and staged write over loopback, including a racing writer.
+    {
+        const source='/case/source.xyz',name='export.xyz',format='extxyz';
+        const first='1\nA\nSi 1 2 3\n',second='1\nB\nSi 3 2 1\n';
+        files.set(source,leaf(first));
+        const probe=(target=name,kind=format)=>rpc('structureExportProbe',{source,name:target,format:kind});
+        const put=(target,opts={})=>rpc('structureExport',{source,format,name:target,text:second,...opts});
+        const fresh=await probe();assert.equal(fresh.value?.exists,false,fresh.error);
+        assert.equal((await put(name)).value.replaced,false);
+        const before=(await probe()).value;
+        assert.equal(before.canReplace,true);assert.equal(before.sameSource,false);
+        assert.ok((await put(name)).error);
+        assert.equal((await probe(name,'poscar')).value.canReplace,false);
+        files.set('/case/'+name,leaf(first));
+        assert.ok((await put(name,{replaceConfirmed:true,expected:before.expected})).error);
+        assert.equal(get(name),first);clean();
+        const confirmed={replaceConfirmed:true,expected:(await probe()).value.expected};
+        const saved=await put(name,confirmed);
+        assert.equal(saved.value?.replaced,true,saved.error);
+        assert.equal(get(name),second);assert.equal(files.get('/case/'+name).mode,0o100640);
+        const self=(await probe('source.xyz')).value;
+        assert.equal(self.sameSource,true);assert.equal(self.canReplace,true);
+        const consent={replaceConfirmed:true,expected:self.expected};
+        assert.ok((await put('source.xyz',consent)).error);assert.equal(get('source.xyz'),first);
+        assert.equal((await put('source.xyz',{...consent,sourceConfirmed:true})).value.replaced,true);
+        assert.equal(get('source.xyz'),second);clean();
+        files.delete(source);files.delete('/case/'+name);
+        console.log('PASS structure export, competing edits, format checks, mode preservation and explicit source confirmation');
+    }
+
     const read=name=>rpc('editorRead',{path:'/case/'+name});
     files.set('/case/example.sh',leaf('#!/bin/bash\n# sample-only\n'));
     const flowTask={flow:true,scheduler:'slurm',path:'/case/example.sh',directory:'/case',hash:(await read('example.sh')).value.hash};
@@ -588,6 +622,41 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.equal((await rpc('ptySetCwd',{cwd:'/wrong'})).value.cwd,'/case/a+b c');
     assert.equal((await rpc('ptySetCwd',{cwd:''})).value.cwd,'/case/a+b c');
     await rpc('ptyClose');
+    // Named sessions must not share the file browser's SSH lifetime or a shell.
+    const a={terminalId:'tab_a'},b={terminalId:'tab_b'},c={terminalId:'tab_c',server:'second'};
+    assert.match((await rpc('ptyOpen',{terminalId:'../invalid'})).error,/标签/);
+    assert.match((await rpc('ptyOpen',{...a,directory:'/case'})).value.data,/demo prompt/);
+    const first=shell;
+    assert.match((await rpc('ptyOpen',a)).error,/已连接/);
+    assert.match((await rpc('ptyOpen',{...b,directory:'/'})).value.data,/demo prompt/);
+    const second=shell;
+    await rpc('setPassword',{server:'second',password:secret});
+    assert.match((await rpc('ptyOpen',c)).value.data,/demo prompt/);
+    const other=shell;
+    await Promise.all([[a,'one'],[b,'two'],[c,'three']].map(async([tab,data])=>{
+        assert.ok((await rpc('ptyInput',{...tab,data})).value);
+    }));
+    await wait(()=>first.input.endsWith('one') && second.input.endsWith('two') && other.input==='three');
+    assert.equal(first.input,"cd -- '/case'\none");
+    assert.equal(second.input,"cd -- '/'\ntwo");
+    first.write('only-first\r\n');second.write('only-second\r\n');
+    assert.equal(await wait(async()=> (await rpc('ptyRead',a)).value?.data),'only-first\r\n');
+    assert.equal(await wait(async()=> (await rpc('ptyRead',b)).value?.data),'only-second\r\n');
+    assert.doesNotMatch((await rpc('ptyTail',a)).value.data,/only-second/);
+    assert.match((await rpc('ptyInput',{...b,server:'second',data:'wrong'})).error,/不匹配/);
+    await rpc('ptySetCwd',{...b,cwd:'/case/b'});
+    assert.equal((await rpc('ptyCwd',a)).value.cwd,'/case');
+    assert.equal((await rpc('ptyCwd',b)).value.cwd,'/case/b');
+    await rpc('ptyClose',a);
+    assert.equal((await rpc('ptyRead',a)).value.alive,false);
+    assert.match((await rpc('ptyInput',{...a,data:'stale'})).error,/已关闭/);
+    assert.equal((await rpc('ptyRead',b)).value.alive,true);
+    await rpc('deleteServer',{id:'second'});
+    assert.equal((await rpc('ptyRead',c)).value.alive,false);
+    assert.equal((await rpc('ptyRead',b)).value.alive,true);
+    await rpc('disconnect');
+    assert.equal((await rpc('ptyRead',b)).value.alive,false);
+    assert.ok((await rpc('fileSystemCapacity',{path:"/case/space and 'quote"})).value);
     const {testResume}=await import('./transfers-loopback.mjs');
     await testResume({temp,rpc,wait,server,files,leaf,clients,directories,streamChecks,reboot:async()=>{
         await stopJava();await boot();

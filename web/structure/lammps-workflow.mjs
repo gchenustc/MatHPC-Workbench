@@ -1,6 +1,8 @@
 // A recipe describes stages only. No executable text, file names, coordinates,
 // atom IDs, thermostats from other stages, or machine-specific paths are imported.
+import {sampledSteps} from './lammps-sampling.mjs';
 import {count,number,positive,seed,intMax,option} from './lammps-values.mjs';
+import {drawDefaults,drawOptions,drawWarnings,sparseLoopIssue} from './lammps-velocity.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 
 export const stageLimit=12;
@@ -44,12 +46,16 @@ export const isDynamics=k=>!['minimize','run0'].includes(k);
 export const usesBath=k=>['nvt','npt','langevin','deform','cycle','shear','flow'].includes(k);
 export const usesPressure=k=>['npt','nph'].includes(k);
 export const changesCell=k=>usesPressure(k)||['deform','cycle','shear','flow'].includes(k);
-const flags=['checkpoint','structure','dumpVelocity','dumpForce','dumpEnergy','dumpStress','dumpCentro','dumpCoord',
+const flags=['checkpoint','structure','dumpLast','dumpVelocity','dumpForce','dumpEnergy','dumpStress','dumpCentro','dumpCoord',
     'rdf','msd','vacf','profile','averages','heat','stressAcf','shake','momentum','wall','field','pull','restrain','indent','swap'];
 export const extras=['dumpVelocity','dumpForce','dumpEnergy','dumpStress','dumpCentro','dumpCoord'];
 const axes=['x','y','z'];
 const timeStep=units=>({metal:.001,lj:.005,real:1})[units];
 const baseTemperature=units=>units==='lj'?1:300;
+// fix_nh.cpp checks the instantaneous temperature when NPH has no ptemp.
+// Leave a narrow round-off interval for LAMMPS to decide after initialization.
+export const nphColdLimit=1e-6*(1-1e-12);
+export const nphReferenceRelease=20201029; // verified stable_29Oct2020 and later
 
 export function makeStage(kind,units='metal'){
     option('units',units,['metal','lj','real']);
@@ -58,13 +64,13 @@ export function makeStage(kind,units='metal'){
     const fixed=!isDynamics(kind);
     return {kind,steps:kind==='limit'?100:1000,dt,thermo:100,
         minStyle:'cg',etol:1e-6,ftol:1e-8,maxiter:1000,maxeval:10000,limit:.05,
-        t0:temp,t1:temp,tdamp:dt*100,p0:0,p1:0,pdamp:dt*1000,pressureMode:'iso',
+        t0:temp,t1:temp,tdamp:dt*100,p0:0,p1:0,pdamp:dt*1000,pressureMode:'iso',usePtemp:false,ptemp:temp,
         axis:'x',strain:5,cycles:2,plane:'xy',lateral:false,snapshot:fixed,hot:temp*1.2,cold:temp*.8,slab:.15,
         indent:false,tipAxis:'z',tipRadius:units==='lj'?1.5:5,tipDepth:units==='lj'?1:2,tipK:10,retract:true,
         swap:false,swapEvery:10,swapAttempts:2,swapI:1,swapJ:2,exchangeEvery:10,exchangeCount:1,velocityAxis:'x',
         pull:false,pullAxis:'z',force:0,field:false,fieldAxis:'z',electric:0,
         restrain:false,spring:1,momentum:false,momentumEvery:100,wall:false,wallAxis:'z',
-        dump:fixed?0:100,coords:'wrapped',dumpVelocity:false,dumpForce:false,
+        dump:fixed?0:100,dumpLast:false,coords:'wrapped',dumpVelocity:false,dumpForce:false,
         dumpEnergy:false,dumpStress:false,dumpCentro:false,centro:'fcc',dumpCoord:false,coordCut:1.5,
         sample:10,rdf:false,rdfBins:100,msd:false,vacf:false,profile:kind==='gradient'||kind==='flow'||exchanges(kind),profileAxis:kind==='flow'?'y':'z',bins:exchanges(kind)?8:16,
         boxRelax:false,boxMode:'iso',boxTarget:0,boxTargetY:0,boxTargetZ:0,boxVmax:.0001,
@@ -96,7 +102,7 @@ export function newWorkflow(units='metal',preset='relax'){
         viscosity:[hold,step('viscosity',{steps:5000,dumpVelocity:true})],
         check:[step('run0',{structure:true}),step('minimize',{structure:true}),step('run0')]
     }[preset];
-    return {velocity:'auto',initialTemp:temp,seed:4928459,
+    return {velocity:'auto',initialTemp:temp,seed:4928459,...drawDefaults,
         target:'all',types:'1',layerAxis:'z',lower:0,upper:.2,freeze:false,
         loadTarget:'same',loadTypes:'1',loadAxis:'z',loadLower:.8,loadUpper:1,stages};
 }
@@ -107,7 +113,8 @@ function badShape(zh,en){
 // No free text in the recipe, even when an option is inactive. Revalidate
 // references to selections and types against the receiving frame on each use.
 const options={
-    velocity:['auto','create','keep'],target:['all','types','layer','selection'],layerAxis:axes,
+    ...drawOptions,
+    velocity:['auto','create','keep','convert'],target:['all','types','layer','selection'],layerAxis:axes,
     loadTarget:['same','types','layer','selection'],loadAxis:axes,
     minStyle:['cg','sd','fire','quickmin'],axis:axes,plane:['xy','xz','yz'],boxMode:['iso','axes'],
     tipAxis:axes,pullAxis:axes,fieldAxis:axes,wallAxis:axes,profileAxis:axes,velocityAxis:axes,coords:['wrapped','unwrapped','scaled'],
@@ -146,6 +153,13 @@ export function normalizeWorkflow(raw,units){
 
 export function encodeWorkflow(raw,units){
     const recipe={schema:'mathpc-lammps-1',units,workflow:normalizeWorkflow(raw,units)};
+    // Keep existing recipes byte-identical unless a new option was used.
+    for(const [key,value] of Object.entries(drawDefaults))if(recipe.workflow[key]===value)delete recipe.workflow[key];
+    for(const s of recipe.workflow.stages){
+        if(!s.dumpLast)delete s.dumpLast;
+        if(!s.usePtemp)delete s.usePtemp;
+        if(s.ptemp===baseTemperature(units))delete s.ptemp;
+    }
     const pretty=JSON.stringify(recipe,null,2)+'\n';
     if(pretty.length<=65536)return pretty;
     // Recipes with long type selections and numeric strings can exceed
@@ -220,7 +234,30 @@ export function planWorkflowRepairs(current,issues){
     return {value,changes};
 }
 
-function resolveTarget({workflow:w,frame,plan,boundary,selectedIndices},issue){
+function initialFraction({frame,bounds,lengthScale,boundary},axis){
+    const face=bounds?.[axis],periodic=boundary[axis]==='p';
+    if(!face){
+        const transform=coordinateTransform(frame.cell,frame.origin??[0,0,0]);
+        return atom=>{
+            const x=transform.toFractional(atom.position)[axis];
+            return periodic?x-Math.floor(x):x;
+        };
+    }
+    const {lo,hi}=face,length=hi-lo;
+    return atom=>{
+        const x=atom.position[axis]/lengthScale;
+        // Compare first: even x just inside hi can give x-lo === length.
+        // Nonperiodic coordinates were checked against these same bounds.
+        let delta=x-lo;
+        if(periodic&&x>=hi)delta=(x-hi)%length;
+        else if(periodic&&x<lo)delta%=length;
+        if(delta<0)delta+=length;
+        return Math.min(delta/length,1-Number.EPSILON/2);
+    };
+}
+
+function resolveTarget(context,issue){
+    const {workflow:w,frame,plan,selectedIndices}=context;
     const n=frame.atoms.length;
     if(w.target==='all'){
         if(w.freeze)issue('freezeAll','target','固定所有原子后没有可积分的原子。请选择子集或取消固定。',
@@ -245,10 +282,9 @@ function resolveTarget({workflow:w,frame,plan,boundary,selectedIndices},issue){
         if(a<0||!String(w.lower)||!(lo>=0&&lo<hi&&hi<=1)){
             issue('layer','lower','分数层应满足 0 ≤ 下界 < 上界 ≤ 1。','Use 0 ≤ lower < upper ≤ 1 for a fractional layer.');return;
         }
-        const transform=coordinateTransform(frame.cell,frame.origin??[0,0,0]);
+        const fraction=initialFraction(context,a);
         for(let i=0;i<n;i++){
-            let x=transform.toFractional(frame.atoms[i].position)[a];
-            if(boundary[a]==='p')x-=Math.floor(x);
+            const x=fraction(frame.atoms[i]);
             if(lo<=x&&x<hi)indices.push(i);
         }
     }else {issue('target','target','未知的原子组选取方式。','Unknown atom group selector.');return;}
@@ -258,10 +294,47 @@ function resolveTarget({workflow:w,frame,plan,boundary,selectedIndices},issue){
         ids:indices.map(i=>plan.idsOk?Number(frame.atoms[i].id):i+1).sort((a,b)=>a-b)};
 }
 
-export const sampling=s=>exchanges(s.kind)||s.swap||s.indent||s.pull||s.rdf||s.msd||s.vacf||s.profile||s.averages||['gradient','deform','cycle','shear','flow'].includes(s.kind);
+const directSamples=s=>exchanges(s.kind)||s.swap||s.indent||s.pull||s.rdf||s.msd||s.vacf||s.profile||['gradient','deform','cycle','shear','flow'].includes(s.kind);
+export const sampling=s=>s.averages||directSamples(s);
 const modeAxes={iso:[0,1,2],aniso:[0,1,2],x:[0],y:[1],z:[2],xy:[0,1],xz:[0,2],yz:[1,2]};
 export const pressureAxes=mode=>modeAxes[mode].map(i=>axes[i]);
 export const gradientCenters=[.25,.75];
+
+export function controlledAxes(s){
+    if(usesPressure(s.kind)&&Object.hasOwn(modeAxes,s.pressureMode))return pressureAxes(s.pressureMode);
+    if(s.kind==='deform'&&s.lateral&&axes.includes(s.axis))return axes.filter(a=>a!==s.axis);
+    return [];
+}
+
+// run 0 observes the same state. Any other intervening stage, even a short
+// NVE run, breaks the link to the preceding thermostat and barostat targets.
+export function stageBoundary(stages,index,next=stages[index]){
+    let from=index-1;
+    while(from>=0&&stages[from].kind==='run0')from--;
+    const prev=stages[from],controlled=controlledAxes(next);
+    const shared=prev?controlledAxes(prev).filter(axis=>controlled.includes(axis)):[];
+    const match={from,controlled,shared};
+    if(!prev)return match;
+    // The editor can ask for defaults while earlier inputs are still invalid.
+    // Keep those diagnostics on their own fields and never propagate a blank as 0.
+    function target(key,parse){
+        try{return parse(key,prev[key]);}
+        catch(e){if(e.code!=='number')throw e;}
+    }
+    if(usesBath(prev.kind)&&usesBath(next.kind))match.temperature=target('t1',positive);
+    if(shared.length)match.pressure=target('p1',(key,v)=>number(key,v,{min:-Infinity}));
+    return match;
+}
+
+// Default only new stages. A shared pressure parameter covers every selected
+// axis, so do not silently extend an old uniaxial load to new directions.
+export function nextStage(stages,index,kind,units){
+    const next=makeStage(kind,units);
+    const {temperature,pressure,controlled,shared}=stageBoundary(stages,index,next);
+    if(temperature!=null)next.t0=next.t1=temperature;
+    if(pressure!=null&&shared.length===controlled.length)next.p0=next.p1=pressure;
+    return next;
+}
 
 function validateStage(context,raw,stage,start,report){
     const {workflow:w,boundary,plan,frame,c}=context;
@@ -289,6 +362,16 @@ function validateStage(context,raw,stage,start,report){
         }
     };
     num('thermo',count);
+    if(s.usePtemp){
+        if(k!=='nph')issue('nphOnly','kind','压浴参考温度只适用于 NPH。','The barostat reference temperature is only available in NPH.',off('usePtemp','压浴参考温度','barostat reference'));
+        else{
+            num('ptemp');
+            if(context.release&&context.release<=20200303)
+                issue('ptempVersion','usePtemp','该目标版本不支持 NPH 的 ptemp。请核对目标版本，或关闭手动参考温度。','This target predates NPH ptemp. Check the release or disable the manual reference.',off('usePtemp','手动参考温度','manual reference'));
+            else if(!context.release||context.release<nphReferenceRelease)
+                note('ptempUnverified','usePtemp','请确认目标版本支持 NPH 的 ptemp，已核对 29Oct2020 版。','Verify that your build supports NPH ptemp. Checked in 29Oct2020.');
+        }
+    }
     if(s.lateral&&k!=='deform')issue('lateralStage','kind','横向控压仅用于单轴加载。','Lateral pressure control requires a uniaxial stage.',off('lateral','横向控压','lateral pressure control'));
     if(s.snapshot&&md)issue('snapshotStage','kind','静态受力快照仅用于单点或最小化。动力学段可在轨迹中写出力。',
         'Use force snapshots for static stages. MD can include forces in the trajectory.',off('snapshot','静态快照','static snapshot'));
@@ -318,6 +401,9 @@ function validateStage(context,raw,stage,start,report){
         return s;
     }
     num('steps',count);num('dt');
+    // Regular outputs use absolute step numbers. A sample at the start
+    // alone does not show any evolution in this stage.
+    const hitsRun=interval=>!!sampledSteps(start+1,start+s.steps,interval);
     if(start+s.steps>intMax)issue('stepLimit','steps','动力学总步数超出 32 位计划范围。','Total MD steps exceed the 32-bit planning limit.');
     if(s.thermo>s.steps)note('thermoShort','thermo','日志间隔长于本段，可能仅记录首末步。','Thermo interval exceeds the stage length. Only endpoints may appear.',
         repair('记录每段首末步','Use stage length',{thermo:s.steps}));
@@ -348,8 +434,8 @@ function validateStage(context,raw,stage,start,report){
         if(s.exchangeCount*2>frame.atoms.length)
             issue('exchangeCount','exchangeCount','每对交换需要两个不同原子。','Each swap requires two different atoms.',
                 repair('每次一对','Exchange one pair',{exchangeCount:1}));
-        if(s.exchangeEvery>s.steps)
-            issue('exchangeSpan','exchangeEvery','本段长度不足一个交换周期。','Stage shorter than one exchange interval.',
+        if(!hitsRun(s.exchangeEvery))
+            issue('exchangeSpan','exchangeEvery','本段内没有达到下一个交换步。','This stage ends before the next exchange step.',
                 repair('每段至少交换一次','Exchange at least once',{exchangeEvery:Math.min(s.steps,10)}));
         note('exchangeCheck','exchangeEvery','用累计转移量的稳态斜率和截面积求通量。周期盒有两条路径，需除以 2。分别拟合两侧线性区，避开交换层并检查交换频率的影响。',
             'Use the steady slope of cumulative transfer divided by twice the area for two periodic paths. Fit both linear regions away from swap layers and test weaker forcing.');
@@ -361,14 +447,7 @@ function validateStage(context,raw,stage,start,report){
     if(usesBath(k)||k==='gradient'){
         num('tdamp');
         if(s.tdamp<s.dt*10)note('shortBath','tdamp','控温阻尼小于 10 个时间步，请检查耦合强度。','Temperature damping is shorter than ten time steps. Check coupling strength.',damping('tdamp',100));
-        if(k!=='gradient'){
-            num('t0');num('t1');
-            const last=prev.at(-1);
-            if(last&&usesBath(last.kind)&&Number(last.t1)!==s.t0)
-                note('temperatureJump','t0','目标温度与前段末值不连续。沿用原子速度，不会瞬间重置温度。',
-                    'The target jumps at this boundary. Velocities carry over without an instantaneous temperature reset.',
-                    repair('衔接前段温度 '+last.t1,'Match previous T '+last.t1,{t0:last.t1}));
-        }
+        if(k!=='gradient'){num('t0');num('t1');}
     }
     if(!fixed&&w.freeze)issue('moveFrozen','kind','当前固定了部分原子，变胞会重映射它们。请取消固定，或使用定胞系综。',
         'Box changes remap frozen atoms. Release the group or choose a fixed cell.',
@@ -382,10 +461,6 @@ function validateStage(context,raw,stage,start,report){
                 allowed?repair('仅控压 '+allowed.toUpperCase(),'Barostat only '+allowed.toUpperCase(),{pressureMode:allowed}):null);
         }
         if(s.pdamp<s.dt*100)note('shortPressure','pdamp','控压阻尼小于 100 个时间步，请检查体积振荡。','Pressure damping is below 100 time steps. Check volume oscillations.',damping('pdamp',1000));
-        const last=prev.at(-1);
-        if(last&&usesPressure(last.kind)&&Number(last.p1)!==s.p0)
-            note('pressureJump','p0','目标压力与前段末值不连续。','The target pressure jumps at this boundary.',
-                repair('衔接前段压力 '+last.p1,'Match previous P '+last.p1,{p0:last.p1}));
     }
     if(['deform','cycle','gradient','shear','flow'].includes(k)){
         pick('axis',axes);
@@ -448,6 +523,22 @@ function validateStage(context,raw,stage,start,report){
         note('load','strain',s.lateral?'横向两轴独立控压。压力张量含动能项，拉应力取反号。':'横向盒长固定。压力张量含动能项，拉应力取反号。',
             s.lateral?'Transverse axes are barostatted independently. Pressure includes kinetic terms. Reverse the sign for tensile stress.':'Transverse lengths stay fixed. Pressure includes kinetic terms. Reverse the sign for tensile stress.');
     }
+    const {from,temperature,pressure,shared,controlled}=stageBoundary(w.stages,stage,s);
+    if(temperature!=null&&temperature!==s.t0){
+        const hold=k==='nvt'&&s.swap;
+        note('temperatureJump','t0','目标温度从第 '+(from+1)+' 段末的 '+temperature+' 变为 '+s.t0+'。沿用速度，可保留跳变。',
+            'Temperature target changes from '+temperature+' at the end of stage '+(from+1)+' to '+s.t0+'. Velocities carry over. You can keep the jump.',
+            hold?repair('衔接恒温与交换温度','Match thermostat and swap temperature',{t0:temperature,t1:temperature}):
+                repair('衔接前段温度 '+temperature,'Match previous T '+temperature,{t0:temperature}));
+    }
+    if(pressure!=null&&pressure!==s.p0){
+        const common=shared.join('').toUpperCase(),all=controlled.join('').toUpperCase();
+        note('pressureJump','p0',common+' 轴目标压力从第 '+(from+1)+' 段末的 '+pressure+' 变为 '+s.p0+'。可保留跳变。'+
+            (common===all?'':'衔接会同时更改 '+all+' 轴的起始目标。'),
+            'Pressure target on '+common+' changes from '+pressure+' at the end of stage '+(from+1)+' to '+s.p0+'. You can keep the jump.'+
+            (common===all?'':' Matching sets the starting target on '+all+'.'),
+            repair('衔接前段压力 '+pressure,'Match previous P '+pressure,{p0:pressure}));
+    }
     if(k==='gradient'){
         num('hot');num('cold');num('slab');
         if(prev.some(x=>x.kind==='shear'))issue('shearedBath','kind','剪切后晶胞为三斜盒，请将冷热源放到剪切前或另建流程。','Shear leaves a triclinic box. Run the reservoirs before shear or separately.');
@@ -459,11 +550,8 @@ function validateStage(context,raw,stage,start,report){
             {...repair('全程取消固定','Release clamp throughout',{freeze:false}),global:true});
         if(s.profile&&s.profileAxis!==s.axis)note('profileAxis','profileAxis','剖面方向与热浴轴不同。','Profile and reservoir axes differ.',
             repair('沿热浴轴统计','Profile along reservoir axis',{profileAxis:s.axis}));
-        const a=axes.indexOf(s.axis),tr=coordinateTransform(frame.cell,frame.origin??[0,0,0]);
-        const occupied=gradientCenters.map(x=>frame.atoms.some(atom=>{
-            let f=tr.toFractional(atom.position)[a];if(periodic(s.axis))f-=Math.floor(f);
-            return Math.abs(f-x)<=s.slab/2;
-        }));
+        const fraction=initialFraction(context,axes.indexOf(s.axis));
+        const occupied=gradientCenters.map(x=>frame.atoms.some(atom=>Math.abs(fraction(atom)-x)<=s.slab/2));
         if(!occupied.every(Boolean))note('bathEmpty','slab','输入帧至少一个热浴区没有原子。请检查区域宽度、真空和运行时占据数。','An initial bath has no atoms. Check slab width, vacuum and occupancy at runtime.');
     }
     if(c.pair==='reaxff'&&!fixed)note('qeqDynamicBox','kind','变胞时持续检查最小周期盒高、非键作用截断和电荷收敛。','During box changes check the smallest cell height, nonbonded cutoff and charge convergence.');
@@ -502,10 +590,11 @@ function validateStage(context,raw,stage,start,report){
         else {
             const h=checkModule('heat','heat','热流相关','heat correlations');
             if(h){
-                const first=context.modules.firstAverageStep(start,h.every,h.lags,h.frequency);
-                if(first>start+s.steps)issue('heatWindow','steps','本段不足一个完整热流窗口，至少需 '+(first-start)+' 步。',
-                    'This stage needs at least '+(first-start)+' steps for one complete heat window.',disable);
-                s.correlation={every:h.every,lags:h.lags,frequency:h.frequency,unit:h.fluxUnit,lag:h.lagMax};
+                const first=context.modules.firstAverageStep(start,h.every,h.lags,h.frequency),need=first-start;
+                if(need>s.steps)issue('heatWindow','steps','本段不足一个完整热流窗口，至少需 '+need+' 步。',
+                    'This stage needs at least '+need+' steps for one complete heat window.',
+                    first<=intMax?repair('延长至 '+need+' 步','Extend to '+need+' steps',{steps:need}):disable);
+                s.correlation={every:h.every,lags:h.lags,frequency:h.frequency,first,unit:h.fluxUnit,lag:h.lagMax};
             }
         }
     }
@@ -556,6 +645,8 @@ function validateStage(context,raw,stage,start,report){
     }
     if(s.momentum){
         num('momentumEvery',count);
+        if(!sampledSteps(start+1,start+s.steps,s.momentumEvery))
+            note('momentumIdle','momentumEvery','本段不会清除线动量。请缩短清除间隔或延长本段。','No momentum removal in this stage. Shorten the interval or extend the stage.');
         if(s.pull||s.field||s.indent||k==='gradient')issue('momentumDrive','momentum','消除线动量可能抵消外部驱动或影响热输运。','Removing linear momentum can cancel the drive or bias heat transport.',off('momentum','动量清除','momentum removal'));
     }
     if(s.indent){
@@ -589,7 +680,8 @@ function validateStage(context,raw,stage,start,report){
         repair('启用轨迹 · 每 '+Math.min(s.thermo,s.steps)+' 步','Enable dump every '+Math.min(s.thermo,s.steps)+' steps',{dump:Math.min(s.thermo,s.steps)}));
     if(s.dump){
         pick('coords',['wrapped','unwrapped','scaled']);
-        if(s.dump>s.steps)issue('dumpShort','dump','轨迹间隔长于本段，无法保证有演化后的帧。','Dump interval exceeds this stage. No evolved frame is guaranteed.',
+        if(s.coords==='scaled')note('scaledDump','coords',...context.modules.scaledDumpAdvice(c.units));
+        if(!s.dumpLast&&!hitsRun(s.dump))issue('dumpShort','dump','本段只有起始帧。勾选补写末帧、缩短间隔或延长阶段。','Only the first frame would be written. Include the final frame, shorten the interval or extend the stage.',
             repair('间隔改为本段步数','Use stage length',{dump:s.steps}));
         if(s.dumpCentro)pick('centro',['fcc','bcc']);
         if(s.dumpCoord){
@@ -604,12 +696,13 @@ function validateStage(context,raw,stage,start,report){
     }
     if(sampling(s)){
         num('sample',count);
-        if(s.sample>s.steps)issue('sampleShort','sample','统计间隔长于本段。请缩短间隔或延长阶段。','Sampling interval exceeds this stage. Reduce the interval or extend the run.',
-            repair('改为每 '+Math.min(s.steps,s.thermo)+' 步','Sample every '+Math.min(s.steps,s.thermo)+' steps',{sample:Math.min(s.steps,s.thermo)}));
-        if(exchanges(k)&&s.exchangeEvery<=s.steps&&(s.sample%s.exchangeEvery||s.sample>s.steps))
-            issue('exchangeSample','sample','为便于和交换记录对齐，采样间隔请设为交换间隔的整数倍。','For synchronized profiles, sample at a multiple of the exchange interval.',
+        const hasSample=hitsRun(s.sample);
+        if(exchanges(k)&&hitsRun(s.exchangeEvery)&&(s.sample%s.exchangeEvery||!hasSample))
+            issue('exchangeSample','sample','采样间隔须为交换间隔的整数倍，且本段内至少采样一次。','Sample at a multiple of the exchange interval and include at least one sample after the stage starts.',
                 repair('每次交换都采样','Sample every exchange',{sample:s.exchangeEvery}));
-        if(k==='cycle'&&s.steps>=8*s.cycles&&s.sample<=s.steps&&s.sample*4*s.cycles>s.steps){
+        else if(!hasSample)issue('sampleShort','sample','本段没有达到下一个统计采样步。请缩短间隔或延长阶段。','This stage ends before the next sample. Reduce the interval or extend the run.',
+            repair('改为每 '+Math.min(s.steps,s.thermo)+' 步','Sample every '+Math.min(s.steps,s.thermo)+' steps',{sample:Math.min(s.steps,s.thermo)}));
+        if(k==='cycle'&&s.steps>=8*s.cycles&&hasSample&&s.sample*4*s.cycles>s.steps){
             const sample=Math.max(1,Math.floor(s.steps/s.cycles/8));
             issue('cycleSample','sample','循环加载每周期至少采 4 个点，以免漏掉回程。','Sample at least four points per cycle to resolve unloading.',
                 repair('每 '+sample+' 步采样','Sample every '+sample+' steps',{sample}));
@@ -626,8 +719,8 @@ function validateStage(context,raw,stage,start,report){
         num('block',count);
         const frequency=s.block*s.sample;
         if(s.block<2||frequency>intMax||context.modules.firstAverageStep(start,s.sample,s.block,frequency)>start+s.steps){
-            const max=Math.min(Math.floor(s.steps/s.sample),Math.floor(intMax/s.sample));
-            const canFit=max>=2&&context.modules.firstAverageStep(start,s.sample,2,s.sample*2)<=start+s.steps;
+            // An aligned stage boundary can provide the first point of a block.
+            const canFit=s.sample*2<=intMax&&context.modules.firstAverageStep(start,s.sample,2,s.sample*2)<=start+s.steps;
             issue('averageWindow','block','每组至少 2 个采样点。按绝对步号，本段需覆盖一组完整的平均窗口。',
                 'Use at least 2 samples per block and include a full averaging window aligned to absolute steps.',
                 canFit?repair('每组取 2 个点','Use 2 samples per block',{block:2}):off('averages','分段平均','block averages'));
@@ -635,6 +728,7 @@ function validateStage(context,raw,stage,start,report){
     }
     if(s.rdf){
         num('rdfBins',count);
+        if(boundary.some(x=>x!=='p'))note('rdfVolume','rdf',...context.modules.rdfVolumeAdvice);
         if(s.rdfPartial){
             const i=num('rdfTypeI',count),j=num('rdfTypeJ',count);
             if(i>plan.groups.length||j>plan.groups.length||context.mobileCounts[i]<(i===j?2:1)||!context.mobileCounts[j])
@@ -648,10 +742,10 @@ function validateStage(context,raw,stage,start,report){
     if(s.profile&&exchanges(k)){
         if(s.bins<8)issue('exchangeBins','bins','本模板需要至少 8 层，给每侧梯度留出拟合点。','Use at least eight bins for this template so each arm has points for a fit.',
             repair('分为 8 层','Use eight bins',{bins:8}));
-        const tr=coordinateTransform(frame.cell,frame.origin??[0,0,0]),a=axes.indexOf(s.profileAxis);
+        const fraction=initialFraction(context,axes.indexOf(s.profileAxis));
         let first=0,middle=0;
         for(const atom of frame.atoms){
-            const u=tr.toFractional(atom.position)[a],bin=Math.floor((u-Math.floor(u))*s.bins);
+            const bin=Math.floor(fraction(atom)*s.bins);
             if(bin===0)first++;
             if(bin===s.bins/2)middle++;
         }
@@ -693,7 +787,7 @@ function separateSampling(context,issues){
         clear.heat=false;insert.heat=true;labels.push('J·J');
         const every=Number(source.heatEvery),lags=Number(source.heatLagCount),freq=Number(source.heatFrequency);
         const first=context.modules.firstAverageStep(start,every,lags,freq);
-        Object.assign(insert,{heatEvery:every,heatLagCount:lags,heatFrequency:freq,steps:Math.max(insert.steps,freq,first-start)});
+        Object.assign(insert,{heatEvery:every,heatLagCount:lags,heatFrequency:freq,steps:Math.max(insert.steps,first-start)});
     }
     if(source.stressAcf){
         clear.stressAcf=false;insert.stressAcf=true;labels.push('P·P');
@@ -784,9 +878,37 @@ export function validateWorkflow(context,propose=true){
         }
         context={...context,mobileCounts:counts};
     }
-    if(w.stages.some(s=>isDynamics(s.kind))){
+    const firstMD=w.stages.findIndex(s=>isDynamics(s.kind));
+    if(firstMD>=0){
+        const first=w.stages[firstMD];
+        const needsNphTemp=first.kind==='nph'&&!first.usePtemp;
         if(target?.mobile<2)problem('mobile','target','动力学至少需要两个可动原子。','Dynamics needs at least two mobile atoms.');
-        if(create)validate(null,()=>w.initialTemp=positive('initialTemp',w.initialTemp));
+        if(create){
+            const initialized=validate(null,()=>positive('initialTemp',w.initialTemp));
+            if(initialized!==undefined)w.initialTemp=initialized;
+            if(needsNphTemp&&initialized<nphColdLimit)
+                problem('coldNphDraw','initialTemp','NPH 起步温度低于 10⁻⁶（当前温度单位）。请核对赋速温度，或在 NPH 段指定压浴参考温度。','NPH starts below 10⁻⁶ in the current temperature units. Review the draw temperature or set the NPH barostat reference.');
+            if(context.plan.sparseIds&&w.velocityLoop==='all')
+                problem('velocitySparse','velocityLoop',...sparseLoopIssue,
+                    repair('自动选择赋速顺序','Choose draw order automatically',{velocityLoop:'auto'}));
+            drawWarnings(w,(...args)=>report(null,...args,null,true));
+        }else if(target?.mobile>=2){
+            const kind=first.kind;
+            // Check the mobile group only, after the source velocity conversion.
+            // Later stages receive evolved velocities, unknown at generation time.
+            const frozen=w.freeze?new Set(target.ids):null;
+            if((needsNphTemp||['nvt','npt','deform','cycle','shear','flow'].includes(kind))&&
+                context.frame.atoms.every((a,i)=>frozen?.has(context.plan.idsOk?Number(a.id):i+1)||
+                    a.velocity?.every(value=>Number(value)===0))){
+                const nph=kind==='nph';
+                report(null,nph?'zeroNphVelocity':'zeroBathVelocity','velocity',
+                    nph?'首段 NPH 的初速度全为零。请核对速度、重新赋速，或在该段指定压浴参考温度。':
+                        '可动原子速度全为零，控温目标不等于初速度。请检查是否需要重新赋速。',
+                    nph?'NPH starts with zero velocity on every mobile atom. Review initial velocities, reinitialize or set the stage barostat reference.':
+                        'All mobile velocities are zero. A thermostat target does not initialize velocities. Check whether to reinitialize.',
+                    repair('重新赋速一次','Initialize velocities once',{velocity:'create'}),!nph);
+            }
+        }
         if(create||w.stages.some(s=>s.swap||['gradient','langevin'].includes(s.kind)))
             validate(null,()=>w.seed=seed('seed',w.seed));
     }
@@ -798,9 +920,24 @@ export function validateWorkflow(context,propose=true){
         if(!s)continue;
         s.index=i;
         s.prefix='s'+String(i+1).padStart(2,'0')+'-'+s.kind;
+        if(s.box&&s.structure)report(i,'boxRuntimeData','structure',...context.modules.boxDataAdvice(s.prefix+'.data'),null,true);
         s.start=steps;
         if(isDynamics(s.kind)){
+            const startTime=duration;
             steps+=s.steps;duration+=s.steps*s.dt;
+            s.timing={startTime,endTime:duration,
+                thermo:sampledSteps(s.start,steps,s.thermo,{first:true,last:true}),
+                dump:sampledSteps(s.start,steps,s.dump,{first:true,last:s.dumpLast})};
+            if(directSamples(s))s.timing.samples=sampledSteps(s.start,steps,s.sample);
+            // ave/correlate can write an earlier block with zero lag counts.
+            for(const [name,acf] of [['heatWindows',s.correlation],['stressWindows',s.stressCorrelation]]){
+                if(acf)s.timing[name]=sampledSteps(acf.first,steps,acf.frequency);
+            }
+            if(s.averages){
+                const interval=s.sample*s.block;
+                const first=context.modules.firstAverageStep(s.start,s.sample,s.block,interval);
+                s.timing.averages=sampledSteps(first,steps,interval);
+            }
         }
         s.end=steps;
         stages.push(s);

@@ -8,8 +8,8 @@ import {tabularCurve} from './plot-data.mjs';
 import * as thermo from './lammps-thermo.mjs';
 import {stageAuditCard,heatAuditCard} from './lammps-wb11-view.mjs';
 import {exportProvenanceJSON} from './wb11-export-provenance.mjs';
-import {pressureSummary,pressureAt,pressureRows,principalPressureSummary,principalPressureAt,principalPressureRows} from './lammps-pressure.mjs';
-import {thermoEnvelope} from './lammps-rows.mjs';
+import {pressureOverview,pressureAt,pressureRows,principalPressureAt,principalPressureRows} from './lammps-pressure.mjs';
+import {thermoLineIndex,thermoPlot,uniqueThermoStep} from './lammps-rows.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
 import {lammpsDumpRunKey} from './lammps-session.mjs';
 import {observeCanvasResize} from './canvas-resize.mjs';
@@ -100,7 +100,10 @@ export function mountLammpsAnalysis(root, options) {
     const associations = new Map(options.state?.associations || []);
     const selections = new Map(options.state?.selections || []);
     const pressureChoices = new Map(), pressureCache = new WeakMap();
-    let rawReport=report, pressureStale=false;
+    let rawReport=report, logStale=false;
+    const logReady=()=>!disposed && !logStale && reading?.kind!=='log';
+    const canSaveLog=()=>logReady() && !saving && Boolean(onSaveDat);
+    const retryMessage=()=>tr('请重新读取日志。','Please read the log again.');
     report=thermo.mappedLammpsThermoReport(rawReport,mappings);
     const original = () => segment.mappingSource ?? segment;
     const key = () => segment && thermo.lammpsThermoRunKey(segment);
@@ -121,7 +124,8 @@ export function mountLammpsAnalysis(root, options) {
         onStateChange?.({run:key(),mappings:[...mappings].slice(-128),associations:[...associations].slice(-128),selections:[...selections].slice(-128)});
     }
     const hasKey = (key) => segment.columns.some(col => col.key === key);
-    const colLabel = col => col.unit ? col.name + ' (' + col.unit + ')' : col.name;
+    const colLabel = col => col.unit ? col.name + ' (' + col.unit + ')' :
+        col.unverifiedLabel || col.ambiguousTime ? col.name+tr('（原始列）',' (raw column)') : col.name;
     const stepKind = () => segment.kind === 'minimize' ? tr('迭代步', 'Iteration') : tr('步号', 'Step');
     const timeUnit = () => segment.columns.find(col => col.key === 'time')?.unit;
     const axisLabel = () => x === 'index' ? tr('记录序号', 'Record') : x === 'step' ? stepKind()
@@ -133,7 +137,7 @@ export function mountLammpsAnalysis(root, options) {
         segmentIndex = index;
         segment = report.segments[index];
         const saved=selections.get(key());
-        selected = saved?.line ? Math.max(0,segment.rows.findIndex(row=>row.line===saved.line)) : 0;
+        selected = saved?.line ? Math.max(0,thermoLineIndex(segment.rows,saved.line)) : 0;
         x = saved?.x==='index' || hasKey(saved?.x) && !(saved.x==='time' && segment.kind==='minimize') ? saved.x
             : hasKey('time') && segment.kind !== 'minimize' ? 'time' : hasKey('step') ? 'step' : 'index';
         y = Number.isInteger(saved?.y) && segment.columns[saved.y] ? saved.y : segment.columns.findIndex(col => col.key === 'temp');
@@ -175,7 +179,13 @@ export function mountLammpsAnalysis(root, options) {
                 frameProblem:match && match.status!=='matched',reading:Boolean(reading)});
         });
         review.className='review-results';
+        review.disabled=!logReady();
         if (report) actions.append(review);
+        if(options.onAudit){
+            const audit=button(tr('输出核查','Output checks'),'output-checks',options.onAudit);
+            audit.classList.add('rs-open-output-audit');
+            actions.append(audit);
+        }
         if (onRefreshLog) {
             const refresh=button(tr('刷新日志','Refresh log'),'refresh-log',()=>refreshLog(false));
             const reread=button(tr('完整重读','Full reread'),'reread-log',()=>refreshLog(true));
@@ -187,6 +197,13 @@ export function mountLammpsAnalysis(root, options) {
         if (onClose) actions.append(button(tr('关闭', 'Close'), 'close', onClose));
         header.append(actions);
         page.append(header);
+        if (logStale) {
+            const warning=role(node('p','output-check-warning',tr(
+                '日志刷新失败。当前为上次读取的结果，请重新读取后再导出。',
+                'Refresh failed. Showing the last snapshot. Read the log again to export.')),'pressure-stale');
+            warning.setAttribute('role','alert');
+            page.append(warning);
+        }
         if (reading) {
             const activity=node('div','la-read-status');
             controls.progressText=node('span','la-note');
@@ -233,21 +250,16 @@ export function mountLammpsAnalysis(root, options) {
         controls.canvas = role(node('canvas', 'la-plot'), 'plot');
         controls.canvas.setAttribute('aria-label', tr('所选热力学量的曲线', 'Selected thermodynamic series'));
         controls.canvas.onclick = event => {
-            if (!plot) return;
+            if (!plot || envelope?.source!==segment.rows || envelope.x!==x || envelope.y!==y) return;
             const fraction = ((event.clientX - controls.canvas.getBoundingClientRect().left) - plot.left) / plot.w;
             const target = plot.xmin + fraction * (plot.xmax - plot.xmin);
-            let best = -1, distance = Infinity;
-            for (const [i, row] of segment.rows.entries()) {
-                const px = rowX(row, i);
-                if (!Number.isFinite(px) || !Number.isFinite(row.values[y])) continue;
-                const d = Math.abs(px - target);
-                if (d < distance) { distance = d; best = i; }
-            }
+            const best=envelope.nearest(target);
             if (best >= 0) selectRow(best);
         };
         plotWidthControl(body,axes,tr);
         chart.append(axes, controls.canvas);
-        left.append(chart, recordCard(), pressureCard());
+        left.append(chart, recordCard());
+        if (!logStale) left.append(pressureCard());
         if(controls.caseLink)chart.append(controls.caseLink.bar);
         if (segment.summary?.length) {
             const detail = node('details', 'la-card');
@@ -302,7 +314,7 @@ export function mountLammpsAnalysis(root, options) {
         detail.ontoggle=()=>{if (detail===controls.detail) updateSource();};
         detail.append(controls.sourceLabel, controls.raw);
         container.append(nav, controls.values, detail);
-        controls.caseLink=options.caseLink?.controls(doc,()=>rowPoint('LAMMPS',segmentIndex+1,selected,segment?.rows[selected],
+        if (logReady()) controls.caseLink=options.caseLink?.controls(doc,()=>rowPoint('LAMMPS',segmentIndex+1,selected,segment?.rows[selected],
             {...options.caseVersion?.(),columns:segment?.columns}));
         return container;
     }
@@ -328,6 +340,10 @@ export function mountLammpsAnalysis(root, options) {
         const firstLine = row.line;
         const end = row.endLine ?? (segment.style === 'multi' ? Math.min(segment.rows[selected+1]?.line - 1 || segment.endLine, segment.endLine) : firstLine);
         controls.sourceLabel.textContent = tr('查看原文 · 第 ', 'View source · Line ') + firstLine;
+        if (!logReady()) {
+            controls.raw.textContent=logStale ? retryMessage() : tr('正在刷新日志…','Refreshing log…');
+            return;
+        }
         const last=Math.min(end,firstLine+24);
         const display=data=>data.map((line,i)=>(firstLine+i)+'  '+line).join('\n');
         if (lines) {controls.raw.textContent=display(lines.slice(firstLine-1,last));return;}
@@ -346,9 +362,9 @@ export function mountLammpsAnalysis(root, options) {
         const width=controls.canvas.clientWidth;
         if (!width || !segment) return;
         if (envelope?.source!==segment.rows || envelope.x!==x || envelope.y!==y || envelope.width!==width)
-            envelope={source:segment.rows,x,y,width,rows:thermoEnvelope(segment.rows,x,y,width)};
+            envelope={source:segment.rows,x,y,width,...thermoPlot(segment.rows,x,y,width)};
         plot = paintOutcarPlot(controls.canvas, {
-            rows: envelope.rows, axis: {label: axisLabel(), value: rowX},
+            ...envelope.selection(selected), axis: {label: axisLabel(), value: rowX},
             curves: [{unit: segment.columns[y].unit || '', color: plotColors[0], value: row => row.values[y]}],
             active: rowX(segment.rows[selected], selected),
             breakBefore: (row, prev) => row.breakBefore || (x !== 'index' && row[x] < prev[x])
@@ -363,8 +379,6 @@ export function mountLammpsAnalysis(root, options) {
         return refreshMatch();
     }
     function pressureCard() {
-        if (pressureStale) return role(node('p','output-check-warning',tr(
-            '日志刷新失败。请重新读取日志后再核对压力。','Log refresh failed. Retry the read to check pressure.')),'pressure-stale');
         const box = role(node('section','output-check-panel la-pressure'),'pressure');
         const run = segment, runKey = key();
         const known = run.dimension===2 || run.dimension===3;
@@ -381,8 +395,8 @@ export function mountLammpsAnalysis(root, options) {
             : field(tr('此段维数（手动）','Segment dimension (manual)'),selector));
         const totals = role(node('p','output-check-note'),'pressure-counts');
         const details = node('details','la-pressure-details');
-        const detailLabel = role(node('summary','',tr('各列有限读数与主压力计算依据',
-            'Finite readings and principal pressure method')),'pressure-details');
+        const detailLabel = role(node('summary','',tr('列覆盖与主压力算法',
+            'Columns and principal pressure method')),'pressure-details');
         const coverage = node('div','output-check-grid la-pressure-coverage');
         const counts = node('p','output-check-note');
         details.append(detailLabel,coverage,node('p','output-check-note',tr(
@@ -404,7 +418,7 @@ export function mountLammpsAnalysis(root, options) {
         });
         const save = controls.pressureSave = button(tr('另存核对表 .dat','Save check table .dat'),'pressure-export',
             ()=>savePressure(run,summary));
-        save.disabled = !onSaveDat || saving || reading?.kind==='log';
+        save.disabled = !canSaveLog();
         actions.append(jump,units,save);
         const feedback = controls.pressureFeedback = role(node('p','output-check-note'),'pressure-feedback');
         feedback.setAttribute('role','status');
@@ -425,10 +439,13 @@ export function mountLammpsAnalysis(root, options) {
         principalActions.append(line,maximum,download);
         const report = controls.principalFeedback = role(node('p','output-check-note'),'principal-feedback');
         report.setAttribute('role','status');
-        box.append(heading,totals,info,current,reason,actions,feedback,node('p','output-check-note',tr(
-            '差值 = 同行对角均值 − Press。输出精度和压力计算设置可能影响差值，仅供核对，不判定计算对错。',
-            'Δ = diagonal mean − Press on the same row. Printed precision and pressure settings can affect Δ. This is not a pass/fail test.')),
-            subhead,values,blocked,principalActions,report,details);
+        const deltaNote=()=>tr('Δ 为同一行的对角均值减 Press。打印精度和压力计算设置都可能影响差值，仅凭 Δ 无法判断计算对错。',
+            'Δ is the diagonal mean minus Press on the same row. Printed precision and pressure settings can affect Δ. It cannot establish whether the calculation is correct.');
+        const deltaHelp=win.rdtReading?.hint(tr('Δ 仅供核对','Δ · no pass/fail verdict'),deltaNote);
+        if(deltaHelp)heading.append(deltaHelp);
+        box.append(heading,totals,info,current,reason,actions,feedback);
+        if(!deltaHelp)box.append(node('p','output-check-note',deltaNote()));
+        box.append(subhead,values,blocked,principalActions,report,details);
         let summary;
         const reasonText = code => pressureReasons[code] ? tr(...pressureReasons[code]) : code;
         function escape(detail,target) {
@@ -483,7 +500,7 @@ export function mountLammpsAnalysis(root, options) {
             // Cache immutable snapshots, never the display envelope or the sampled curve.
             const cached = pressureCache.get(run);
             summary = cached?.dimension===(dimension ?? null) && cached.total===run.rows.length
-                ? cached : {...pressureSummary(run,{dimension}),principal:principalPressureSummary(run,{dimension})};
+                ? cached : pressureOverview(run,{dimension});
             pressureCache.set(run,summary);
             const {total,valid,compared,components,maxAbsDiff:peak} = summary;
             totals.textContent = tr('本段有效均值 ','Valid means ')+valid+'/'+total+
@@ -528,14 +545,12 @@ export function mountLammpsAnalysis(root, options) {
     }
     function setSaving(active) {
         saving=active;
-        if (controls.save) controls.save.disabled=saving || !onSaveDat;
-        if (controls.provenance) controls.provenance.disabled=saving || !onSaveDat;
-        for (const action of [controls.pressureSave,controls.principalSave]) {
-            if (action) action.disabled=saving || !onSaveDat || reading?.kind==='log';
+        for (const action of [controls.save,controls.provenance,controls.pressureSave,controls.principalSave]) {
+            if (action) action.disabled=!canSaveLog();
         }
     }
     async function savePressure(run,summary,principal=false) {
-        if (saving || !onSaveDat || !summary || run!==segment || disposed || pressureStale || reading?.kind==='log') return;
+        if (!canSaveLog() || !summary || run!==segment) return;
         setSaving(true);
         const feedback = principal ? controls.principalFeedback : controls.pressureFeedback;
         const current=()=>!disposed && segment===run && pressureCache.get(run)===summary && feedback.isConnected;
@@ -623,7 +638,8 @@ export function mountLammpsAnalysis(root, options) {
         const mode = select('export-mode', [['curve', tr('当前曲线和横轴', 'Plotted columns')], ['all', tr('此段全部列', 'All columns in segment')]], exportMode,
             value => { exportMode = value; });
         const save = button(tr('导出 .dat', 'Export .dat'), 'export', async () => {
-            if (saving) return;
+            if (!canSaveLog()) return;
+            const run=segment;
             setSaving(true);
             try {
                 const xCol = segment.columns.findIndex(col => col.key === x);
@@ -634,12 +650,13 @@ export function mountLammpsAnalysis(root, options) {
                 const data = notes + thermo.exportLammpsDat(segment, cols, {sourceName});
                 const file = sourceName.split(/[\\/]/).at(-1) || 'lammps';
                 const result = await onSaveDat(file + '-segment-' + segment.id + '.dat', data);
-                if (result !== false && !result?.cancelled) notice(()=>tr('已导出所选运行段。','Selected segment exported.'));
-            } catch (err) { notice(err.message); }
+                if (run===segment && logReady() && result!==false && !result?.cancelled)
+                    notice(()=>tr('已导出所选运行段。','Selected segment exported.'));
+            } catch (err) { if (run===segment && logReady()) notice(err.message); }
             finally { setSaving(false); }
         });
         const separate=button(tr('单独导出来源记录','Export provenance separately'),'export-provenance',async()=>{
-            if(saving||!onSaveDat)return;
+            if(!canSaveLog())return;
             const run=segment, file=sourceName.split(/[\\/]/).at(-1) || 'lammps';
             const xCol=run.columns.findIndex(col=>col.key===x);
             const cols=exportMode==='all'?undefined:[...new Set([xCol,y].filter(i=>i>=0))];
@@ -647,22 +664,22 @@ export function mountLammpsAnalysis(root, options) {
             setSaving(true);
             try {
                 const result=await onSaveDat(file+'-segment-'+run.id+'-provenance.json',json);
-                if(run===segment&&!disposed)notice(()=>result===false||result?.cancelled?
+                if(run===segment&&logReady())notice(()=>result===false||result?.cancelled?
                     tr('已取消来源记录。','Provenance save cancelled.'):tr('已导出独立来源记录。','Separate provenance exported.'));
-            } catch(err){if(run===segment&&!disposed)notice(err.message);}
+            } catch(err){if(run===segment&&logReady())notice(err.message);}
             finally {setSaving(false);}
         });
         controls.provenance=separate;
-        separate.disabled=saving||!onSaveDat;
+        separate.disabled=!canSaveLog();
         controls.save = save;
-        save.disabled = saving || !onSaveDat;
+        save.disabled = !canSaveLog();
         const studio=figureStudioButton(doc,()=>{
             const column=segment.columns[y];
             const run=segment,trajectory=source,id=trajectoryId,units=trajectoryUnits;
             const boardFrame=trajectory&&id!==null&&trajectory.format!=='lammps-data'?async(ci,i,signal)=>{
                 const row=run.rows[i];
                 if(ci!==0||!row||trajectory!==source||disposed||signal.aborted||!Number.isSafeInteger(row.step)||
-                    run.rows.some((r,k)=>k!==i&&r.step===row.step))return;
+                    uniqueThermoStep(run.rows,row.step)!==i)return;
                 const match=await trajectory.matchLammpsRecord(id,{step:row.step,time:row.time,units:run.units,
                     timeTolerance:row.timeTolerance,trajectoryUnits:units});
                 if(match.status!=='matched'||trajectory!==source||signal.aborted)return;
@@ -673,15 +690,16 @@ export function mountLammpsAnalysis(root, options) {
             return {boardFrame,analysisProvenance:{...provenance([...new Set([segment.columns.findIndex(col=>col.key===x),y])]),y:{unit:column.unit}},title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
                 curves:[tabularCurve(segment.rows,rowX,row=>row.values[y],{label:column.name,color:plotColors[0]})]};
         },options.onSaveChart);
+        studio.disabled=!logReady();
         const equil=button(tr('MD 平衡性检查','MD equilibration checks'),'equilibration',()=>{
             const current=segment;
             mdStudy=openLogStudy(doc,{engine:'LAMMPS',path:sourceName,segment:current.id,run:current,rows:current.rows,
-                column:y,note:notice,unverified:current.kind!=='md',saveChart:options.onSaveChart,
+                column:y,axisKey:x,note:notice,unverified:current.kind!=='md',saveChart:options.onSaveChart,
                 save:onSaveDat && ((k,text)=>onSaveDat('lammps-'+current.id+'-'+k+'.dat',text)),
                 locate:i=>{if(current===segment && !disposed)selectRow(i);}});
         });
         equil.dataset.mdLog='lammps';
-        equil.hidden=segment.kind==='minimize';equil.disabled=segment.rows.length<3;
+        equil.hidden=segment.kind==='minimize';equil.disabled=!logReady() || segment.rows.length<3;
         box.append(field(tr('列范围','Columns'), mode), save,separate,studio,equil);
         return box;
     }
@@ -763,7 +781,7 @@ export function mountLammpsAnalysis(root, options) {
         if (!pendingMatch) return;
         const row = segment.rows[selected];
         try {
-            const repeated=Number.isSafeInteger(row.step) && segment.rows.some((item,i)=>i!==selected && item.step===row.step);
+            const repeated=Number.isSafeInteger(row.step) && uniqueThermoStep(segment.rows,row.step)!==selected;
             const result = repeated ? {status:'ambiguous-step'} : await source.matchLammpsRecord(trajectoryId,{step:row.step,time:row.time,units:segment.units,
                 timeTolerance:row.timeTolerance,trajectoryUnits});
             if (disposed || token !== generation) return;
@@ -810,7 +828,7 @@ export function mountLammpsAnalysis(root, options) {
                 selections.clear();
                 associations.clear();
             }
-            pressureStale=false;
+            logStale=false;
             rawReport=next.report;
             report=thermo.mappedLammpsThermoReport(rawReport,mappings);
             lines=next.text?.split(/\r\n|\n|\r/);
@@ -831,7 +849,7 @@ export function mountLammpsAnalysis(root, options) {
             persist();
         } catch (err) {
             if (reading===job) {
-                if (!signal.aborted) pressureStale=true;
+                if (!signal.aborted) logStale=true;
                 notice(signal.aborted ? tr('已取消读取。','Read canceled.') : err.message);
             }
         } finally {endRead(job);}
@@ -843,7 +861,7 @@ export function mountLammpsAnalysis(root, options) {
         persist();
     }
     async function choose(preferred,columns) {
-        if (!onChooseStructure || reading?.kind==='log' || disposed || opening) return;
+        if (!onChooseStructure || !logReady() || opening) return;
         const requestKey=key();
         const {job,signal,progress}=startRead('structure');
         let next;
@@ -867,7 +885,7 @@ export function mountLammpsAnalysis(root, options) {
         } finally { if (next && next !== source) await closeSource(next); endRead(job); }
     }
     async function open(index) {
-        if (!source || opening || reading || !Number.isInteger(index)) return;
+        if (!logReady() || !source || opening || reading || !Number.isInteger(index)) return;
         opening = true;
         renderStructure();
         const run=segments.find(item=>item.id===trajectoryId);
@@ -876,6 +894,7 @@ export function mountLammpsAnalysis(root, options) {
         finally { opening = false; if (!disposed) renderStructure(); }
     }
     async function focusFrame(target) {
+        if (!logReady()) return;
         if(target?.kind==='case-record'){
             let idx=target.run-1;
             if(disposed || !report?.segments?.length)return options.caseLink?.missing();
@@ -887,7 +906,7 @@ export function mountLammpsAnalysis(root, options) {
                 // A verified column mapping can split the viewed thermo segment.
                 const hits=[];
                 if(target.line!=null)for(const [run,s] of candidates.entries()){
-                    const j=s.rows.findIndex(r=>r.line===target.line);
+                    const j=thermoLineIndex(s.rows,target.line);
                     if(j>=0 && matchesPoint(target,actual({run,index:j})))hits.push([run,j]);
                 }
                 if(hits.length!==1)return options.caseLink?.missing();
@@ -918,17 +937,17 @@ export function mountLammpsAnalysis(root, options) {
         await switchSegment(index);
         if (disposed || key()!==target.runKey) return;
         const priorSource=source, priorRun=trajectoryId, ticket=generation;
-        const candidates=segment.rows.map((row,i)=>row.step===target.step ? i : -1).filter(i=>i>=0);
-        if (candidates.length===1 && priorSource?.path===target.path && priorRun!==null &&
+        const candidate=uniqueThermoStep(segment.rows,target.step);
+        if (candidate>=0 && priorSource?.path===target.path && priorRun!==null &&
             lammpsDumpRunKey(segments.find(run=>run.id===priorRun))===target.dumpRun) {
-            const row=segment.rows[candidates[0]];
+            const row=segment.rows[candidate];
             const evidence=await priorSource.matchLammpsRecord(priorRun,{...row,units:segment.units,trajectoryUnits});
             if (!disposed && generation===ticket && priorSource===source && key()===target.runKey && trajectoryId===priorRun &&
                 evidence.status==='matched' && evidence.index===target.ordinal) {
                 const frame=await priorSource.frame(evidence.index);
                 if (!disposed && generation===ticket && priorSource===source && key()===target.runKey && trajectoryId===priorRun &&
                     frame.time===target.time && frame.sourceUnits===target.sourceUnits) {
-                    selectRow(candidates[0]);return;
+                    selectRow(candidate);return;
                 }
             }
         }
@@ -938,6 +957,7 @@ export function mountLammpsAnalysis(root, options) {
         const box = controls.structure;
         if (!box || disposed) return;
         box.replaceChildren();
+        if (logStale) {box.append(node('p','la-note',retryMessage()));return;}
         const pick = button(source ? tr('更换结构文件','Change structure file') : tr('关联 dump 或 data','Link dump or data'), 'choose-structure', ()=>choose());
         pick.disabled = Boolean(reading) || opening || !onChooseStructure;
         const actions=node('div','la-header-actions');

@@ -38,7 +38,7 @@ module.exports=async({cdp,wait,nav,assert,button,click,clickText,set,atomTableTa
         },height,layers);
         await wait('synthetic slab','document.querySelector(".swb-frame-label")?.textContent.includes("'+2*layers.length+' 个原子")');
         await click('[data-work-tool=atoms]');await set('显示原子序号','global');
-        await set('投影','orthographic');await set('定向观察','1');await button('适应窗口');await enter();
+        await set('投影','orthographic');await set('从哪边看','1');await cdp.eval('document.querySelector("[data-apply-view]").click()');await button('适应窗口');await enter();
     };
     const close=async()=>{
         assert.ok(await call(()=>{

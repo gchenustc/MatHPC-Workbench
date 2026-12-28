@@ -4,7 +4,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     const catalog=await import('../web/interface/feature-catalog.mjs');
     const {buildWorkspaceToolGroups}=await import('../web/interface/workspace-tool-groups.mjs');
     const rows=catalog.featureGroups.flatMap(g=>g.items),expected=rows.map(row=>row.id).sort();
-    assert.equal(expected.length,184,'128 original catalog rows, 55 CP2K lab tools and the energy calculator');
+    assert.equal(expected.length,191,'current catalog including coordination, displacement, path tracking and event analysis');
     const model=buildWorkspaceToolGroups(rows);
     const inputRow='vasp-native-kspacing';
     const inputSub=model.groups.find(g=>g.id==='inputs').subgroups.find(g=>g.id!=='all'&&g.rows.some(r=>r.id===inputRow));
@@ -93,6 +93,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 await realClick(reset);await resultScope('all','all');
             });
             assert.deepEqual(await allShown(),expected);
+            if(await cdp.eval("document.querySelector('#featureFilterPanel').hidden"))await realClick('[data-feature-filters]');
             const legacy=catalog.featureGroups.find(g=>g.items.some(row=>row.id===inputRow)).id;
             await realClick('.fc-filters [data-category="'+legacy+'"]');
             await realClick(primary('inputs'));await realClick(secondary(inputSub.id));
@@ -204,5 +205,5 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     });
     await confirmTarget('Home subbar');
     assert.deepEqual(cdp.errors,[]);
-    console.log('PASS WB12 catalog: 128 unchanged ids, calculator and 55 CP2K lab tools, old filters/favorites/compare/views, task+axis, actual VASP routes, no browse I/O, 390px bilingual');
+    console.log('PASS WB12 catalog: ' + expected.length + ' unique entries including atomic paths and 55 CP2K lab tools, old filters/favorites/compare/views, task+axis, actual VASP routes, no browse I/O, 390px bilingual');
 };

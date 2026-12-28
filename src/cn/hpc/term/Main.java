@@ -41,6 +41,6 @@ public final class Main {
                 }
             } catch (Exception ignored) {}
         }
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> { ssh.close(); server.stop(); }));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { bridge.closeTerminals(); ssh.close(); server.stop(); }));
     }
 }

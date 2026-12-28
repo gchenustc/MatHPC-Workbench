@@ -40,6 +40,107 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
             openStructureWindow:async(_server,path,mode,focus)=>{fixture.opened.push([path,mode,focus]);return false;}
         });
     })+')()');
+    // Each dedicated entry can be tested without resizing the window.
+    const entry=[
+        ['STRAIN','strain','晶型加速','局部晶型与应变','CNA acceleration','Local order and strain'],
+        ['MSD','msd','斜晶胞位移','MSD 与扩散系数','triclinic MSD','MSD and diffusion'],
+        ['RDF','rdf','分箱加速','RDF 与配位统计','RDF acceleration','RDF and coordination'],
+        ['NETWORK','network','键寿命','结构网络与演化','bond lifetime','Structure networks and evolution'],
+        ['HYDROGEN','hbond','氢键占据率','氢键分析','H-bond','Hydrogen-bond analysis'],
+        ['ATOM_COORDINATION','atom-coordination','逐原子配位数','逐原子配位数','per-atom coordination','Per-atom coordination numbers'],
+        ['DISPLACEMENT','displacement','逐原子位移','相对参考帧位移','per-atom displacement','Displacement from reference frame'],
+        ['PATHS','paths','迁移路径','原子迁移轨迹线','atom tracking','Atomic migration paths'],
+        ['EVENTS','events','接触事件','轨迹事件与局部几何','contact events','Trajectory events and local geometry'],
+        ['SHELL','solvent-shell','驻留时间','溶剂壳层交换与驻留','residence time','Solvent shell exchange and residence']
+    ].find(([key])=>process.env['RDT_'+key+'_ENTRY_ONLY']==='1');
+    if(entry){
+        const [,featureId,queryZh,titleZh,queryEn,titleEn]=entry,term=featureId==='hbond'?'hbond':queryZh;
+        const panel=['atom-coordination','displacement'].includes(featureId) ? '[data-work-panel=selection][open]' : '[data-work-panel='+(featureId==='strain'?'environment':featureId)+'].is-current-task[open]';
+        const queries=[[queryZh,'zh-CN',titleZh],[queryEn,'en',titleEn]];
+        for(const [query,language,title] of queries){
+            await cdp.eval('window.rdtLocale.setLanguage('+q(language)+')');
+            if(['solvent-shell','events','network','strain','rdf','msd','paths','displacement','atom-coordination'].includes(featureId)){
+                const english=language==='en';
+                if(featureId==='network' || featureId==='strain' || featureId==='msd'){
+                    await find(featureId==='msd' ? (english?'multi-origin MSD':'多起点 MSD') :
+                        featureId==='network' ? (english?'skew cell bonds':'斜晶胞成键') :
+                        (english?'segmented local order':'晶型分段'));
+                    await wait('specialized '+featureId+' shortcut','document.querySelector("#quickOptions strong")?.textContent==='+q(title));
+                    await key('Escape',27);
+                    await wait('search closed','!document.querySelector(".rdt-quick[open]")');
+                }
+                await find(featureId==='strain' ? (english?'local strain acceleration':'局部应变加速') :
+                    featureId==='atom-coordination' ? (english?'coordination histogram':'配位数直方图') :
+                    featureId==='displacement' ? (english?'accelerated displacement':'位移加速') :
+                    featureId==='paths' ? (english?'accelerated paths':'路径加速') :
+                    featureId==='msd' ? (english?'accelerated MSD':'MSD 加速') :
+                    featureId==='rdf' ? (english?'triclinic RDF':'斜晶胞分箱') :
+                    featureId==='network' ? (english?'bond prefilter':'成键筛选') :
+                    featureId==='events' ? (english?'accelerated coordination':'配位加速') :
+                    (english?'accelerated shell':'批量判定'));
+                if(featureId==='events' || featureId==='solvent-shell'){
+                    await wait('original '+featureId+' shortcut','document.querySelector("#quickOptions strong")?.textContent==='+q(title));
+                    await key('Escape',27);
+                    await wait('search closed','!document.querySelector(".rdt-quick[open]")');
+                    await find(featureId==='events' ? (english?'triclinic coordination':'斜晶胞配位') :
+                        (english?'triclinic shell':'斜晶胞壳层'));
+                }
+                await wait('accelerated '+featureId+' shortcut','document.querySelector("#quickOptions strong")?.textContent==='+q(title));
+                await key('Escape',27);
+                await wait('search closed','!document.querySelector(".rdt-quick[open]")');
+            }
+            await find(query);
+            await wait('dedicated '+featureId+' entry '+query,'document.querySelector("#quickOptions strong")?.textContent==='+q(title));
+            const picked=await cdp.eval('fixture.picks.length');
+            assert.equal(picked,language==='en'?1:0,'typing in the palette does not read files');
+            await key('Enter',13);
+            await visible(panel);
+            if(featureId==='atom-coordination'){
+                await visible(panel+' .swb-toolbar input[type=number][min="0"][step="any"]');
+                assert.equal(await cdp.eval('[...document.querySelectorAll('+q(panel+' select')+')].some(s=>s.value==="coordination")'),true);
+                assert.equal(await cdp.eval('document.querySelector(".swb-coordination-result").hidden'),true,'entry never starts an analysis');
+            }
+            if(featureId==='displacement'){
+                await visible(panel+' .swb-toolbar input[type=number][min="1"]');
+                assert.equal(await cdp.eval('[...document.querySelectorAll('+q(panel+' select')+')].some(s=>s.value==="displacement")'),true);
+                assert.equal(await cdp.eval('document.querySelector(".swb-displacement-result").hidden'),true,'entry never starts an analysis');
+            }
+            assert.deepEqual(await cdp.eval('fixture.opened.at(-1)'),['/XDATCAR','structure',{kind:'catalog',featureId}]);
+            assert.equal(await cdp.eval('fixture.picks.length'),picked+1);
+            await close();
+        }
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN");fixture.choice="multiple"');
+        await click('#sidebar [data-nav=features]');
+        await visible('#featureSearch');
+        if(featureId==='atom-coordination'){
+            await click('.rdt-features button[data-workspace-group=structure]');
+            await click('.rdt-features button[data-workspace-subgroup=edit]');
+            await visible('[data-feature=atom-coordination] summary');
+            assert.equal(await cdp.eval('fixture.opened.length'),2,'group browsing does not open files');
+        }
+        if(['displacement','paths','events'].includes(featureId)){
+            await click('.rdt-features button[data-workspace-group=structure]');
+            const motion='.rdt-features button[data-workspace-subgroup=motion]';
+            await visible(motion);await click(motion);
+            await visible('[data-feature=displacement] summary');
+            await visible('[data-feature=paths] summary');
+            await visible('[data-feature=events] summary');
+            assert.equal(await cdp.eval('fixture.opened.length'),2,'group browsing does not open files');
+        }
+        await cdp.eval('(()=>{const node=document.querySelector("#featureSearch");node.value='+q(term)+';node.dispatchEvent(new Event("input",{bubbles:true}));})()');
+        await visible('[data-feature='+featureId+'] summary');
+        await click('[data-feature='+featureId+'] summary');
+        await click('[data-feature='+featureId+'] button');
+        await visible('[data-local-feature='+featureId+']');await listed(2);
+        assert.equal(await cdp.eval('fixture.opened.length'),2);
+        await open('XDATCAR');await visible(panel);
+        assert.deepEqual(await cdp.eval('fixture.opened.at(-1)[2]'),{kind:'catalog',featureId});
+        await close();
+        assert.deepEqual(await cdp.eval('fixture.picks'),['files','files','files']);
+        assert.equal(await cdp.eval('fixture.saves.length+fixture.archives.length'),0);
+        console.log('PASS: Chinese/English Ctrl+K and catalog → file selection → '+featureId+', no writes');
+        return;
+    }
     // The Local toolbar is UI-only: language switches and container resizing
     // must not remount the controls, reopen a file or change the selected folder.
     await cdp.eval('fixture.originalToolbar=document.querySelector(".local-toolbar");true');
@@ -103,16 +204,17 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
     }
     assert.deepEqual(await cdp.eval('fixture.picks'),[]);
     console.log('Local toolbar: live language switching, five widths, stale command and direct tool launches passed.');
-    for(const term of ['NEP89','MatterSim']){
+    for(const term of ['NEP89','MatterSim','查看计划','barostat interval']){
         await find(term);
-        assert.match(await cdp.eval('document.querySelector("#quickOptions strong").textContent'),/能量与力计算器/);
+        assert.match(await cdp.eval('document.querySelector("#quickOptions strong").textContent'),/通用势计算工作台/);
         await key('Enter',13);
-        await visible('.swb-energy-open');
-        assert.deepEqual(await cdp.eval('fixture.opened.at(-1)'),['/XDATCAR','structure',{kind:'catalog',featureId:'energy-calculator'}]);
+        await visible('.pw-workbench[open] [data-rs=task]');
+        assert.equal(await cdp.eval('document.querySelector(".pw-workbench [data-rs=calculate]").disabled'),true);
         assert.equal(await cdp.eval('!!document.querySelector(".ec-dialog") || fixture.saves.length+fixture.archives.length>0'),false);
-        await close();
+        await click('.pw-workbench[open] [data-rs=close]');
+        await wait('standalone workbench closes','!document.querySelector(".pw-workbench[open]")');
     }
-    assert.equal(await cdp.eval("fixture.picks.length"),2);
+    assert.equal(await cdp.eval("fixture.picks.length"),0,'Opening the standalone workbench does not read a structure');
     await cdp.eval('fixture.opened=[];fixture.picks=[];true');
     await find('XRD');
     assert.deepEqual(await cdp.eval('fixture.picks'),[]);
@@ -142,6 +244,14 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
     await close();
     await cdp.eval('fixture.choice="many"');
     await click('#sidebar [data-nav=features]');
+    const beforeQueue=await cdp.eval('fixture.picks.length');
+    await visible('[data-feature=potential-jobs] summary');
+    await click('[data-feature=potential-jobs] summary');
+    await click('[data-feature=potential-jobs] button');
+    await visible('.pw-workbench[open] [data-rs=pw-jobs][aria-current=page]');
+    assert.equal(await cdp.eval('fixture.picks.length'),beforeQueue,'Queue opens without selecting a structure');
+    await click('.pw-workbench[open] [data-rs=close]');
+    await wait('queue closed','!document.querySelector(".pw-workbench[open]")');
     await visible('[data-feature=powder-xrd] summary');
     await click('[data-feature=powder-xrd] summary');
     await click('[data-feature=powder-xrd] button');
@@ -197,6 +307,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
                 await key('Escape',27);
                 assert(await cdp.eval('document.activeElement.id==="featureSearch" && !document.activeElement.value'));
                 assert.deepEqual(await cdp.eval(allIds),beforeSearch);
+                if(await cdp.eval("document.querySelector('#featureFilterPanel').hidden"))await click('[data-feature-filters]');
                 await click('[data-category=model]');
                 await cdp.eval('document.querySelector("#featureSearch").focus()');
                 await cdp.send('Input.insertText',{text:'RDF'});
@@ -220,7 +331,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
                     })+')()');
                     assert.deepEqual(state,[true,'RDF',1,2,'trajectory',true,
                         choice==='en'?'Trajectories and MD · 1 feature':'轨迹与动力学 · 1 项功能',true,1,'rdf',true,
-                        choice==='en'?'RDF, coordination and hydrogen bonds':'RDF、配位与氢键',choice==='en'?'1 feature':'1 项功能',true],
+                        choice==='en'?'RDF and coordination':'RDF 与配位统计',choice==='en'?'1 feature':'1 项功能',true],
                         choice+' '+width+'px: relabel without losing the search, category, keyboard selection or card');
                 }
                 await key('Escape',27);
@@ -342,6 +453,24 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
     await cdp.eval('fixture.choice="one"');
     for(const [engine,lang,term,where] of [
         ['lammps','en','LAMMPS read_data','quick'],
+        ['cp2k','zh-CN','CP2K 分段预览','quick'],
+        ['cp2k','zh-CN','CP2K 默认输出名','quick'],
+        ['cp2k','zh-CN','CP2K PDOS 输出语法','quick'],
+        ['cp2k','en','CP2K PDOS syntax','features'],
+        ['lammps','en','LAMMPS resume checks','quick'],
+        ['lammps','zh-CN','LAMMPS 续算检查','features'],
+        ['cp2k','en','CP2K output names','features'],
+        ['vasp','zh-CN','VASP 分段续算','quick'],
+        ['vasp','zh-CN','VASP TMPCAR','quick'],
+        ['vasp','zh-CN','VASP 动能密度','features'],
+        ['vasp','en','VASP TAUCAR','quick'],
+        ['lammps','zh-CN','LAMMPS 阶段草稿','quick'],
+        ['lammps','en','LAMMPS switch modules','features'],
+        ['vasp','en','VASP partial charge','features'],
+        ['vasp','en','VASP stage handoff','features'],
+        ['lammps','en','LAMMPS resume script','quick'],
+        ['cp2k','en','CP2K reorder stages','features'],
+        ['lammps','zh-CN','轨迹末帧','features'],
         ['vasp','zh-CN','VASP 5.4.4','features'],
         ['cp2k','en','','local']
     ]){
@@ -350,7 +479,12 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
         const picks=await cdp.eval('fixture.picks.length');
         if(where==='quick'){
             await find(term);
-            assert.match(await cdp.eval(currentCommand),/Generate LAMMPS input/);
+            const label={
+                cp2k:['生成与比较 CP2K 输入','Build and compare CP2K inputs'],
+                vasp:['生成 VASP 输入','Generate VASP inputs'],
+                lammps:['生成 LAMMPS 输入','Generate LAMMPS input']
+            }[engine][lang==='en'?1:0];
+            assert.equal(await cdp.eval(currentCommand),label,term);
             assert.equal(await cdp.eval('fixture.picks.length'),picks);
             await key('Enter',13);
         }else if(where==='features'){
@@ -422,7 +556,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
                     return hint?.getClientRects().length ? hint.textContent.trim() : '';
                 })+')('+q(homeResults)+')');
                 const title=await cdp.eval('document.querySelector('+q(homeResults)+').title');
-                for(const token of ['VASP','CP2K','LAMMPS'])assert.ok(title.includes(token),lang+' overview title missing '+token);
+                for(const token of ['VASP','CP2K','LAMMPS','HILLS'])assert.ok(title.includes(token),lang+' overview title missing '+token);
                 assert.match(hint,en?/compar.*therm/i:/对比算例.*热修正/);
                 if(en)assert.doesNotMatch(title+hint,/[\u4e00-\u9fff]/u);
                 await widthCheck(homeResults);
@@ -436,13 +570,22 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
                     'document.querySelector("#localOpenOutputHint").textContent,'+
                     'document.querySelector("[data-local-direct=localOpenOutput]").title]');
                 assert.deepEqual(local.slice(0,2),[hint,title],'overview and local result entry share the concise guidance');
-                for(const token of ['VASP','CP2K','LAMMPS'])assert.ok(local[2].includes(token),lang+' output tooltip missing '+token);
+                for(const token of ['VASP','CP2K','LAMMPS','HILLS'])assert.ok(local[2].includes(token),lang+' output tooltip missing '+token);
                 assert.equal(local[2],local[3],'the launcher detail and shortcut tooltip share the same instructions');
                 assert.match(local[2],en?/preview/i:/预览/);
                 await widthCheck(resultHub);
                 assert.deepEqual(await cdp.eval('[...document.querySelectorAll("#localResultsHub[open] .local-hub-action")].map(n=>n.id)'),
-                    ['localOpenOutput','localCompareCases','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn']);
+                    ['localOpenOutput','localPotentialResults','localCompareCases','localOutputAudit','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn']);
                 await key('Escape',27);await wait('dismissed result hub','!document.querySelector("#localResultsHub[open]")');
+                await click('#sidebar [data-nav=home]');
+                await visible('#home-tool-tab-results');await click('#home-tool-tab-results');
+                await visible('#homeOutputChecks');await click('#homeOutputChecks');
+                await visible('dialog.rs-output-audit[open]');
+                assert.equal(await cdp.eval('fixture.picks.length'),picks,'checks only read files on demand');
+                assert.equal(await cdp.eval('document.querySelector(".rs-output-audit").innerText.includes('+q(en?'Output checks':'输出核查')+')'),true);
+                await widthCheck('dialog.rs-output-audit[open]');
+                await key('Escape',27);
+                await wait('dismissed checks','!document.querySelector(".rs-output-audit[open]")');
             }finally{
                 await cdp.eval('db.servers=fixture.savedServerList;delete fixture.savedServerList');
             }

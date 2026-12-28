@@ -1,4 +1,5 @@
 import {mountViewport} from './visual/viewport.mjs';
+import {researchUI} from './research-ui.mjs';
 import {prepareCp2kNeb,buildCp2kNeb,cp2kNebProfile} from './cp2k-neb.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 
@@ -26,6 +27,7 @@ function controls(parent,title) {
 const f=value=>Number.isFinite(value) ? String(Number(value.toPrecision(8))) : '—';
 
 export function openCp2kNebBuilder(parent,{start,settings,loadEndpoint,saveArchive}) {
+  const {tr}=researchUI(parent.ownerDocument);
   const {el,button,field,select,fields,input,dialog,body}=controls(parent,'生成 CP2K NEB 项目');
   const endpoint=input('text',{placeholder:'终点结构文件名或服务器绝对路径'});
   const confirmed=input('checkbox'), inheritCell=input('checkbox'), minimum=input('checkbox',{checked:true});
@@ -89,7 +91,7 @@ export function openCp2kNebBuilder(parent,{start,settings,loadEndpoint,saveArchi
         processors:processCount.valueAsNumber,constraintBasis:settings.constraintBasis});
       const result=await saveArchive(settings.options.project+'-neb.zip',packageData.files);
       if (!disposed) status.textContent=result?.cancelled ? '已取消保存。' : '已保存 NEB 输入及全部图像。';
-    } catch(error) {if (!disposed) status.textContent=error.message;}
+    } catch(error) {if (!disposed) status.textContent=error.english ? tr(error.message,error.english) : error.message;}
     finally {if (!disposed) {busy=false;save.disabled=!plan;}}
   }
   endpoint.addEventListener('input',()=>{save.disabled=lastType!==endpoint.value.trim() || !plan;});

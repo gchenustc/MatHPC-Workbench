@@ -42,8 +42,21 @@ module.exports=async ctx=>{
         await set('basis','normal');assert.match(await description(),/21 \/ 81/);
         await set('v2',0);assert.match(await description(),/不能同时/);
         await set('v2',1);await set('basis','hkl');await shot('slice-zh');
-        await set('guide',false);await tool('annotations');
-        const add=async(kind,label,points,opts={})=>{
+        await set('guide',false);await tool('annotations');await settle();
+// The fixture's central silicon is slightly off-centre after auto-fit.
+// Locate its warm beige pixels within the middle cell of the 3×3 Si grid.
+const centre=await exec(()=>{
+ const c=document.querySelector('.swb-canvas'),w=c.width,h=c.height;
+ const pixels=c.getContext('2d').getImageData(0,0,w,h).data;
+ let sx=0,sy=0,n=0;
+ for(let y=Math.floor(.36*h);y<.51*h;y++)for(let x=Math.floor(.47*w);x<.57*w;x++){
+  const j=(y*w+x)*4;
+  if(pixels[j]>pixels[j+1]+9&&pixels[j+1]>pixels[j+2]+7&&pixels[j+2]>75){sx+=x;sy+=y;n++;}
+ }
+ if(n<50)throw Error('Centre Si atom not visible');
+ return [sx/n/w,sy/n/h];
+});
+const add=async(kind,label,points,opts={})=>{
             const n=await marks();
             await set('kind',kind);await set('label',label);
             for(const [key,value] of Object.entries(opts))await set(key,value);
@@ -51,7 +64,8 @@ module.exports=async ctx=>{
             for(const a of points)await pick(...a);
             assert.equal(await marks(),n+1,kind);
         };
-        await add('text','Si #41',[[.5,.5]],{binding:'atom',dy:-30});
+        const atomLabel='Si #'+(lattice(0).split('\n').slice(2).indexOf('Si 5 5 5')+1);
+await add('text',atomLabel,[centre],{binding:'atom',dy:-30});
         await add('arrow','',[[.22,.29],[.414,.415]],{binding:'screen',dy:0});
         await add('dash','',[[.2,.34],[.39,.47]]);
         await add('angle','',[[.38,.79],[.49,.79],[.49,.68]]);
@@ -66,7 +80,7 @@ module.exports=async ctx=>{
         await exec(()=>{const n=document.querySelector('.swb [data-work-panel=image] select');n.value='svg';n.dispatchEvent(new Event('change',{bubbles:true}));});
         await button('保存图片');await wait('SVG file','window.fixture.saves.at(-1)?.name?.endsWith(".svg")');
         const svg=await exec(()=>window.fixture.saves.at(-1).text);
-        assert.match(svg,/Si #41/);assert.match(svg,/clipPath/);assert.match(svg,/2 Å/);assert.match(svg,/90°/);
+        assert.ok(svg.includes(atomLabel));assert.match(svg,/clipPath/);assert.match(svg,/2 Å/);assert.match(svg,/90°/);
         assert.doesNotMatch(svg,/data:image|NaN|<image/);
         await clickText('.swb [role=tab]','显示');await tool('annotations');
         await click('[data-ink=items] button');await set('label','Si');await tap('apply');

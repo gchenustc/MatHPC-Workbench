@@ -180,7 +180,8 @@ export async function buildCampaign(source,config,{signal,progress}={}){
                     ...(config.multiplicity!=null?{multiplicity:config.multiplicity,unrestricted:config.multiplicity>1 || opts.unrestricted}:{}),
                     ...(config.charge!=null?{charge:config.charge}:{})};
                 const result=buildCp2kInput(frame,{...base,[axis==='CUTOFF'?'cutoff':'relativeCutoff']:value},
-                    {constraintBasis:source.basis});
+                    {constraintBasis:source.basis,isolated:true,
+                      runFiles:['calc.inp','cp2k.out',...(command.trim()?['run.sh','scheduler.out','scheduler.err']:[])]});
                 for(const w of result.warnings)warnings.add(w);
                 content['calc.inp']=result.text;
                 task.output='cp2k.out';

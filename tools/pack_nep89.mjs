@@ -1,5 +1,5 @@
 // Convert the pinned CC BY 4.0 numerical data in the authors' out-of-the-box
-// example to a local ES module. No executable code or training files needed.
+// example to a local test fixture. Production loads verified source files on demand.
 // node tools/pack_nep89.mjs path/to/nep89_20250409.txt
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -31,5 +31,5 @@ const lines=[
   ...raw.toString('base64').match(/.{1,4096}/g).map(s=>"  '"+s+"',"),
   "].join('');",''
 ];
-writeFileSync(new URL('../web/structure/nep89-weights.mjs',import.meta.url),lines.join('\n'));
+writeFileSync(new URL('../tools/fixtures/potentials/nep89-weights.mjs',import.meta.url),lines.join('\n'));
 console.log(count+' parameters, decoded buffer SHA-256 '+sha(raw));

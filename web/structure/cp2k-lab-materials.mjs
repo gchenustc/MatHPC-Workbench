@@ -11,7 +11,7 @@ const single=(p,project,mode="ENERGY_FORCE")=>{
   const g=only(p,'GLOBAL');
   insist(!sourceGrid(p,'EXT_RESTART').length&&!sourceGrid(p,'FORCE_EVAL/QMMM').length,
     '请先核对并移除外部重启或混合分区。','Review and remove external restart or QM/MM regions first.');
-  return plan(p).set(g,'PROJECT',project,['PROJECT_NAME']).set(g,'PRINT_LEVEL','MEDIUM').set(g,'RUN_TYPE',mode);
+  return plan(p).set(g,'PROJECT',project,['PROJECT_NAME']).set(g,'PRINT_LEVEL','MEDIUM',['IOLEVEL']).set(g,'RUN_TYPE',mode);
 };
 function printStudies(p,op,plus,gap){
   const d=only(p,DFT),pr=only(p,DFT+'/PRINT',true),body=[];

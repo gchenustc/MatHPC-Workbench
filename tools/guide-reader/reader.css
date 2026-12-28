@@ -194,3 +194,92 @@ body:has(dialog[open]),.overlay{overflow:hidden}
  .view::after{display:none}
  .barline,.steps th{print-color-adjust:exact}
 }
+
+/* The atlas keeps the six routes visible. Long checks open in place. */
+:root{--night:#0d2134;--teal:#56dfce;--amber:#ffbf71;--bg:#eef3f6;--line:#d3e0e7;--head:#112f45;--a:#006c69}
+header{background:#091c2c;border-color:#224760;color:#f2fbff}
+header .brand{color:#fbffff}
+header .brand svg path:first-child{fill:#127d7d}
+#edition{color:#abc6d6;border-color:#426074}
+header button,#find{color:#d7edf6;background:#122f43;border-color:#315569;border-radius:6px}
+#lang{color:#77e4dc}
+header button:hover,#find:hover,#lang:hover{color:#fff;background:#215069;border-color:#6ebfcb}
+header kbd{background:#0c2033;border-color:#42637a}
+#progress{background:#55daca}
+.grid{gap:clamp(20px,2.45vw,40px)}
+#rail{padding:25px 12px;border:1px solid #1d3a50;background:var(--night);color:#e0edf8;scrollbar-color:#395b70 transparent;top:var(--top);height:calc(100vh - var(--top))}
+#rail .eyebrow{color:#85dcd7;font-size:.74rem;letter-spacing:.12em}
+#links a,#links summary{color:#dbe9f3;border-radius:4px}
+#links a:hover,#links summary:hover{background:#1a394e}
+#links details a,#railnote{color:#b4cbd9}
+#railnote{border-color:#305068}
+#links a[aria-current]{border-left:3px solid var(--teal);background:#184757;color:#eafffb}
+#links .pin{display:flex;align-items:center;gap:9px}
+.pin:before{content:"";width:5px;height:5px;border:1px solid #6b92a7;transform:rotate(45deg)}
+.pin[aria-current]:before{background:var(--teal);border-color:var(--teal)}
+#content{border-radius:10px}
+#content:has(.atlas-hero){padding:clamp(17px,2.1vw,32px);container-type:inline-size}
+.atlas-hero{isolation:isolate;display:flex;align-items:center;position:relative;overflow:hidden;background:radial-gradient(ellipse at 77% 63%,#1b5262,transparent 56%),linear-gradient(116deg,#0b2033 18%,#11354a 80%);border:1px solid #104966;color:#ecfaff;border-radius:7px;min-height:178px}
+.atlas-hero:before{position:absolute;content:"";inset:0;z-index:-2;background-image:linear-gradient(90deg,#8bdde311 1px,transparent 1px),linear-gradient(0deg,#8bdde311 1px,transparent 1px);background-size:24px 24px;mask-image:linear-gradient(90deg,transparent 10%,black 88%)}
+.atlas-hero:after{content:"";position:absolute;bottom:0;right:0;width:72px;height:6px;background:repeating-linear-gradient(-57deg,#ffbc6b 0 4px,transparent 4px 8px)}
+.atlas-copy{padding:24px clamp(22px,3.3vw,46px);max-width:68%}
+.atlas-kicker{font:600 .74rem/1.3 Consolas,monospace;letter-spacing:.13em;text-transform:uppercase;color:#82eadb}
+.atlas-kicker:before{content:"";display:inline-block;width:19px;height:2px;margin:0 8px .28em 0;background:var(--amber)}
+.atlas-hero h1{color:#fff;margin:.23em 0 .15em;font-size:clamp(1.8rem,4.3cqw,2.65rem);letter-spacing:.01em}
+.atlas-hero p{margin:0;color:#c8e1ee;font-size:.945rem;line-height:1.55}
+.lattice{position:absolute;right:0;width:44%;height:104%;z-index:-1}
+.atlas-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.atlas-card{--glyph:#067573;--accent:#b85c16;min-width:0;display:flex;flex-direction:column;border-radius:7px;border:1px solid #cddde6;background:linear-gradient(120deg,#fff,#f6fbfc);position:relative}
+.atlas-card:nth-child(2),.atlas-card:nth-child(6){--glyph:#2055a3;--accent:#0d8c81}
+.atlas-card:nth-child(3),.atlas-card:nth-child(4){--glyph:#605095;--accent:#b75516}
+.atlas-card:where(:hover,:focus-within){border-color:var(--glyph);box-shadow:0 4px 13px #13455714}
+.atlas-go{padding:14px 18px 11px;display:block;flex:1;text-decoration:none;color:var(--head)}
+.atlas-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.atlas-head svg{width:38px;height:38px;color:var(--glyph)}
+.atlas-head .node{fill:#e7f7fc}
+.atlas-head .high{color:var(--accent);stroke:currentColor}
+.atlas-head .node.high{fill:#ffda9c}
+.atlas-no{font:600 .89rem/1 Consolas,monospace;letter-spacing:.08em;color:#5d7683}
+.atlas-no:before{content:"";display:inline-block;margin-right:8px;width:20px;height:6px;background:repeating-linear-gradient(-57deg,#b5cdd7 0 2px,transparent 2px 5px)}
+.atlas-go b{display:block;font-size:1.105rem;line-height:1.36;text-wrap:pretty}
+.atlas-go b:after{content:" →";font-weight:500;color:var(--glyph)}
+.atlas-go:hover b{text-decoration:underline;text-underline-offset:4px}
+.atlas-lead{display:block;margin-top:5px;color:#4b6473;font-size:.9rem;line-height:1.48}
+.atlas-check{margin:0 17px;border-top:1px solid var(--line);line-height:1.45;font-size:.85rem}
+.atlas-check summary{padding:9px 0;align-items:center;gap:4px;font-weight:650;color:var(--glyph);border-radius:0}
+.atlas-check summary:hover{background:transparent;text-decoration:underline}
+.atlas-check summary:before{line-height:1}
+.atlas-check>div{color:var(--ink);padding:1px 0 13px}
+.atlas-start{margin:30px 0 13px;border-left:4px solid var(--a);padding-left:12px}
+@container (max-width:720px){
+ .atlas-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .atlas-hero{min-height:144px}
+ .atlas-copy{padding:18px;max-width:64%}
+}
+@container (max-width:480px){
+ .atlas-cards{grid-template-columns:1fr;margin-top:12px}
+ .atlas-hero{min-height:122px}
+ .atlas-kicker{font-size:.67rem;letter-spacing:.05em}
+ .atlas-kicker:before{display:none}
+ .atlas-copy{padding:14px;max-width:70%}
+ .atlas-hero p{font-size:.86rem}
+ .lattice{width:37%;right:0}
+ .atlas-go{display:grid;grid-template-columns:42px minmax(0,1fr);column-gap:12px;padding:12px 13px 8px}
+ .atlas-head{grid-row:1/3;flex-direction:column-reverse;align-items:center;margin:0;gap:5px}
+ .atlas-head svg{width:31px;height:31px}
+ .atlas-no:before{display:none}
+ .atlas-check{margin:0 13px 0 67px}
+}
+@media screen and (max-width:660px){
+ #content:has(.atlas-hero){padding:10px}
+ #rail{padding:17px 12px}
+}
+@media print{
+ .atlas-hero{background:transparent;min-height:0;color:var(--ink);border:0}
+ .atlas-copy{max-width:none;padding:0}
+ .atlas-hero h1,.atlas-kicker,.atlas-hero p{color:var(--ink)}
+ .lattice,.atlas-hero:after,.atlas-check summary{display:none}
+ .atlas-card{break-inside:avoid}
+ .atlas-check::details-content{content-visibility:visible}
+ .atlas-check>div{display:block;padding:8px 0}
+}

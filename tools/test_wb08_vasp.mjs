@@ -15,20 +15,27 @@ const files=p=>p.files.map(f=>f.name);
 const synthetic=(value,e='Si',trailer='; ENMIN = 253')=>
     'TITEL = PAW_PBE '+e+' synthetic\nVRHFIN = '+e+': fake\nENMAX = '+value+trailer+'\nEnd of Dataset\n';
 
-test('WB07 baseline: bytes preserved for 216 valid projects spanning every VASP profile and target',()=>{
+test('WB07 baseline: 216 original projects are byte-stable and the 24 new 6.6.1 cases change only the target label',()=>{
     // SHA-256 of these exact rows evaluated against the verified WB07 software tree
     // (WB08 isolated base 4f19d5d) before any edits. Includes raw extras and synthetic metadata.
     const p=potcarInfo(['Si','O'].map(e=>synthetic('4.2025D+2',e)).join(''));
-    const rows=[];
+    const original=['5.4.4','6.0.0','6.2.0','6.3.0','6.4.0','6.4.1','6.4.3','6.5.0','6.6.0'];
+    assert.deepEqual(vaspVersions,[...original,'6.6.1']);
+    const rows=[],updated=[];
     for(const version of vaspVersions)for(const job of vaspJobs)for(const mode of [0,1,2]){
         const additional=mode===0?'':mode===1?'ISTART = +2\nSYMPREC = 1E-6\nNBANDS = 16':'LDAU=T\nLDAUL=2 -1\nLDAUU=3 0\nLDAUJ=0 0';
         const f=mode===2&&job!=='phonon'?{...frame,atoms:frame.atoms.map((a,i)=>i?a:{...a,movable:[true,false,true]})}:frame;
-        rows.push(build({job,version,additional},f,'lattice',mode===1?p:undefined).files);
+        const output=build({job,version,additional},f,'lattice',mode===1?p:undefined).files;
+        (version==='6.6.1'?updated:rows).push(output);
     }
     assert.equal(rows.length,216);
     assert.equal(rows.flat().length,1080);
     assert.equal(createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
         'c1d836656066068f1b70a81a87dea287612458285b7c3cf9ec0cbe57ef00c3f1');
+    assert.equal(updated.length,24);
+    const expected=rows.slice(-24).map(files=>files.map(f=>({...f,
+        text:f.text.replace('MatHPC Workbench • VASP 6.6.0','MatHPC Workbench • VASP 6.6.1')})));
+    assert.deepEqual(updated,expected);
 });
 
 test('F03 defaults are omitted; all five ISYM modes survive eligible profiles, versions and unchanged geometry',()=>{

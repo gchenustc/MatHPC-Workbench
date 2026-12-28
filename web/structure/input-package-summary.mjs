@@ -94,7 +94,15 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
     }));
     const receipt=make('button','save-receipt','small');receipt.type='button';
     const receiptNote=make('p',null,'ip-note');receiptNote.setAttribute('role','status');
-    panel.append(heading,status,context,grid,receipt,receiptNote);
+    const header=make('div',null,'rd-reading-actions');
+    const scope=win.rdtReading?.details('',()=>heading.textContent,()=>[
+        {label:tr('当前预览','Current preview'),text:status.textContent},
+        ...groups.map((key,i)=>({label:cards[key].caption.textContent,
+            text:cards[key].note.textContent,tone:['ok','risk','value'][i]}))
+    ]);
+    header.append(heading);
+    if(scope)header.append(scope);
+    panel.append(header,status,context,grid,receipt,receiptNote);
     let data=null,closed=false,receiptNoteCode='';
     const urls=new Set();
     receipt.addEventListener('click',()=>{
@@ -118,6 +126,11 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
         set(heading,tr('输入包清单','Input package contents'));
         panel.dataset.state=data?'ready':'invalid';
         grid.hidden=!data;
+        status.hidden=Boolean(scope&&data);
+        if(scope){
+            scope.hidden=!data;
+            set(scope.firstElementChild,tr('清单说明','What is included?'));
+        }
         receipt.hidden=!data;receipt.disabled=!data;
         set(receipt,tr('另存运行清单 JSON','Save separate run receipt JSON'));
         set(receiptNote,receiptNoteCode==='saved'?
@@ -131,7 +144,7 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
         const captions={
             generated:data?.mode==='zip'?tr('计划放入 ZIP','Planned ZIP contents'):tr('计划生成的输入','Planned input files'),
             required:tr('运行前另备或核对','Supply or verify before running'),
-            expected:tr('运行后预计输出','Expected outputs after running')
+            expected:tr('预计输出 · 不打包','Expected outputs · excluded')
         };
         const notes={
             generated:data?.mode==='zip'?tr('只列当前有效的 ZIP 计划，不代表已保存。','Contents of the valid ZIP plan, not a saved archive.'):
@@ -147,7 +160,8 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
         for(const key of groups){
             const card=cards[key],{rows=[],omitted=0}=data?.[key]||{};
             set(card.caption,captions[key]);set(card.count,String(rows.length+(omitted||0)));
-            set(card.note,notes[key]);set(card.empty,empty[key]);
+            set(card.note,notes[key]);card.note.hidden=Boolean(scope);
+            set(card.empty,empty[key]);
             card.empty.hidden=!!rows.length;card.list.hidden=!rows.length;card.more.hidden=!omitted;
             set(card.more,omitted?tr('另有 '+omitted+' 项未展开。','Additional entries not shown: '+omitted+'.'):'');
             card.list.replaceChildren(...rows.map(({title,detail,literal})=>{

@@ -1,6 +1,7 @@
 // Emit only a validated plan. Pieces of the executable input are selected
 // here, never read from user expressions, file contents or pasted snippets.
-import {encodeWorkflow,exchanges,gradientCenters,isDynamics,usesPressure,pressureAxes,validateWorkflow} from './lammps-workflow.mjs';
+import {encodeWorkflow,exchanges,gradientCenters,isDynamics,usesPressure,pressureAxes,validateWorkflow,nphColdLimit,nphReferenceRelease} from './lammps-workflow.mjs';
+import {velocityCommand} from './lammps-velocity.mjs';
 import {fail} from './lammps-values.mjs';
 
 const axes=['x','y','z'];
@@ -31,7 +32,7 @@ function pressure(s){
     return pressureAxes(mode).map(a=>a+' '+values).join(' ');
 }
 
-function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow},firstMD){
+function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow,release},firstMD){
     const prefix=s.prefix,tag=label(s.index),lines=['','# '+prefix,'label '+tag],cleanup=[],outputs=[];
     const moving=w.freeze?'wbMobile':'all',target=w.loadTarget!=='same'?'wbLoad':w.target==='all'?'all':'wbTarget';
     const add=(...commands)=>lines.push(...commands);
@@ -71,7 +72,7 @@ function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow},fir
         }
     }else{
         add('timestep '+s.dt);
-        if(firstMD&&create)add('velocity '+moving+' create '+w.initialTemp+' '+w.seed+' mom yes rot no dist gaussian'+(plan.sparseIds?' loop geom':''));
+        if(firstMD&&create)add(velocityCommand(w,moving,w.initialTemp,plan.sparseIds));
         const temp='temp '+[s.t0,s.t1,s.tdamp].join(' ');
         let integration='nve';
         if(['nvt','deform','cycle','shear'].includes(k))integration='nvt '+temp;
@@ -81,6 +82,17 @@ function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow},fir
         // already includes the restricted triclinic shape and tilt factors.
         if((k==='flow'||k==='shear')&&!w.stages.slice(0,s.index).some(x=>x.kind==='shear'))add('change_box all triclinic');
         if(usesPressure(k))integration=k+' '+(k==='npt'?temp+' ':'')+pressure(s);
+        if(k==='nph'){
+            if(s.usePtemp)integration+=' ptemp '+s.ptemp;
+            else if(release>=nphReferenceRelease){
+                // thermo_temp isn't initialized before the first run. ke(all)
+                // works after a draw or restart. NPH here is unconstrained 3D:
+                // all atoms, 3(N-1) DOFs, no SHAKE or frozen group. No extra run.
+                const kb={lj:1,real:0.0019872067,metal:8.617343e-5}[c.units];
+                add('if "$(2*ke(all)/(3*(count(all)-1)*'+kb+')<'+nphColdLimit+')" then '+
+                    '"print \'MatHPC '+prefix+': NPH starts too cold. Check velocities or supply a barostat reference temperature.\'" "quit 1"');
+            }
+        }
         if(k==='limit')integration='nve/limit '+s.limit;
         fix('int',integration);
         if(s.swap){
@@ -164,7 +176,10 @@ function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow},fir
         if(s.averages){
             const interval=s.sample*s.block;
             variable('T',w.freeze?'c_wbMobileTemp':'temp');variable('P','press');
-            variable('U','pe/atoms');variable('E','etotal/atoms');variable('V','vol');
+            // thermo_style resets thermo_modify. Its extensive energies are
+            // already per atom in lj, but remain system totals in real/metal.
+            const divisor=c.units==='lj'?'':'/atoms';
+            variable('U','pe'+divisor);variable('E','etotal'+divisor);variable('V','vol');
             const refs=['T','P','U','E','V'].map(x=>'v_'+id(x));
             fix('means',['ave/time',s.sample,s.block,interval,...refs,'ave one file',file('-averages.dat')].join(' ')+
                 ' format " %.16g" title2 "# Step T_mobile Press PE_per_atom Etot_per_atom Volume"','all');
@@ -232,8 +247,13 @@ function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow},fir
             if(s.dumpCentro){compute('csp','centro/atom '+s.centro,'all');cols.push('c_'+id('csp'));}
             if(s.dumpCoord){compute('coord','coord/atom cutoff '+s.coordCut,'all');cols.push('c_'+id('coord'));}
             s.dumpColumns=cols;
+            // LAMMPS asks for the next absolute step at setup and after every dump,
+            // including the last one. Return to the regular grid after the extra frame.
+            const tail=s.dumpLast?s.end%s.dump:0;
+            if(tail)variable('nextDump','(floor(step/'+s.dump+')+1)*'+s.dump+
+                '-((step>='+(s.end-tail)+')&&(step<'+s.end+'))*'+(s.dump-tail));
             scoped('dump '+tag+' all custom '+s.dump+' '+file('.lammpstrj')+' '+cols.join(' '),'undump '+tag);
-            add('dump_modify '+tag+' sort id first yes'+(s.coords==='unwrapped'?'':' pbc yes')+
+            add('dump_modify '+tag+' sort id first yes'+(tail?' every v_'+id('nextDump'):'')+(s.coords==='unwrapped'?'':' pbc yes')+
                 (writeContext||s.coords==='scaled'?' units yes':'')+' format float %.16g');
         }
         add('run '+s.steps,...cleanup.reverse());
@@ -247,11 +267,37 @@ function emitStage(s,{c,workflow:w,create,plan,writeContext,synchronousFlow},fir
     return lines;
 }
 
+// Verified stable baseline for restoring ATIME and ATIMESTEP as well as dt.
+// https://github.com/lammps/lammps/blob/stable_23Jun2022/src/read_restart.cpp
+export const resumeClockRelease=20220623;
+
+// Run immediately after read_restart, before altering dt or opening outputs.
+// Older or unspecified targets provide only {end}, without a clock.
+export function resumeChecks(stage,atomCount,laterFiles,fileProbe){
+    const checks=['if "$(step) != '+stage.end+' || $(atoms) != '+atomCount+'" then '+
+        '"print \'MatHPC checkpoint mismatch. Expected step '+stage.end+' and '+atomCount+
+        ' atoms, found step $(step) and $(atoms) atoms.\'" "quit 1"'];
+    if(stage.timing){
+        const {endTime}=stage.timing,{dt}=stage;
+        // Allow round-off over the short stage sequence. Scale each tolerance
+        // independently so a long elapsed time cannot hide a tiny dt mismatch.
+        const mismatch=(key,value)=>'$(abs('+key+'-'+value+')) > '+(32*Number.EPSILON*value);
+        checks.push('if "'+mismatch('time',endTime)+' || '+mismatch('dt',dt)+'" then '+
+            '"print \'MatHPC checkpoint clock mismatch. Expected time '+endTime+' and dt '+dt+
+            ', found time $(time) and dt $(dt).\'" "quit 1"');
+    }
+    // Only literal, generator-owned, whitespace-free basenames are probed.
+    if(fileProbe)for(const file of laterFiles)checks.push(
+        'if "$(is_file('+file+'))" then "print \'MatHPC output exists. Move '+file+' to a backup before resuming.\'" "quit 1"');
+    return checks;
+}
+
 export function compileWorkflow(context){
     const {c,workflow:w,boundary,plan,styles,coeffs,external,setup,groups,data,manyBody,
         checkBuild,warnings}=context;
     const {steps,duration,target,load,stages,warnings:notes}=validateWorkflow(context);
-    const {requiredPackages,minimumVersion,writeContext,synchronousFlow}=checkBuild();
+    const {requiredPackages,minimumVersion,writeContext,synchronousFlow,fileProbe}=checkBuild(context.release);
+    const resumeClock=context.release>=resumeClockRelease;
     context.synchronousFlow=synchronousFlow;
     context.writeContext=writeContext;
     warnings.push(...notes);
@@ -268,13 +314,18 @@ export function compileWorkflow(context){
     for(const s of stages){
         s.line=lines.length+2;
         lines.push(...emitStage(s,context,s.index===first));
+    }
+    // Collect every later stage's output before writing a resume script.
+    for(const s of stages){
         if(s.checkpoint&&s.index+1<stages.length){
             // read_restart restores atom group assignments and LJ/bond coeffs.
             // Jump after the old stage. The prior fixes have been removed.
             const after=s.prefix.split('-')[0],name='in.after-'+after,log='log.after-'+after;
-            s.resume=name;logFiles.push(log);
+            s.resume=name;s.resumeFileProbe=fileProbe;s.resumeClock=resumeClock;logFiles.push(log);
             resumes.push({name,text:['# Resume at the next stage in the same clean project directory',
-                'read_restart '+s.restartFile,...(manyBody?[...styles,...coeffs]:[]),...common,
+                'read_restart '+s.restartFile,
+                ...resumeChecks(resumeClock?s:{end:s.end},plan.rows.length,stages.slice(s.index+1).flatMap(next=>next.outputs),fileProbe),
+                ...(manyBody?[...styles,...coeffs]:[]),...common,
                 'jump in.workbench '+label(s.index+1),''].join('\n')});
             instructions.push('From '+s.restartFile+' run lmp -log '+log+' -in '+name);
         }
@@ -308,17 +359,29 @@ export function compileWorkflow(context){
         'Trajectory columns include all atoms. Statistical outputs use mobile atoms. Thermo pressure is global.',
         ...(w.freeze?['Temp is global. Use c_wbMobileTemp for mobile atoms. The clamped atoms contribute zero kinetic energy.']:[]),
         ...(stages.some(s=>s.averages)?['Block averages: mobile T, global pressure, energies per atom (all atoms), box volume.']:[]),
+        ...stages.filter(s=>s.kind==='nph'&&s.usePtemp).map(s=>s.prefix+' ptemp '+s.ptemp+
+            ' '+(c.units==='lj'?'(reduced)':'K')+' sets barostat inertia only. No velocity reset or temperature control.'),
+        ...(stages.some(s=>s.kind==='nph'&&!s.usePtemp)?['NPH uses the stage entrance temperature for barostat inertia. Check for cold starts below 1e-6 in the selected units.']:[]),
         ...stages.filter(s=>s.correlation).map(s=>s.prefix+' heat flux ['+s.correlation.unit+'], maximum lag '+s.correlation.lag+
-            ' '+({real:'fs',metal:'ps',lj:'tau'})[c.units]+'. Raw correlations only.'),
+            ' '+({real:'fs',metal:'ps',lj:'tau'})[c.units]+'. First full block at absolute step '+s.correlation.first+
+            '. Raw correlations only. Check Ncount at each lag before use.'),
         ...stages.filter(s=>s.stressCorrelation).map(s=>s.prefix+' global Pxy Pxz Pyz ['+s.stressCorrelation.unit+'], ACF [pressure^2], maximum lag '+
             s.stressCorrelation.lag+' '+({real:'fs',metal:'ps',lj:'tau'})[c.units]+'. First full block at absolute step '+s.stressCorrelation.first+
             '. Raw products, no mean subtraction. Check lag counts, equilibrium, units and convergence before integrating. No viscosity estimate.'),
         'Sampling aligns to absolute steps. Dump includes the initial frame. Use final data for exact end positions.',
+        ...stages.filter(s=>s.dumpLast&&s.dump&&s.end%s.dump).map(s=>
+            s.prefix+' includes a final frame at step '+s.end+'. The last interval is shorter. Use actual dump steps for time analysis.'),
         'MSD and VACF use one origin at the start of each stage. Temperatures in profiles include streaming motion.',
         'Per-atom virial columns are stress times volume without kinetic terms. Do not read them as local pressures.',
         '',...stages.map(s=>s.prefix+' | '+(isDynamics(s.kind)?'MD '+s.start+'..'+s.end+' | dt '+s.dt:'static')+' | '+(s.outputs.join(', ')||'log only')),
         ...(instructions.length?['','Optional resumes on the same LAMMPS build. Back up later outputs before re-running.',
-            'Keep in.workbench and matching restart together. Do not mix different runs.',...instructions]:[]),
+            'Keep in.workbench and matching restart together. Do not mix different runs.',
+            'The next stage starts with new integration fixes. Verify the unit style and run identity separately.',
+            resumeClock?'Resumes check the step, atom count, elapsed time and dt in native units.':
+                'Resumes check only the step and atom count. For unknown or pre-23Jun2022 builds verify time and dt manually.',
+            fileProbe?'Resumes stop if a later stage output is already readable. The command-line log opens before these checks.':
+                'No later-output checks for an unknown release or a build older than 8Apr2021. Use a fresh directory.',
+            'Use a new log name for every attempt. Never run two jobs in the same working directory.',...instructions]:[]),
         '',...warnings.map(w=>w.en),'','Type | Element | Mass',...groups.map(g=>[g.id,g.symbol??'?',g.mass].join(' | ')),''].join('\n');
     const files=[{name:'in.workbench',text:script},{name:'structure.data',text:data},...resumes,
         {name:'workflow.json',text:encodeWorkflow(w,c.units)},{name:'CHECKLIST.txt',text:checklist}];

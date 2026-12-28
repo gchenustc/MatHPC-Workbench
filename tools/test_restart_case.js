@@ -12,7 +12,7 @@ const files=['CONTCAR','POTCAR','INCAR','KPOINTS','generated'].map(from=>{
         targetSize:target.length,sha256:source?hash(source):'',targetSha256:hash(target)};
 });
 const entries=files.slice(0,4).map(f=>({name:f.from,size:f.size}));
-const plan={engine:'VASP',problems:[],source:'INCAR',checkpoint:'CONTCAR',mode:'relaxation',remaining:10,destination:'resume-001',path:'/fixture/resume-001'};
+const plan={engine:'VASP',problems:[],source:'INCAR',incarSha256:hash('original'),checkpoint:'CONTCAR',mode:'relaxation',remaining:10,destination:'resume-001',path:'/fixture/resume-001'};
 function fixture(reply){
     const calls=[],store=new Map();
     const api={engine:'VASP',scheduler:'slurm',job:'12345',state:'TIMEOUT',folder:'/fixture',server:'fixture',restartAllowed:true,
@@ -36,8 +36,23 @@ test('only stopped Slurm VASP relaxation with explicit job detail opt-in is elig
     assert.ok(req(api,plan,1,60));
     for(const patch of [{engine:'CP2K'},{scheduler:'pbs'},{state:'RUNNING'},{state:'COMPLETED'},{local:true},{job:'1;id'},{restartAllowed:false},{active:()=>false}])
         assert.equal(req({...api,...patch},plan,1,60),undefined);
-    for(const patch of [{mode:'md'},{mode:'static'},{checkpoint:'CONTCAR.bak'},{problems:['exists']},{remaining:0}])
+    for(const patch of [{mode:'md'},{mode:'static'},{checkpoint:'CONTCAR.bak'},{problems:['exists']},{remaining:0},
+            {manual:['hdf5']},{incarSha256:null},{incarSha256:'bad'}])
         assert.equal(req(api,{...plan,...patch},1,60),undefined);
+});
+test('matching size cannot replace the INCAR evidence read by the user',async()=>{
+    const {restartRequest:req,previewRestartCase:preview}=await suite;
+    const {api,calls,store}=fixture(),rpc=api.rpc;
+    api.rpc=(action,p)=>{
+        assert.equal(Object.hasOwn(p,'incarSha256'),false);
+        return rpc(action,p);
+    };
+    const previous=req(api,{...plan,incarSha256:hash('ORIGINAL')},1,60);
+    await assert.rejects(preview(api,previous,entries),{restart:'incar'});
+    assert.equal(store.size,0);
+    assert.deepEqual(calls,['restartCase:preview']);
+    const fresh=await preview(api,req(api,plan,1,60),entries);
+    assert.equal(fresh.incar,incar);
 });
 for(const reply of ['Submitted batch job 99','Submitted batch job 99\nSubmitted batch job 98',undefined]){
     test('independent confirmations, durable receipt and no retry: '+String(reply),async()=>{

@@ -5,6 +5,8 @@ import {showReview} from './result-review.mjs';
 import {Groups,Tabs,getAxis,summarize,outcarDat,scfDat} from './vasp-output-series.mjs';
 import {paintOutcarPlot,paintOutcarHistogram,plotColors} from './vasp-output-plot.mjs';
 import {mountMdDiagnostics} from './vasp-md-view.mjs';
+import {constantReferenceK,rescaleSchedule} from './vasp-md-evidence.mjs';
+import {openRescaleTable} from './vasp-md-events-view.mjs';
 import {mountVaspGeometry} from './vasp-geometry-view.mjs';
 import {mountCaseCompare} from './vasp-run-compare.mjs';
 import {figureStudioButton,mountFigureExport} from './analysis-figure.mjs';
@@ -21,7 +23,7 @@ const refs={energy:'energy',relative:'energy',force:'force',atomForce:'force',pr
 const atomGroups={atomForce:'force',atomMag:'moment'};
 const fmt=value=>Number.isFinite(value) ? String(Number(value.toPrecision(9))) : '—';
 
-export function mountVaspOutput(container,{path,sessionKey,close,reload,exportData,loadOszicar,request,follow,
+export function mountVaspOutput(container,{path,sessionKey,close,reload,exportData,loadOszicar,request,follow,onAudit,
     caseLink,caseVersion,remember,compare,findCases,browseCases,openLinked,openElectronic,openPhonons,openElastic,saveChart,readConvergenceInputs,scanConvergenceCases}) {
     const doc=container.ownerDocument,win=doc.defaultView;
     const el=(tag,cls,text)=>{
@@ -72,6 +74,11 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         showReview(root,'VASP',{run:current,previous,rows:rows(),priorRows:dataset.get(previous?.id)?.rows,reading:scanning,failedWithoutSteps});
     });
     review.className='review-results';
+    if(onAudit){
+        const audit=button('输出核查',onAudit);
+        audit.classList.add('rs-open-output-audit');
+        headActions.append(audit);
+    }
     headActions.append(review,compareButton,button('关闭分析',close));
     heading.append(title,headActions);
     const scan=el('section','vout-load'), status=el('p','vout-status','正在打开 OUTCAR…'), progress=el('progress');
@@ -99,9 +106,13 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const equil=button('MD 平衡性检查',()=>{
         const current=run(),series=rows();
         mdStudy=openLogStudy(doc,{engine:'VASP',path,run:current,rows:series,segment:current.id,
+            selection:from.value || to.value ? {start:series.indexOf(visibleRows[0]),stop:series.indexOf(visibleRows.at(-1)),
+                count:visibleRows.length}:undefined,
+            fields:curves.map(c=>c.key),axisKey:xAxis.value,manualDt:manualDt.valueAsNumber,pressureUnit:pressureUnit.value,
             note:notice,save:exportData,saveChart,locate:i=>{
                 if(disposed || run()!==current || rows()!==series || !series[i])return;
-                from.value=to.value='';refreshChart();selectRow(series[i]);
+                if(!visibleRows.includes(series[i])){from.value=to.value='';refreshChart();}
+                selectRow(series[i]);
             }});
     });
     equil.dataset.mdLog='vasp';
@@ -216,10 +227,21 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     })});
     const presets=mountAnalysisPresets(doc,'vasp',{capture:()=>snapshot(false),restore:value=>{applyProfile(value);saveProfile();}});
     exportCard.insertBefore(presets,saveInfo);
-    const targetTemperature=()=>{
-        const s=run()?.settings;
-        return s?.TEBEG>0 && s.TEBEG===s.TEEND && s.SMASS!==-3 ? s.TEBEG : undefined;
-    };
+    let eventDialog;
+    const schedule=()=>!scanning && run()?.count===rows().length ? rescaleSchedule(run()) : undefined;
+    function showRescale(event) {
+        const opener=event.currentTarget,plan=schedule(),current=run();
+        if (!plan || eventDialog?.open) return;
+        eventDialog=openRescaleTable(root,{plan,rows:rows(),active,el,button,fmt,exportData,select:row=>{
+            if (disposed || current!==run() || !row || rows()[row.step-1]!==row) return;
+            if (!visibleRows.includes(row)) {from.value=to.value='';refreshChart();}
+            selectRow(row);
+        }});
+        eventDialog.addEventListener('close',()=>{
+            if (!disposed && opener.isConnected && !eventDialog?.open && !root.querySelector('dialog[open]'))
+                opener.focus({preventScroll:true});
+        },{once:true});
+    }
     for (const [index,[name]] of Tabs.entries()) {
         const control=button(name,()=>{chooseTab(index);saveProfile();});
         tabButtons.push(control); tabs.append(control);
@@ -260,18 +282,22 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         const scale=unitBase==='kbar' && pressureUnit.value==='GPa' ? .1 : 1;
         const unit=scale===.1 ? 'GPa' : unitBase;
         const flags=dataset.get(activeRun)?.keys, reference=rows()[0]?.data.toten;
+        const referenceK=constantReferenceK(run()),plan=key==='temperature' ? schedule() : undefined;
         return definitions.flatMap(([id,label],i)=>{
-            const shown=id==='temperatureTarget' ? Number.isFinite(targetTemperature()) : kind ? job?.fields.has(i) : flags?.has(id==='energyDelta' ? 'toten' : id);
+            const shown=id==='temperatureTarget' ? Number.isFinite(referenceK) : id==='temperatureRescale' ? Boolean(plan)
+                : kind ? job?.fields.has(i) : flags?.has(id==='energyDelta' ? 'toten' : id);
             if (!shown) return [];
             const value=row=>{
                 if (job) {
                     const values=job.values.get(row.id);
                     return i<3 ? values?.vector[i] : values?.magnitude;
                 }
-                const n=id==='temperatureTarget' ? targetTemperature() : id==='energyDelta' ? row.data.toten-reference : readValue(row,id);
+                if (id==='temperatureRescale') return plan.target(row.step);
+                const n=id==='temperatureTarget' ? referenceK : id==='energyDelta' ? row.data.toten-reference : readValue(row,id);
                 return Number.isFinite(n) ? n*scale : undefined;
             };
-            return [{key:id,unit,label:(job ? job.label+' ' : '')+label,color:plotColors[i%plotColors.length],value}];
+            const marker=id==='temperatureRescale';
+            return [{key:id,unit,pointsOnly:marker,label:(job ? job.label+' ' : '')+label,color:plotColors[i%plotColors.length],value}];
         });
     }
     function buildLegend() {
@@ -279,6 +305,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         let selected=choices.get(choiceKey);
         if (!selected) {
             selected=new Set(group==='energy' ? ['toten','etotal'] : entries.map(row=>row.key));
+            if (group==='temperature' && scanning) selected.add('temperatureRescale');
             if (entries.length) choices.set(choiceKey,selected);
         }
         const key=choiceKey+'|'+entries.map(row=>row.label+' '+row.unit).join('|');
@@ -291,10 +318,16 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
                     refreshChart();
                 });
                 const label=el('label','vout-curve'), swatch=el('i');
-                swatch.style.background=curve.color;
+                if (curve.pointsOnly) swatch.className='vout-event-marker';
+                else swatch.style.background=curve.color;
                 label.append(check,swatch,el('span','',curve.label));
                 return label;
             }));
+            if (group==='temperature' && schedule()) {
+                const events=button('缩放与轨迹',showRescale);
+                events.dataset.vaspRescale='';events.setAttribute('aria-haspopup','dialog');
+                legend.append(events);
+            }
         }
         curves=entries.filter(row=>selected.has(row.key));
     }
@@ -320,7 +353,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         if (['magnetic','atomMag'].includes(group) && current.settings.noncollinear)
             notices.push(current.saxis ? '自旋坐标基 SAXIS '+current.saxis.join(' ') : '分量沿 OUTCAR 自旋坐标基。');
         const s=current.settings;
-        if (group==='temperature' && s.TEBEG>0 && s.TEEND>0 && s.TEBEG!==s.TEEND) notices.push('输入温度 '+s.TEBEG+' → '+s.TEEND+' K');
+        if (group==='temperature' && !current.conflictingMdHeader && s.TEBEG>0 && s.TEEND>=0 && s.TEBEG!==s.TEEND)
+            notices.push('TEBEG → TEEND · '+s.TEBEG+' → '+s.TEEND+' K');
         if (group==='scf' && s.NELM>0) notices.push('橙色标记为达到 NELM 且缺少明确收敛标记的记录');
         if (group==='force' && current.kind==='relaxation' && s.EDIFFG<0)
             notices.push('虚线为 |EDIFFG| 参考值，优化停止状态以原文为准');
@@ -361,7 +395,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         };
         return {boardFrame,title:Groups[group][0],kind:'vasp-'+group,xLabel:axis.label,yLabel:curves[0].unit,
             note:'运行段 '+activeRun+' · '+path.split('/').at(-1)+(axis.time ? ' · POTIM '+axis.dt+' fs/step' : ''),
-            curves:curves.map(curve=>({label:curve.label,color:curve.color,x,gaps,y:visibleRows.map(curve.value)}))};
+            curves:curves.map(curve=>({label:curve.label,color:curve.color,x,gaps,y:visibleRows.map(curve.value),
+                ...(curve.pointsOnly ? {pointsOnly:true,hollow:true} : {})}))};
     }
     function snapshot(includePosition=true) {
         if (!run()) return null;
@@ -403,8 +438,9 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         pendingProfile=null;applyProfile(saved);
     }
     function draw() {
-        if (!axis || disposed) return;
-        const current=run(),s=current.settings;
+        const current=run();
+        if (!axis || disposed || !current) return;
+        const s=current.settings;
         const warning=group==='scf' && s.NELM>0 ? row=>!row.scfConverged && row.data.scfCount>=s.NELM : null;
         const guide=group==='force' && current.kind==='relaxation' && s.EDIFFG<0 ? Math.abs(s.EDIFFG) : undefined;
         geometry=paintOutcarPlot(canvas,{rows:visibleRows,axis,curves,active:active && axis.value(active),
@@ -443,6 +479,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             ['SCF',row.scfConverged ? '已记录收敛 · '+row.data.scfCount+' 次'
                 : row.data.scfCount>=current?.settings.NELM ? '达到迭代上限 · '+row.data.scfCount+' 次'
                 : row.data.scfCount ? row.data.scfCount+' 次 · 无明确收敛标记' : '—']];
+        const targetK=schedule()?.target(row.step);
+        if (Number.isFinite(targetK)) items.push(['缩放目标估算',fmt(targetK)+' K']);
         recordInfo.replaceChildren(...items.flatMap(([name,value])=>[el('dt','',name),el('dd','',String(value))]));
         compactRecord.textContent=['第 '+row.step+' 步',...items.slice(1,6).filter(([,value])=>value!=='—' && !value.startsWith('—'))
             .map(([name,value])=>name+' '+value)].join(' · ');
@@ -456,7 +494,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         if (linkBusy || !openLinked || !active?.tables.includes('force')) return;
         linkBusy=true;renderRecord();notice('正在核对轨迹的步号、晶胞和原子坐标…');
         try {
-            await openLinked(active,run(),atom,xdName.value.trim());
+            await openLinked(active,run(),atom,xdName.value.trim(),!scanning && runs.size===1);
             if (!disposed) notice('已打开匹配的 XDATCAR 帧。');
         }
         catch (error) {if (!disposed) notice(error.message);}
@@ -529,6 +567,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         try {
             const outcome=await loadOszicar();
             if (disposed) return;
+            if (outcome.patches.length) eventDialog?.close();
             for (const patch of outcome.patches) {
                 const row=byId.get(patch.id);
                 if (!row) continue;
@@ -710,7 +749,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             if (!activeRun && batch.records.length) update();
             else if (renderTimer===undefined) renderTimer=win.setTimeout(()=>{renderTimer=undefined;update();},260);
         },
-        reading(){scanning=true;scan.hidden=stop.hidden=progress.hidden=false;stop.disabled=false;},
+        reading(){eventDialog?.close();scanning=true;scan.hidden=stop.hidden=progress.hidden=false;stop.disabled=false;},
         following:()=>live.checked,
         notice,
         focusRecord(target){
@@ -759,7 +798,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             win.removeEventListener('rdt-language-change',draw);
             clearBrush();
             saveProfile();disposed=true;win.clearTimeout(renderTimer);stopCanvasResize();help.dispose();
-            mdStudy?.close();diagnostics.dispose();geometryView.dispose();comparison.dispose();strainAudit.dispose();if (dialog.open) dialog.close();
+            eventDialog?.close();mdStudy?.close();diagnostics.dispose();geometryView.dispose();comparison.dispose();strainAudit.dispose();if (dialog.open) dialog.close();
         }
     };
 }

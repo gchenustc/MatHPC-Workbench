@@ -1,4 +1,4 @@
-import {curveSvg} from './analysis-figure.mjs';
+import {curveSvg,ring} from './analysis-figure.mjs';
 import {validateErrors,extents,uncertaintySvg} from './plot-uncertainty.mjs';
 
 export const plotFonts=['Arial','Times New Roman','Georgia','Segoe UI','Microsoft YaHei','Calibri','Consolas'];
@@ -75,11 +75,13 @@ export function publicationRange(model,raw={}) {
     const curves=model.curves.filter(c=>c.visible!==false);
     if (!curves.length) fail('empty');
     if(curves.reduce((n,c)=>n+validateErrors(c),0)>50000)fail('errorLimit');
-    if(curves.reduce((n,c)=>n+(c.pointsOnly||c.radii&&c.markers?c.x.length:0),0)>120000)fail('packageSize');
+    // Empty slots in a sparsely sampled event series produce no SVG nodes.
+    let markers=0;
     let lowX=Infinity,highX=-Infinity,lowY=Infinity,highY=-Infinity;
     for (const c of curves) for (let i=0;i<c.x.length;i++) {
         const x=c.x[i],y=c.y[i];
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        if ((c.pointsOnly || c.radii && c.markers) && ++markers>120000) fail('packageSize');
         const [xa,xb]=c.errors?.x?extents(c,'x',i):[x,x];
         const [ya,yb]=c.errors?.y?extents(c,'y',i):[y,y];
         lowX=Math.min(xa,lowX);highX=Math.max(xb,highX);lowY=Math.min(ya,lowY);highY=Math.max(yb,highY);
@@ -190,7 +192,8 @@ export function publicationSvg(model,raw={},onGeometry,options={}) {
             const center=x+.95*f,mid=y-.3*f,r=f*.42;
             if(c.errors?.y)svg.push('<path d="M'+center+' '+(mid-r)+'v'+r*2+' M'+(center-r/2)+' '+(mid-r)+'h'+r+' M'+(center-r/2)+' '+(mid+r)+'h'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
             if(c.errors?.x)svg.push('<path d="M'+(center-r)+' '+(mid-r/2)+'v'+r+' M'+(center+r)+' '+(mid-r/2)+'v'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
-            if(c.markers||c.pointsOnly)svg.push('<circle cx="'+center+'" cy="'+mid+'" r="'+Math.max(2,f*.16)+'" fill="'+color(c,i)+'"/>');
+            if(c.pointsOnly&&c.hollow)svg.push(ring(center,mid,Math.max(.6,f/15),color(c,i)));
+            else if(c.markers||c.pointsOnly)svg.push('<circle cx="'+center+'" cy="'+mid+'" r="'+Math.max(2,f*.16)+'" fill="'+color(c,i)+'"/>');
         });
     }
     if (note) svg.push(label(display('note',note,width-2*f,f*.86),width/2,height-.6*f,'middle','font-size="'+f*.86+'" fill="#50667e"'));

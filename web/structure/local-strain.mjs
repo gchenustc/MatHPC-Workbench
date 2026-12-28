@@ -1,3 +1,4 @@
+import {distanceBox} from './trajectory-kernel.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {nearestImageSolver,sub} from './visual/bonds.mjs';
 import {hasHistory} from './local-order.mjs';
@@ -86,7 +87,76 @@ export function deformationMode(reference,frame,axes,mode='auto'){
         invalid('所选范围内有帧缺少解缠坐标或镜像标志。');
     return mode;
 }
-export function localStrain(reference,frame,axes,neighbors,radius,match,mode,progress){
+// In a well-conditioned skew cell, any nonzero lattice translation has
+// length >= the smallest plane spacing (1 / largest reciprocal row norm).
+// Below 1/4 that spacing, the untranslated residual is uniquely shortest.
+// Use a wide margin and let the general solver handle all other cases.
+function interiorRadiusSquared(frame,to){
+    const scale=Math.max(...frame.cell.flat().map(Math.abs));
+    const reach=Math.max(...to.fractionalReach(1));
+    if(!(scale>=1e-90 && scale<=1e90 && reach>0 && reach*scale<=8))return 0;
+    return (.25/reach)**2;
+}
+
+// Wasm scratch words 0..21 hold the transform, 22..35 the result.
+// Inputs start at 36. Invalidate every result word before reusing scratch.
+// Every fallback rebuilds from the original shell, never the scratch.
+function strainKernel(kernel,reference,frame,axes,from,to,mic,delta,data,metrics){
+    if(typeof kernel?.localStrain!=='function' || !(kernel.xyz instanceof Float64Array) ||
+        kernel.xyz.length<36+6*120)return;
+    const {xyz}=kernel,box=mic && distanceBox(frame.cell,axes);
+    const interior=mic && !box?interiorRadiusSquared(frame,to):0;
+    xyz.fill(0,0,22);
+    if(from){
+        // Apply the existing transform to the scaled basis. Dividing each
+        // basis vector by the same scale reconstructs its inverse column
+        // exactly, without a second matrix inversion or a change of order.
+        const scale=Math.max(...reference.cell.flat().map(Math.abs));
+        for(let i=0;i<3;i++){
+            const v=[0,0,0];v[i]=scale;
+            const column=from.toFractional(v);
+            for(let j=0;j<3;j++)xyz[j*3+i]=column[j];
+            xyz.set(frame.cell[i],9+i*3);
+        }
+        xyz[18]=scale;
+        if(box)xyz.set(box,19);
+    }
+    let enabled=true;
+    return (i,idx,shell)=>{
+        const n=shell.length;
+        if(!enabled || n>120)return false;
+        xyz.fill(NaN,22,36);
+        let p=36;
+        const center=delta[i];
+        for(const {x,y,z,j} of shell){
+            xyz[p++]=x;xyz[p++]=y;xyz[p++]=z;
+            const v=delta[j],dx=v[0]-center[0],dy=v[1]-center[1],dz=v[2]-center[2];
+            if(mic && !box && !(dx*dx+dy*dy+dz*dz<interior)){
+                const image=mic([dx,dy,dz]);
+                if(!image)invalid('当前晶胞或坐标无法可靠计算周期邻居。');
+                xyz[p++]=image.delta[0];xyz[p++]=image.delta[1];xyz[p++]=image.delta[2];
+            }else{
+                xyz[p++]=dx;xyz[p++]=dy;xyz[p++]=dz;
+            }
+        }
+        try{
+            if(kernel.localStrain(n)!==1)return false;
+        }catch{
+            enabled=false;return false;
+        }
+        for(let k=22;k<36;k++)if(!Number.isFinite(xyz[k]))return false;
+        if(xyz[22]<0 || xyz[25]<0 || !(xyz[33]>0) || !(xyz[35]>=1) ||
+            !(xyz[32]>1e-12*xyz[33]**3) || !(xyz[34]>1e-10*xyz[35]**3))return false;
+        const shear=Math.sqrt(xyz[22]);
+        if(!Number.isFinite(shear+xyz[25]))return false;
+        data.shear[idx]=shear;
+        for(let k=1;k<strainFields.length;k++)data[strainFields[k]][idx]=xyz[22+k];
+        if(metrics)metrics.fits++;
+        return true;
+    };
+}
+
+export function localStrain(reference,frame,axes,neighbors,radius,match,mode,progress,{kernel,metrics}={}){
     const n=match.length;
     const data={neighbors:new Uint16Array(n)};
     for(const name of strainFields)data[name]=new Float64Array(n).fill(NaN);
@@ -103,11 +173,14 @@ export function localStrain(reference,frame,axes,neighbors,radius,match,mode,pro
     // Carry each reference image into the new cell before adding its relative
     // displacement. Wrapping only the residual preserves distinct tied images.
     const delta=Array.from(match,(j,i)=>sub(point(frame,j),linear(point(reference,i))));
+    if(metrics)metrics.fits=0;
+    const fast=n>=64 && strainKernel(kernel,reference,frame,axes,from,to,mic,delta,data,metrics);
     for(let i=0;i<n;i++){
         if(!(i%250))progress?.(i/n);
         const shell=neighbors.shell(i,radius),idx=match[i];
         data.neighbors[idx]=shell.length;
         if(shell.length<3)continue;
+        if(fast && fast(i,idx,shell))continue;
         const ref=shell.map(vector);
         const now=shell.map(({j},k)=>{
             const prediction=linear(ref[k]),diff=sub(delta[j],delta[i]);

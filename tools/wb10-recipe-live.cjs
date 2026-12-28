@@ -94,6 +94,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                     assert.equal(await cdp.eval(node(save)+'.disabled'),true,'Export refuses an unspecified LAMMPS target');
                     await set(version,d.target);
                     await wait('Explicit LAMMPS release enables recipe export',node(save)+'?.disabled===false');
+                    await tap(dialog+' [data-rs=lg-tab-learn]');
                 }
                 const originalValue=await cdp.eval(node(control)+'.value');
                 const beforeInvalid=await snapshot(dialog);

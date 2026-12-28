@@ -75,7 +75,7 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,activeRow,alignL
     }
     ctx.save();
     // Clip to the data viewport, leaving room for the radius of end markers.
-    ctx.beginPath();ctx.rect(left-4,top,w+8,h);ctx.clip();
+    ctx.beginPath();ctx.rect(left-8,top,w+16,h);ctx.clip();
     for (const {start,end,color} of bands) {
         ctx.fillStyle=color;
         ctx.fillRect(plotX(start),top,Math.max(1,plotX(end)-plotX(start)),h);
@@ -94,13 +94,16 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,activeRow,alignL
         ctx.strokeStyle='#bc6f34';ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(left+w,y);ctx.stroke();ctx.setLineDash([]);
     }
     for (const curve of curves) {
-        ctx.strokeStyle=curve.color; ctx.fillStyle=curve.color; ctx.lineWidth=1.85;
+        const markers=curve.pointsOnly;
+        const color=markers ? style.getPropertyValue('--vout-event').trim() || curve.color : curve.color;
+        ctx.strokeStyle=color; ctx.fillStyle=color; ctx.lineWidth=1.85;
         const sequence=curve.rows ?? rows, split=curve.breakBefore ?? breakBefore;
         const starts=[], sparse=sequence.length<=Math.min(48,w/12);
         let selected;
         let previous, previousRow, pending=[], pixel=-1;
         ctx.beginPath();
         function emit(point) {
+            if (markers) {starts.push(point);return;}
             if (previous) ctx.lineTo(point.x,point.y);
             else {
                 if(!sparse)starts.push(point);
@@ -116,12 +119,14 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,activeRow,alignL
             const value=curve.value(row);
             const x=sequence===rows ? xs[i] : axis.value(row);
             const valid=Number.isFinite(x) && Number.isFinite(value);
-            if (!valid || previousRow && (split ? split(row,previousRow) :
+            // Events are independent samples. Keep the pixel envelope even across empty steps.
+            if (markers && !valid) continue;
+            if (!valid || !markers && previousRow && (split ? split(row,previousRow) :
                 previousRow.step!==undefined && row.step!==previousRow.step+1)) { flush(); previous=undefined; }
             previousRow=row;
             if (!valid) continue;
             const point={x:plotX(x),y:plotY(value),i};
-            if(sparse)starts.push(point);
+            if(sparse && !markers)starts.push(point);
             if(activeRow ? row===activeRow : x===active)selected=point;
             if (sequence.length<=w*2) { emit(point); continue; }
             const column=Math.floor(point.x);
@@ -134,14 +139,22 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,activeRow,alignL
             }
         }
         flush();
-        ctx.stroke();
+        if (!markers) ctx.stroke();
         if (starts.length) {
+            const radius=markers ? (starts.length<=w/12 ? 5 : 1.8) : 2.25;
             ctx.beginPath();
             for (const {x,y} of starts) {
-                ctx.moveTo(x+2.25,y);
-                ctx.arc(x,y,2.25,0,Math.PI*2);
+                ctx.moveTo(x+radius,y);
+                ctx.arc(x,y,radius,0,Math.PI*2);
             }
-            ctx.fill();
+            if (markers) ctx.stroke();
+            else ctx.fill();
+        }
+        if (markers) {
+            if (selected) {
+                ctx.beginPath();ctx.arc(selected.x,selected.y,6.5,0,Math.PI*2);ctx.stroke();
+            }
+            continue;
         }
         // Starting the highlight path before stroking the series discards
         // every line segment when the active record lies on the curve.

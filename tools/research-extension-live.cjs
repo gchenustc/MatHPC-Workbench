@@ -316,6 +316,92 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
             Array.from({length:10},(_,i)=>outcarStep(i+1,true,0).replace(/ ENERGY OF THE ELECTRON-ION-THERMOSTAT SYSTEM[\s\S]*$/,' LOOP+: cpu time 1: real time 12.0\n')).join('');
         const inputs={CONTCAR:'Cu\n1\n8 0 0\n0 8 0\n0 0 8\nCu\n2\nCartesian\n0 0 0\n1 1 1\n',INCAR:'IBRION = 2\nNSW = 20\n',POTCAR:'synthetic Cu\n',KPOINTS:'Gamma\n0\nGamma\n1 1 1\n0 0 0\n',OUTCAR:log};
         const entries=Object.entries(inputs).map(([name,v])=>({name,size:v.length,modified:1700000000000,dir:false}));
+        // A stopped job would normally permit review. Read just the synthetic
+        // INCAR through the preview's button; all other files are names/sizes.
+        const probe=async (tags,extras,scenario='manual')=>{
+            await call(async (entries,contents,extras,scenario,sid)=>{
+                const {showRestartPreview}=await import('/structure/restart-preview-view.mjs');
+                const input=entries.find(e=>e.name==='INCAR');
+                input.size=contents.length;
+                entries.push(...extras.map(name=>({name,size:256,dir:false})));
+                const reads=fixture.incarReads=[];
+                showRestartPreview(document,{server:sid,folder:'/fixture',name:'OUTCAR',engine:'VASP',entries,
+                    state:'TIMEOUT',scheduler:'slurm',job:'17012',restartAllowed:true,active:()=>true,
+                    run:{step:10,mode:'relaxation'},join:(dir,file)=>dir+'/'+file,
+                    rpc:async (action,args)=>{
+                        reads.push([action,args.path || '']);
+                        if(action==='structureClose')return {};
+                        if(args.path!=='/fixture/INCAR')throw Error('Unexpected file');
+                        if(action==='structureStat')return {size:contents.length,mtime:input.modified/1000+(scenario==='changed'?1:0),source:'b'.repeat(64)};
+                        if(action==='structureChunk' && scenario==='interrupted')throw Error('Synthetic interrupted read');
+                        if(action==='structureChunk')return {base64:btoa(contents.slice(args.offset,args.offset+args.length))};
+                        throw Error('Unexpected operation '+action);
+                    }});
+            },entries,inputs.INCAR+tags+'\n',extras,scenario,sid);
+            await seen(r('evidence')+':enabled');
+            assert.deepEqual(await cdp.eval('fixture.incarReads'),[]);
+            await click(r('evidence'));
+            await seen(r('evidence')+':enabled');
+            const evidence=await text(r('evidence-note'));
+            if(scenario==='changed'){
+                assert.match(evidence,/文件已变化/);
+                assert.ok(await disabled(r('confirm')) && await disabled(r('step')));
+            }else{
+                if(scenario==='interrupted')assert.match(evidence,/未能完整读取/);
+                else if(scenario==='duplicate')assert.doesNotMatch(evidence,/ISTART=/);
+                else assert.match(evidence,/NSW=20/);
+                await edit(r('step'),10);
+                await edit(r('target'),20);
+                await click(r('confirm'));
+                assert.equal(await text(r('remaining')),'10');
+            }
+            const problems=await text(r('problems'));
+            const notes=await call(q=>{
+                const node=document.querySelector(q);
+                if(!node?.offsetWidth)return '';
+                const {left,right}=node.getBoundingClientRect();
+                if(left<0 || right>innerWidth || node.scrollWidth>node.clientWidth+1)throw Error('Restart guidance overflows');
+                return node.innerText;
+            },r('vasp-notes'));
+            assert.equal(await disabled(r('stage-preview')),scenario!=='review',tags);
+            assert.equal(await call(q=>document.querySelector(q).hidden,r('script')),scenario!=='review',tags);
+            assert.ok(await disabled(r('stage-create')) && await disabled(r('submit')));
+            await dismiss(modal);
+            assert.deepEqual(await cdp.eval('fixture.incarReads'),[
+                ['structureStat','/fixture/INCAR'],['structureChunk','/fixture/INCAR'],['structureClose','']]);
+            return {problems,notes};
+        };
+        assert.match((await probe('ISTART=3',['WAVECAR'])).problems,/TMPCAR/);
+        const prediction=await probe('ISTART=3',['WAVECAR','TMPCAR']);
+        assert.equal(prediction.problems,'');
+        assert.match(prediction.notes,/TMPCAR/);
+        assert.match((await probe('ICHARG=11\nMETAGGA=R2SCAN',['CHGCAR'])).problems,/TAUCAR/);
+        assert.match((await probe('ISTART=0\nISTART=1',['WAVECAR'],'duplicate')).problems,/INCAR.*重复/);
+        const h5='ISTART=1\nLH5=T';
+        assert.match((await probe(h5,['WAVECAR'])).problems,/vaspwave\.h5/);
+        const checkH5=async manual=>{
+            const {problems,notes}=await probe(h5,['vaspwave.h5']);
+            assert.equal(problems,'');
+            assert.match(notes,/HDF5/);
+            assert.match(notes,/vaspwave\.h5/);
+            assert.match(notes,/\/wave\b/);
+            assert.match(notes,/6\.5/);
+            assert.match(notes,manual);
+        };
+        await checkH5(/手动|人工/);
+        await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+        try{
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await checkH5(/manual/i);
+        }finally{
+            await cdp.send('Emulation.clearDeviceMetricsOverride');
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
+        await probe('ISTART=1',['WAVECAR'],'changed');
+        await probe('ISTART=1',['WAVECAR'],'interrupted');
+        const scf=await probe('ISTART=1\nICHARG=1',['WAVECAR','CHGCAR'],'review');
+        assert.equal(scf.problems,'');
+
         const incar='IBRION = 2\nNSW = 10\n';
         const script='#!/bin/sh\n#SBATCH --nodes=1\n#SBATCH --ntasks=1\n#SBATCH --time=60\n#SBATCH --output=resume-%j.out\nset -eu\nsrun vasp_std\n';
         const files=['CONTCAR','INCAR','POTCAR','KPOINTS'].map(from=>{
@@ -326,7 +412,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         files.push({from:'generated',to:'resume.slurm',size:0,sha256:'',targetSize:script.length,targetSha256:hash(script)});
         const reply={path:'/fixture/resume-001',proof:'a'.repeat(64),files,incar,script,
             scriptHash:createHash('sha256').update(script).digest('base64').replace(/=+$/,'')};
-        await call((entries,reply,log,sid)=>{
+        await call((entries,reply,log,sid,incar)=>{
             fixture.restart=[];fixture.reads=[];fixture.jobState='RUNNING';
             const original=window.fetch;
             fixture.restoreFetch=()=>{window.fetch=original;};
@@ -339,7 +425,11 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
                 if (args.server && args.server!==sid) throw Error('Unexpected fixture server');
                 if (action==='restartCase' || action==='submitJob') {
                     fixture.restart.push({action,args});
-                    if (action==='restartCase' && args.op==='preview') return json(reply);
+                    if (action==='restartCase' && args.op==='preview') {
+                        const review=structuredClone(reply);
+                        if (fixture.changedIncar)review.files.find(f=>f.from==='INCAR').sha256=fixture.changedIncar;
+                        return json(review);
+                    }
                     if (action==='restartCase' && args.op==='create') return json({...reply,receipt:crypto.randomUUID()});
                     if (action==='submitJob') return json({text:'Submitted batch job 17013',id:'17013'});
                 }
@@ -357,13 +447,16 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
                     startMillis:1699998080000,text:'JobId=17012 JobName=cu-relax JobState='+fixture.jobState+
                     ' NumNodes=1 NumCPUs=16 RunTime=00:32:00 TimeLimit=00:32:00 WorkDir='+directory+' StdOut='+out});
                 if (action==='list' && args.path===directory) return json({path:directory,entries});
+                if (action==='structureStat' && args.path===directory+'/INCAR') return json({size:incar.length,mtime:1700000000,source:'b'.repeat(64)});
+                if (action==='structureChunk' && args.path===directory+'/INCAR')
+                    return json({base64:btoa(incar.slice(args.offset,args.offset+args.length))});
                 if (action==='structureStat' && args.path===out) return json({size:log.length,mtime:1700000000,source:'a'.repeat(64)});
                 if (action==='structureChunk' && args.path===out)
                     return json({base64:btoa(log.slice(args.offset,args.offset+args.length))});
                 if (action==='structureClose') return json({closed:true});
                 throw Error('Unexpected isolated RPC '+action);
             };
-        },entries,reply,log,sid);
+        },entries,reply,log,sid,inputs.INCAR);
         const calls=()=>cdp.eval('fixture.restart');
         await click('#sidebar [data-nav=jobs]');
         await seen('#loadJobs');
@@ -387,10 +480,41 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await edit(r('target'),20);
         await click(r('confirm'));
         assert.equal(await text(r('remaining')),'10');
-        await seen(r('stage-preview')+':enabled');
+        assert.ok(await disabled(r('stage-preview')),'confirmed steps do not replace reading the INCAR');
+        assert.equal(await cdp.eval('fixture.reads.filter(c=>c.args.path==="/fixture/INCAR").length'),0);
+        const readAndVerify=async()=>{
+            await click(r('evidence'));
+            await seen(r('evidence')+':enabled');
+            assert.match(await text(r('evidence-note')),/IBRION=2.*NSW=20/);
+            await edit(r('step'),10);
+            await click(r('confirm'));
+            await seen(r('stage-preview')+':enabled');
+        };
+        await readAndVerify();
         await edit(r('destination'),'INCAR');
         assert.ok(await disabled(r('stage-preview')),'never replace existing inputs');
         await edit(r('destination'),'resume-001');
+        // Only the source digest changes between reading INCAR and remote
+        // review. Sizes, timestamps and the target digest still match.
+        const replacement=inputs.INCAR.replace('IBRION = 2','IBRION = 3');
+        assert.equal(Buffer.byteLength(replacement),Buffer.byteLength(inputs.INCAR));
+        assert.notEqual(hash(replacement),hash(inputs.INCAR));
+        await call(digest=>{fixture.changedIncar=digest;},hash(replacement));
+        await click(r('stage-preview'));
+        await seen(r('tasks')+':enabled');
+        assert.deepEqual((await calls()).map(c=>c.args.op),['preview']);
+        assert.ok(await disabled(r('stage-confirm')),'a same-size INCAR replacement invalidates the review');
+        assert.ok(await disabled(r('stage-create')) && await disabled(r('submit')));
+        assert.match(await text(r('remote-status')),/INCAR.*重新读取/);
+        assert.equal(await text(r('stage-detail')),'');
+        assert.doesNotMatch(await text(r('evidence-note')),/IBRION=2|NSW=20/);
+        assert.equal(await call(q=>document.querySelector(q).value,r('step')),'10');
+        assert.equal(await call(q=>document.querySelector(q).checked,r('confirm')),false);
+        await click(r('confirm'));
+        assert.ok(await disabled(r('stage-preview')),'checking the step again cannot restore stale evidence');
+        await cdp.eval('delete fixture.changedIncar');
+        await readAndVerify();
+        assert.equal(await cdp.eval('fixture.reads.filter(c=>c.action==="structureChunk" && c.args.path==="/fixture/INCAR").length'),2);
         await click(r('stage-preview'));
         await seen(r('stage-confirm')+':enabled');
         assert.ok(await disabled(r('stage-create')));
@@ -406,7 +530,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await seen(r('submit-confirm')+':enabled');
         assert.ok(await disabled(r('submit')),'creation is not permission to submit');
         const recorded=await calls();
-        assert.deepEqual(recorded.map(c=>c.args.op),['preview','preview','create']);
+        assert.deepEqual(recorded.map(c=>c.args.op),['preview','preview','preview','create']);
         assert.ok(recorded.every(c=>c.action==='restartCase' && c.args.folder==='/fixture' &&
             c.args.destination==='resume-001' && c.args.remaining===10));
         assert.equal(recorded.at(-1).args.proof,reply.proof);
@@ -414,7 +538,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await click(r('submit-confirm'));
         await seen(r('submit')+':enabled');
         await click(r('submit'));
-        await wait('one simulated submission','fixture.restart.length===4');
+        await wait('one simulated submission','fixture.restart.length===5');
         const submitted=(await calls()).at(-1);
         assert.equal(submitted.action,'submitJob');
         assert.equal(submitted.args.hash,reply.scriptHash);
@@ -446,7 +570,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await click(line('link'));await seen(line('watch'));
         await click(line('watch'));await seen(line('watch')+':disabled');
         assert.equal(await cdp.eval('fixture.watched[0].id'),'17013');
-        assert.equal((await calls()).length,4,'receipt recovery and watch never resubmit');
+        assert.equal((await calls()).length,5,'receipt recovery and watch never resubmit');
         await dismiss(records);
         await cdp.eval('fixture.historical="partial"');
         await click('#historyJobs');await seen('#jobsResult button');await click('#jobsResult button');
@@ -459,7 +583,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await click('#jobsResult button');await seen('#jobActions [data-rs=history-output]');
         assert.equal(await cdp.eval('document.querySelectorAll("#jobActions button").length'),2);
         await click('#closeSheet');await gone('#jobActions');
-        assert.equal((await calls()).length,4);
+        assert.equal((await calls()).length,5);
         assert.equal(await cdp.eval('fixture.reads.filter(c=>c.action==="watchJob").length'),1);
         await cdp.eval('fixture.restoreFetch()');
     }

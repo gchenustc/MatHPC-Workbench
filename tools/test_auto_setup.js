@@ -71,17 +71,18 @@ test('compile production installer with a synthetic file and exercise only a rea
     const harness=source.slice(0,source.indexOf('    ; Only the successful finish page'))
         .replace('OutFile "MatHPC-x64.exe"','OutFile "read-only-test.exe"')
         .replaceAll('ReadRegStr $0 HKCU "${KEY}" "InstallLocation"','ReadEnvStr $0 "MATHPC_FIXTURE"')
-        .replaceAll('ReadRegStr $2 HKCU "${KEY}" "DisplayVersion"','StrCpy $2 "1.0.0"')
+        .replaceAll('ReadRegStr $2 HKCU "${KEY}" "DisplayVersion"','ReadEnvStr $2 "MATHPC_REGISTERED"')
         .replace(/Function MakeDesktopLink[\s\S]+?FunctionEnd/,'Function MakeDesktopLink\nFunctionEnd')
         .replace('!insertmacro MUI_UNPAGE_CONFIRM','').replace('!insertmacro MUI_UNPAGE_INSTFILES','')
         .replace('!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(KeepData)"','')
         .replace('File "${PROGRAM_LIST}"','File /oname=.mathpc-program-v1.json "expected.json"')
-        +'\n    StrCpy $FinishText "mock"\n    StrCmp "$UpdateMode" "upgrade" done badPath\n    badPath:\n    SetErrorLevel 20\n    Abort\n    failed:\n    SetErrorLevel 23\n    Abort\n    done:\n    SetErrorLevel 0\nSectionEnd\n';
+        +'\n    StrCpy $FinishText "mock"\n    ReadEnvStr $3 "MATHPC_EXPECT_MODE"\n    StrCmpS "$UpdateMode" "$3" done badPath\n    badPath:\n    SetErrorLevel 20\n    Abort\n    failed:\n    SetErrorLevel 23\n    Abort\n    done:\n    SetErrorLevel 0\nSectionEnd\n';
     assert.doesNotMatch(harness,/WriteReg|WriteUninstaller|!insertmacro InstallFiles|CreateShortCut|ReadRegStr/);
     compile(harness);
-    const run=(mode,dir,registered=target)=>{
-        const result=spawnSync(path.join(folder,'read-only-test.exe'),['/S','/MATHPC-'+mode,'/D='+dir],{
-            cwd:folder,windowsHide:true,windowsVerbatimArguments:true,timeout:20000,env:{...process.env,MATHPC_FIXTURE:registered}
+    const run=(mode,dir,registered=target,version='1.0.0')=>{
+        const result=spawnSync(path.join(folder,'read-only-test.exe'),['/S',...(mode==='REPAIR'?[]:['/MATHPC-'+mode]),'/D='+dir],{
+            cwd:folder,windowsHide:true,windowsVerbatimArguments:true,timeout:20000,env:{...process.env,MATHPC_FIXTURE:registered,MATHPC_REGISTERED:version,
+                MATHPC_EXPECT_MODE:mode==='REPAIR'?'':'upgrade'}
         });
         assert.ifError(result.error);
         return result.status;
@@ -96,6 +97,25 @@ test('compile production installer with a synthetic file and exercise only a rea
     assert.equal(run('INVALID',target),20);
     fs.writeFileSync(stamp,'[Setup]\r\nState=DataOnly\r\n');
     assert.equal(run('UPDATE',target),20);
+    // Change only the test inputs to the production CheckFolder routine.
+    // Every executable run is still the read-only harness above.
+    const include=path.join(folder,'payload.nsh'),original=fs.readFileSync(include,'utf8');
+    for(const [next,cases] of [
+        ['2.11.0',[['2.10.0',0],['0.1.0',20],['2.11.0',20]]],
+        ['0.1.0',[['2.11.0',20,0],['2.10.0',20],['0.1.1',20],['0.1.0',20]]],
+        ['0.1.1',[['2.11.0',20],['0.1.0',0],['0.1.2',20]]]
+    ]){
+        const spec=original.replace(/!define APP_VERSION "[^"]+"/,'!define APP_VERSION "' + next + '"');
+        assert.ok(spec.includes('!define APP_VERSION "' + next + '"'));
+        fs.writeFileSync(include,spec);
+        compile(harness);
+        for(const [prev,status,manual=prev===next?0:status] of cases) {
+            fs.writeFileSync(stamp,'[Setup]\r\nState=Installed\r\nOwner=c49f8413-8b23-4d79-91c5-d0e0cfc70da9\r\nVersion='+prev+'\r\n');
+            assert.equal(run('UPDATE',target,target,prev),status,prev+' to '+next);
+            assert.equal(run('UPDATE',target,target,'9.9.9'),20,'registry mismatch');
+            assert.equal(run('REPAIR',target,target,prev),manual,'interactive '+prev+' to '+next);
+        }
+    }
 });
 
 test('PowerShell parser plus isolated profile/data rollback with an in-memory registry', {skip:process.platform!=='win32'},t=>{
@@ -147,10 +167,34 @@ test('PowerShell parser plus isolated profile/data rollback with an in-memory re
         "RestoreBaseline $old $items",
         "ClearBaseline $old",
         "Require (![IO.File]::Exists((Join-Path $root 'resources/app/electron/new.js'))) 'new file left behind'",
-        "Require ($hive.values.DisplayVersion -eq '2.3.0') 'wrong registry version'"
+        "Require ($hive.values.DisplayVersion -eq '2.3.0') 'wrong registry version'",
+        // A second sibling directory is necessary: the installation and the
+        // helper's workspace must never contain one another. No executable
+        // or registry changes are made by the extracted functions.
+        "$work=$env:MATHPC_STAGING",
+        "function Test-Route([string]$from,[string]$to,[bool]$expected){",
+        "    $hive.values['DisplayVersion']=$from",
+        "    $setup=@('[Setup]',('Owner='+$owner),'State=Installed',('Version='+$from))",
+        "    [IO.File]::WriteAllLines((Join-Path $root $stamp),[string[]]$setup)",
+        "    [IO.File]::WriteAllText((Join-Path $root 'resources/app/runtime/VERSION'),$from)",
+        "    $app=@{name='remotedrive-term';version=$from}|ConvertTo-Json",
+        "    [IO.File]::WriteAllText((Join-Path $root 'resources/app/package.json'),$app)",
+        "    $plan=@{version=$to;currentVersion=$from;mode='installed';sha256=('a'*64);pid=1;backendPid=0}",
+        "    $asset=Join-Path $work ('MatHPC-Workbench-'+$to+'-Windows-x64-Setup.exe')",
+        "    $allowed=$true",
+        "    try{ValidateWorkspace}catch{if($_.Exception.Message -cne 'not an upgrade'){throw};$allowed=$false}",
+        "    Require ($allowed -eq $expected) ('unexpected route '+$from+' to '+$to)",
+        "}",
+        "Test-Route '2.11.0' '0.1.0' $false",
+        "Test-Route '2.11.0' '0.1.1' $false",
+        "Test-Route '0.1.0' '0.1.1' $true",
+        "Test-Route '0.1.1' '0.1.0' $false",
+        "Test-Route '0.1.0' '2.11.0' $false",
+        "Test-Route '0.1.0' '0.1.0' $false",
+        "Test-Route '2.11.0' '0.01.0' $false"
     ].join('\n');
     execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',testScript],{
-        cwd:folder,windowsHide:true,stdio:'inherit',env:{...process.env,MATHPC_FIXTURE:folder,MATHPC_SOURCE:sourcePath}
+        cwd:folder,windowsHide:true,stdio:'inherit',env:{...process.env,MATHPC_FIXTURE:folder,MATHPC_STAGING:workspace(t),MATHPC_SOURCE:sourcePath}
     });
     for(const file of ['MatHPC-Workbench.exe','resources/app/runtime/data/owned.json','projects/POSCAR'])
         assert.equal(fs.readFileSync(path.join(fixture,file),'utf8'),'unchanged');

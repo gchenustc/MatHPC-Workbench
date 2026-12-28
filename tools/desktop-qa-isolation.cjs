@@ -136,6 +136,10 @@ function instrument(original,qa){
     replace('function startBackend()', 'let tray = null;', '');
     replace("const jobNotices=require('./job-notices.js')", 'let quitting = false;',
         'const jobNotices={configure(){},announce(){return false;}};\n');
+    // The synthetic desktop has no terminal sessions. Keep isolate()'s default
+    // deny handler instead of allowing a detached terminal outside this run.
+    replace('function bindTerminalWindows(mainWindow,shell) {','function createWindow() {','');
+    replace('    bindTerminalWindows(mainWindow,shell);',null,'');
     replace('function queueUpload(', 'function isAppFrame(', '');
     replace('async function saveStructureBatch(', 'async function saveGeneratedFile(', '');
     const lock='if (!app.requestSingleInstanceLock()) {';
@@ -156,6 +160,7 @@ function instrument(original,qa){
     replace('    if (ownedServer && serverProc && !serverProc.killed) {',null,
         '    if (ownedServer && serverProc && serverProc.exitCode==null && serverProc.signalCode==null && !serverProc.killed) {');
     assert.doesNotMatch(text,/\b1876[34]\b|replaceStaleBackend|process\.kill|portAlive\(|startDialogService\(|\bshell\.\w|\.(?:show|focus|restore)\(|update-release|createTray\(|registerCodIpc|await checkCp2kInWsl/);
+    assert.doesNotMatch(text,/bindTerminalWindows|overrideBrowserWindowOptions|action:\s*['"]allow['"]/);
     assert.equal((text.match(/registerRuntimeEvidence\(/g)||[]).length,1);
     assert.ok(text.includes('appDir:APP_DIR,root:ROOT,health:()=>backendHealth(true)'));
     // The driver limits dialogs to synthetic paths; the manual ZIP suite guards the OS Save result.
@@ -254,6 +259,8 @@ if(require.main===module){
     assert.ok(copy.includes("ipcMain.handle('rdt-open-structure-window'")&&copy.includes("ipcMain.handle('rdt-save-cp2k-archive'"));
     assert.ok(copy.includes('await bound;')&&copy.includes('!owns(health,child,diskBuildStamp())'));
     assert.ok(!copy.includes('process.kill(')&&!copy.includes('startDialogService('));
+    assert.ok(copy.includes("contents.setWindowOpenHandler(()=>({action:'deny'}))"));
+    assert.throws(()=>instrument(original.replace('    bindTerminalWindows(mainWindow,shell);','    bindTerminalWindows(mainWindow,shell); overrideBrowserWindowOptions();'),{port:57777}));
     assert.equal(copy.match(/show:false/g)?.length,2);
     assert.equal(copy.match(/backgroundThrottling:false/g)?.length,2);
     console.log('PASS isolated disposable desktop: paths, reserved ports, strict child health, origin/RPC restrictions, entry syntax');

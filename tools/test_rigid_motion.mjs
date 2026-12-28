@@ -104,6 +104,35 @@ test('rigid: both close self replicas and a bounded partial inspection require r
     assert.equal(partial.needsRisk,true);
 });
 
+test('rigid: signed directional motion normalizes Cartesian and skew cell axes and reports the actual shift',()=>{
+    const src={...model([0,0,0],[1,2,3]),cell:[[3,0,0],[1,2,0],[0.5,0.25,4]],pbc:[false,false,false]};
+    const norm=Math.hypot(3,0,0),a=previewRigid(src,[0,1],{
+        mode:'directional',directionKind:'abc',directionAxis:'A',distance:-2
+    });
+    near(a.unit,[1,0,0]);near(a.delta,[-2,0,0]);
+    near(a.frame.atoms[1].position,[-1,2,3]);
+    const bvec=[1/Math.sqrt(5),2/Math.sqrt(5),0];
+    const b=previewRigid(src,[0],{mode:'directional',directionKind:'abc',directionAxis:'B',distance:5});
+    near(b.unit,bvec);near(b.delta,[Math.sqrt(5),2*Math.sqrt(5),0]);
+    const custom=previewRigid(src,[0],{mode:'directional',directionKind:'vector',directionVector:[0,3,4],distance:-10});
+    near(custom.unit,[0,0.6,0.8]);near(custom.delta,[0,-6,-8]);
+    const atom=previewRigid(src,[0],{mode:'directional',directionKind:'atoms',directionA:1,directionB:2,distance:2});
+    near(atom.delta,[2/Math.sqrt(14),4/Math.sqrt(14),6/Math.sqrt(14)]);
+    assert.deepEqual(src.atoms[0].position,[0,0,0]);
+    assert.ok(norm>0);
+});
+
+test('rigid: directional motion rejects missing cell, coincident anchors, zero distance and malformed vectors',()=>{
+    const src=model([0,0,0],[0,0,0]);
+    const base={mode:'directional',directionKind:'abc',directionAxis:'A',distance:1};
+    assert.throws(()=>previewRigid(src,[0],base),/cell/);
+    assert.throws(()=>previewRigid({...src,cell:[[0,0,0],[1,0,0],[0,1,0]]},[0],base),/axis/);
+    assert.throws(()=>previewRigid(src,[0],{...base,directionKind:'atoms',directionA:1,directionB:2}),/axis/);
+    assert.throws(()=>previewRigid(src,[0],{mode:'directional',directionKind:'xyz',directionAxis:'X',distance:0}),/unchanged/);
+    assert.throws(()=>previewRigid(src,[0],{mode:'directional',directionKind:'xyz',directionAxis:'X',distance:Infinity}),/distance/);
+    assert.throws(()=>previewRigid(src,[0],{...base,directionKind:'vector',directionVector:[1,NaN,0]}),/vector/);
+});
+
 test('rigid: invalid ordinals, vectors, axis, cutoff and non-finite geometry fail closed',()=>{
     const src=model([0,0,0],[1,0,0],[1,0,0]);
     for (const selection of [[],[0,-1],[1.2],[3],['1']]) assert.throws(()=>previewRigid(src,selection,shift([1,0,0])),/selection/);

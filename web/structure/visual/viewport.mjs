@@ -700,7 +700,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     const projectable = p => [p.x, p.y, p.z].every(Number.isFinite);
     if (fixedLayer?.polygon.length===4) drawWaterVolume();
     for(const [i,guide] of [options.plane,...(options.sectionGuides||[])].entries()){
-      const slice=i>0,style=slice?options.sectionGuideStyle:null,plane=guide?.map(project);
+      const slice=i>0,style=slice?(options.sectionGuideStyles?.[i-1] ?? options.sectionGuideStyle):null,plane=guide?.map(project);
       if (plane?.length && plane.every(projectable)) {
         const faceColor=style?.color??(slice?'#28bbd0':options.cutPlane ? '#2dd4bf' : '#a78bfa');
         const lineColor=style?.color??(slice?(light?'#0c748b':'#86eaff'):options.cutPlane ? (light ? '#087b75' : '#5eead4') : '#b8a8fa');

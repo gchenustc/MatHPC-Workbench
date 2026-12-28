@@ -1,0 +1,513 @@
+/* Local to the potential workbench and dialogs it owns. No global palette
+   overrides. The structure renderer and chart series keep their own scales. */
+dialog.rs-space.rs-dialog.pw,
+dialog.pw[open]:has([data-rd-help=details][aria-expanded=true]) ~ dialog.rd-reading-dialog[open] {
+  --ink:#103e67; --muted:#426888; --green:#0066aa;
+  --bg:#e6f6ff; --card:#fbfeff; --line:#bbddf2; --soft:#eaf6ff;
+  --pw-paper:#fff; --pw-inset:#fff; --pw-edge:#8cd6fc; --pw-field:#f4fbff;
+  --pw-br:18px; --pw-line:#bedff3; --pw-link:#0163ab;
+  --pw-hover:#dbf2ff; --pw-ready:#007259; --pw-ready-bg:#dcfbef;
+  --pw-tint:#e2f4ff; --pw-banner:linear-gradient(114deg,#035eb8,#008eda 54%,#00bad0);
+  --pw-sky:#e7f8ff; --pw-lagoon:#b8f4f0; --pw-light:#fffadc;
+  --pw-ice:linear-gradient(180deg,#f8feff 0%,#dcf5ff 100%);
+  --pw-blue:linear-gradient(180deg,#20bfff,#068fea 60%,#0473da);
+  --pw-sun:linear-gradient(180deg,#fff087 0%,#ffdb43 42%,#ffb826 100%);
+  --pw-sun-line:#fff6ac; --pw-on-sun:#663708; --pw-sun-edge:#dc8208;
+  --pw-soft-shadow:0 3px 0 #65b8e34a,0 7px 14px #0b7dbc0d;
+  --pw-frame:inset 0 0 0 2px var(--pw-inset);
+  --rd-value:#005ea4; --rd-action:#005fa6; --rd-caption:#366185;
+  --rd-good:#007256; --rd-caution:#8e4500; --rd-danger:#b43237;
+  font-family:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  border-radius:24px;border:3px solid var(--pw-inset);
+  background:var(--bg);color:var(--ink);
+  box-shadow:0 0 0 1px var(--pw-edge),0 5px 0 #60c8fc,0 9px 0 #1678c1,0 22px 58px #04326059;
+  isolation:isolate;
+}
+:root[data-theme=dark] dialog.rs-space.rs-dialog.pw,
+:root[data-theme=dark] dialog.pw[open]:has([data-rd-help=details][aria-expanded=true]) ~ dialog.rd-reading-dialog[open] {
+  --ink:#edf9ff;--muted:#b1cbe1;--green:#82ddff;--pw-link:#84deff;
+  --bg:#0d233a;--card:#13304c;--soft:#1a3d5c;--line:#376182;
+  --pw-line:#386787;--pw-field:#0c253e;--pw-paper:#163a58;--pw-inset:#245578;
+  --pw-edge:#4086b0;--pw-hover:#214f72;--pw-ready:#93f6d5;--pw-ready-bg:#124b49;
+  --pw-tint:#1b4465;--pw-banner:linear-gradient(114deg,#113d79,#055f97 58%,#037f95);
+  --pw-sky:#153d62;--pw-lagoon:#0c4856;--pw-light:#315472;
+  --pw-ice:linear-gradient(#234d70,#163d60);--pw-blue:linear-gradient(#119ad1,#0568ba);
+  --pw-soft-shadow:0 3px 0 #00152f77,0 7px 12px #0002;
+  --rd-value:#91dcff;--rd-action:#8bdbff;--rd-caption:#b4d6ed;
+  --rd-good:#8fe9d5;--rd-caution:#ffca89;--rd-danger:#ffadb6;
+  box-shadow:0 0 0 1px var(--pw-edge),0 4px 0 #22628b,0 8px 0 #073260,0 20px 60px #0007;
+}
+/* Only the active modal should scroll on a narrow screen. */
+:root:has(dialog.rs-space.pw:modal) {overflow:hidden}
+dialog.rs-space.pw .rs-main {overscroll-behavior:contain}
+dialog.rs-space.pw::backdrop {background:rgba(4,38,79,.53);backdrop-filter:blur(4px)}
+dialog.rs-space.pw .rs-head {
+  position:relative;isolation:isolate;overflow:hidden;flex:none;padding:13px 20px;min-height:66px;
+  background:radial-gradient(ellipse at 55% -140%,#ffffff40 0 55%,transparent 55.5%),
+    radial-gradient(ellipse at 94% 240%,#ffffff22 0 55%,transparent 55.6%),var(--pw-banner);
+  border-bottom:3px solid var(--pw-edge);box-shadow:inset 0 1px 0 #ffffff5e;
+}
+dialog.rs-space.pw .rs-head::before,dialog.rs-space.pw .rs-head::after {
+  content:"";position:absolute;width:240px;height:240px;border:1px solid #ffffff2e;
+  z-index:-1;right:max(14%,52px);bottom:-189px;transform:rotate(38deg);
+  border-radius:38%;pointer-events:none;
+}
+dialog.rs-space.pw .rs-head::after {right:max(18%,55px);bottom:-150px;transform:rotate(58deg);border-width:11px;opacity:.36}
+dialog.pw.rs-space .rs-heading h2 {font-size:21px;letter-spacing:.015em;font-weight:800;line-height:1.34;color:white;text-shadow:0 2px 1px #00449e88;--symbol-size:24px}
+dialog.pw.rs-space .rs-heading h2[data-glyph]::before {color:#f5ffff;filter:drop-shadow(0 2px 1px #005698)}
+dialog.pw.rs-space .rs-heading .rs-sub {color:#f2fcff;text-shadow:0 1px 1px #005798;line-height:1.4;font-size:12px;font-weight:570;white-space:normal}
+dialog.rs-space.pw .rs-head > .rs-row {flex-shrink:0;gap:12px}
+dialog.rs-space.pw .rs-head [data-rs=library] {
+  border-radius:30px;border:2px solid #f7feff;box-shadow:0 3px 0 #006bb3,0 4px 7px #00396926;
+  font-size:13px;font-weight:730;color:#035792;background:linear-gradient(#ffffff,#d7f6ff);padding:7px 15px;
+}
+dialog.rs-space.pw .rs-head button[data-rs=close] {
+  position:relative;box-sizing:border-box;border-radius:50%;min-height:0;width:36px;height:36px;flex:none;
+  --symbol-size:21px;font-size:0;line-height:0;gap:0;padding:0;border:2px solid #d4fcff;color:white;
+  background:linear-gradient(#54e2ff,#0aa6fa 45%,#067fe4 55%,#16b5ff);box-shadow:0 3px 0 #035bb6,0 3px 7px #044e8e80,inset 0 1px 0 white;
+}
+dialog.rs-space.pw .rs-head button[data-rs=close]::before {
+  content:"";display:block;width:19px;height:19px;mask:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:linear-gradient(45deg,transparent 43%,white 44% 56%,transparent 57%),
+    linear-gradient(-45deg,transparent 43%,white 44% 56%,transparent 57%);filter:drop-shadow(0 1px 1px #066abc);
+}
+dialog.rs-space.pw .rs-head [data-rs=close] > * {display:none}
+dialog.rs-space.pw .rs-main {
+  background:var(--bg);
+  padding:0 16px 18px;gap:13px;scroll-padding-top:8px;
+  scrollbar-color:var(--pw-edge) transparent;
+}
+dialog.rs-space.pw-workbench .rs-main {scroll-padding-top:68px}
+dialog.rs-space.pw nav.pw-nav {
+  position:sticky;top:-1px;align-items:center;gap:9px;border:0;
+  padding:13px 1px 8px;box-shadow:0 1px 0 var(--pw-line);
+  background:var(--bg);z-index:4;
+}
+dialog.rs-space.pw nav.pw-nav button.plain {
+  flex:0 1 auto;min-width:112px;border:2px solid #b4f7ff;color:white;
+  padding:8px 23px;min-height:39px;font-size:14px;font-weight:750;line-height:1.3;letter-spacing:.01em;
+  text-shadow:0 1px 2px #004786;border-radius:15px;background:var(--pw-blue);
+  box-shadow:inset 0 1px 0 #ffffff94,0 3px 0 #046abb,0 5px 7px #1073a62e;
+}
+dialog.rs-space.pw nav.pw-nav button.plain[aria-current=page],
+dialog.rs-space.pw button.primary:not(:disabled),
+dialog.rs-space.pw .pw-empty>[data-rs=chooseStructure] {
+  color:var(--pw-on-sun);background:var(--pw-sun);font-weight:780;text-shadow:0 1px 0 #fff4b2;
+  border:2px solid var(--pw-sun-line);
+  box-shadow:inset 0 2px 0 #fff9c8,0 3px 0 var(--pw-sun-edge),0 5px 7px #ad620c2b;
+}
+dialog.rs-space.pw :is(button,summary,select,input,textarea):focus-visible {
+  outline:3px solid var(--pw-link);outline-offset:3px;
+}
+dialog.rs-space.pw .rs-head button:focus-visible {outline-color:#fff}
+dialog.rs-space.pw :is(button.primary,.rs-head button,.pw-nav button,[data-rs=chooseStructure]) {transition:transform .12s,filter .12s}
+dialog.rs-space.pw :is(button.primary,.rs-head button,.pw-nav button,[data-rs=chooseStructure]):hover:not(:disabled) {filter:brightness(1.055);transform:translateY(-1px)}
+dialog.rs-space.pw :is(button.primary,.rs-head button,.pw-nav button,[data-rs=chooseStructure]):active:not(:disabled) {filter:brightness(.97);transform:translateY(2px)}
+
+dialog.rs-space.pw :is(.pw-card,.pw-fold:not(.pw-fold .pw-fold) > .pw-code) {
+  background:var(--card);border-radius:var(--pw-br);border:1px solid var(--pw-line);
+  box-shadow:var(--pw-frame),var(--pw-soft-shadow);
+}
+dialog.rs-space.pw .pw-home {grid-template-columns:minmax(0,1.32fr) minmax(353px,1fr);gap:14px}
+dialog.rs-space.pw .pw-home:has(.pw-empty:not([hidden])) {flex:1 0 auto}
+dialog.rs-space.pw .pw-preview {position:relative;min-width:0;padding:11px;max-height:min(740px,calc(94dvh - 174px))}
+dialog.rs-space.pw .pw-stage {border-radius:14px;overflow:hidden}
+dialog.rs-space.pw .pw-empty {
+  position:relative;isolation:isolate;border:1px solid var(--pw-line);overflow:hidden;
+  background:radial-gradient(ellipse at 63% 9%,var(--pw-light),transparent 44%),
+    radial-gradient(ellipse at 12% 40%,var(--pw-lagoon),transparent 50%),
+    linear-gradient(143deg,var(--pw-sky),var(--pw-sky) 47%,var(--pw-lagoon));
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--pw-paper) 45%,transparent);
+  gap:10px;padding:16px;min-height:0;
+}
+dialog.rs-space.pw .pw-empty::before,dialog.rs-space.pw .pw-empty::after {
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:repeating-conic-gradient(from 6deg at 50% 35%,#fff3 0deg 8deg,transparent 9deg 27deg);
+  mask-image:radial-gradient(ellipse,#000a 8%,#0007 46%,transparent 79%);
+}
+dialog.rs-space.pw .pw-empty::after {
+  background:radial-gradient(#1398c534 1px,transparent 1.4px) 0 0/16px 16px;
+  mask-image:linear-gradient(135deg,#000 2%,transparent 32% 71%,#000 99%);opacity:.77;
+}
+dialog.rs-space.pw .pw-empty h3 {font-weight:800;font-size:clamp(19px,1.7vw,25px);line-height:1.25;letter-spacing:.01em}
+dialog.rs-space.pw .pw-lattice {width:min(96%,355px,43vh);height:clamp(130px,25vh,223px);object-fit:contain;display:block;pointer-events:none;filter:drop-shadow(0 5px 5px #0086b329)}
+dialog.rs-space.pw .pw-empty .pw-sub {font-size:14px;color:var(--muted);font-weight:560}
+dialog.rs-space.pw .pw-empty>[data-rs=chooseStructure] {padding:12px 34px;font-size:16px;min-width:45%;border-radius:32px;--symbol-size:20px}
+dialog.rs-space.pw .pw-demos {justify-content:center;gap:10px;margin-top:6px}
+dialog.rs-space.pw .pw-demos button.plain {
+  padding:7px 17px;border-radius:28px;background:var(--pw-ice);color:var(--pw-link);
+  border:1px solid var(--pw-inset);box-shadow:0 2px 0 var(--pw-edge),0 4px 6px #00709515;font-weight:710;
+}
+dialog.rs-space.pw .pw-demos button.plain:hover {border-color:var(--pw-edge)}
+dialog.rs-space.pw .pw-drag .pw-empty {border-color:var(--pw-link);outline:2px dashed var(--pw-link);outline-offset:-7px}
+dialog.rs-space.pw .pw-config {padding:18px 20px;gap:16px;display:flex;flex-direction:column}
+dialog.rs-space.pw .pw-home:has(.pw-empty:not([hidden])) .pw-config {align-self:stretch}
+dialog.rs-space.pw .pw-form {gap:9px}
+dialog.rs-space.pw .pw-run [data-rs=taskCheck]:empty {display:none}
+@media(min-width:841px) {
+  dialog.rs-space.pw-workbench:has(.pw-home:not([hidden]) .pw-empty:not([hidden])) {height:min(740px,94dvh)}
+  dialog.rs-space.pw .pw-home:not(:has(.pw-empty:not([hidden]))) .pw-config {gap:10px;padding-block:15px}
+  dialog.rs-space.pw .pw-form .rs-field {gap:4px}
+  dialog.rs-space.pw .pw-form .rs-field.rs-check {gap:9px}
+}
+dialog.rs-space.pw .pw-form :is(.rs-field > span,.pw-sub),dialog.rs-space.pw .rs-field {font-size:13px;font-weight:580}
+dialog.rs-space.pw .pw-form > :is(.rs-field:not(.rs-check)>span,.pw-between .rs-row>strong) {font-size:15px;color:var(--ink);font-weight:760}
+dialog.rs-space.pw :is(select,input:not([type=range],[type=radio],[type=checkbox],[type=color]),textarea) {
+  color:var(--ink);font-weight:560;border-radius:11px;background-color:var(--pw-field);border:1px solid var(--pw-line);
+  box-shadow:inset 0 2px 2px #176fa609;min-height:36px;
+}
+dialog.rs-space.pw .pw-form > .rs-field select {font-size:14px;min-height:41px}
+dialog.rs-space.pw :is(select,input,textarea):hover:not(:disabled) {border-color:var(--pw-edge)}
+dialog.rs-space.pw .pw-pair {gap:11px}
+dialog.rs-space.pw .rs-field.rs-check {padding:3px 0;gap:9px}
+dialog.rs-space.pw .rs-check input[type=checkbox] {width:18px;height:18px}
+dialog.rs-space.pw .rs-field.rs-check input[type=checkbox]:is([data-rs=keepJob],[data-rs=compare],.pw-output-grid input) {
+  appearance:none;position:relative;flex:0 0 34px;width:34px;min-width:34px;max-width:34px;height:20px;border-radius:14px;margin:0;cursor:pointer;
+  background:#86acc4;border:1px solid #6694b5;box-shadow:inset 0 1px 3px #1656862b;
+}
+dialog.rs-space.pw .rs-field.rs-check input[type=checkbox]:is([data-rs=keepJob],[data-rs=compare],.pw-output-grid input)::before {
+  content:"";position:absolute;display:block;top:1px;left:1px;width:16px;height:16px;border-radius:50%;
+  box-shadow:0 1px 3px #27517a60;background:white;transition:transform .16s;
+}
+dialog.rs-space.pw .rs-field.rs-check input[type=checkbox]:is([data-rs=keepJob],[data-rs=compare],.pw-output-grid input):checked {
+  background:linear-gradient(110deg,#00c79d,#12d8a4);border-color:#008b73;
+}
+dialog.rs-space.pw .rs-field.rs-check input[type=checkbox]:is([data-rs=keepJob],[data-rs=compare],.pw-output-grid input):checked::before {transform:translateX(14px)}
+dialog.rs-space.pw .rs-field.rs-check input[type=checkbox]:disabled {opacity:.66;cursor:default}
+dialog.rs-space.pw button.pw-link {color:var(--pw-link);font-weight:690}
+dialog.rs-space.pw [data-rs=browseMethods],dialog.rs-space.pw [data-rs=modelProfile] {
+  background:var(--pw-tint);color:var(--pw-link);font-size:12px;padding:5px 11px;border-radius:24px;min-height:29px;
+}
+dialog.rs-space.pw .pw-model-status [data-rs=modelReady] {padding:3px 8px;border-radius:16px;font-size:12px;color:var(--rd-caution);background:color-mix(in srgb,var(--rd-caution) 9%,var(--card))}
+dialog.rs-space.pw .pw-model-status [data-ready=true] {background:var(--pw-ready-bg);color:var(--pw-ready)}
+dialog.rs-space.pw .pw-model-issue {
+  display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:9px 11px;
+  border-radius:13px;background:color-mix(in srgb,var(--rd-caution) 8%,var(--card));
+  border:1px solid color-mix(in srgb,var(--rd-caution) 32%,var(--card));
+}
+dialog.rs-space.pw .pw-model-issue p {margin:0;flex:1 1 180px;font-weight:620}
+dialog.rs-space.pw .pw-model-issue button {background:var(--pw-tint);border:1px solid var(--pw-edge);min-height:32px;border-radius:20px;padding:5px 10px}
+dialog.rs-space.pw .pw-run {border-top:1px dashed var(--line);margin-top:auto;padding-top:10px;gap:8px}
+dialog.rs-space.pw button.primary,dialog.rs-space.pw [data-rs=fetchModel] {border-radius:20px;min-height:36px}
+dialog.rs-space.pw .pw-run button:is([data-rs=calculate],[data-rs=fetchModel]) {font-size:15px;min-height:44px;padding:9px 14px;border-radius:32px}
+dialog.rs-space.pw [data-rs=fetchModel] {background:var(--pw-ice);color:var(--pw-link);border:1px solid var(--pw-edge);box-shadow:inset 0 1px 0 var(--pw-inset),0 3px 0 var(--pw-edge)}
+dialog.rs-space.pw .pw-run button:disabled {background:var(--soft);color:var(--muted);border-color:var(--line);opacity:.85}
+dialog.rs-space.pw .pw-config > .pw-fold,dialog.rs-space.pw .pw-form > .pw-fold,dialog.rs-space.pw .pw-method-fields > .pw-fold {
+  padding:0;border-top:0;
+}
+dialog.rs-space.pw :is(.pw-config,.pw-method-fields) .pw-fold > summary {
+  background:var(--pw-ice);border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);padding:9px 12px;font-size:13px;box-shadow:inset 0 1px 0 var(--pw-inset);font-weight:670;
+}
+
+@media(max-width:840px){
+  dialog.rs-space.pw .pw-home {grid-template-columns:minmax(0,1fr)}
+  dialog.rs-space.pw .pw-preview {min-height:0;max-height:none;padding:8px}
+  dialog.rs-space.pw .pw-empty {gap:7px;padding:10px}
+  dialog.rs-space.pw .pw-lattice {width:153px;height:94px}
+  dialog.rs-space.pw .pw-empty h3 {font-size:18px}
+  dialog.rs-space.pw .pw-empty .pw-sub {font-size:12px}
+  dialog.rs-space.pw .pw-empty>[data-rs=chooseStructure] {font-size:14px;padding:8px 25px;margin-top:1px}
+  dialog.rs-space.pw .pw-demos {margin-top:3px}
+  dialog.rs-space.pw .pw-empty button.rd-reading-link {min-height:24px}
+  dialog.rs-space.pw .rs-main {padding:0 10px 15px;gap:10px}
+  dialog.rs-space.pw .rs-head {padding:10px 12px;min-height:58px}
+  dialog.rs-space.pw .rs-heading h2 {font-size:17px;--symbol-size:19px}
+  dialog.rs-space.pw .rs-head > .rs-row {gap:8px}
+  dialog.rs-space.pw .pw-config {padding:14px}
+  dialog.rs-space.pw nav.pw-nav {gap:6px;padding:10px 0 8px}
+  dialog.rs-space.pw nav.pw-nav button.plain {min-width:0;flex:1;padding:7px 3px;letter-spacing:0;font-size:13px;gap:4px;min-height:36px;--symbol-size:15px}
+}
+@media(max-width:565px),(max-height:560px){
+  dialog.rs-space.rs-dialog.pw {border-width:2px;border-radius:18px}
+  dialog.rs-space.pw .rs-head button[data-rs=close] {width:30px;height:30px}
+  dialog.rs-space.pw .rs-head button[data-rs=close]::before {width:15px;height:15px}
+  dialog.rs-space.pw .rs-heading h2 {font-size:15px;--symbol-size:16px}
+  dialog.rs-space.pw .rs-head [data-rs=library] {padding:5px 8px;font-size:12px;gap:4px;--symbol-size:14px}
+  dialog.rs-space.pw nav.pw-nav button.plain {font-size:12px;padding-inline:4px}
+  dialog.rs-space.pw nav.pw-nav button.plain:first-child {flex:1.32}
+  dialog.rs-space.pw .pw-form > :is(.rs-field:not(.rs-check)>span,.pw-between .rs-row>strong) {font-size:14px}
+  dialog.rs-space.pw .pw-demos button.plain {font-size:12px;padding:5px 14px}
+}
+@media(max-width:460px){
+  dialog.rs-space.pw [data-rs=library]::before,dialog.rs-space.pw nav.pw-nav button.plain::before {display:none}
+  dialog.rs-space.pw .pw-pair {gap:8px}
+}
+@media(max-height:710px) and (min-width:841px) {
+  dialog.rs-space.pw .pw-preview {min-height:370px;max-height:none}
+  dialog.rs-space.pw .pw-lattice {height:132px}
+}
+@media(prefers-reduced-motion:reduce) {
+  dialog.rs-space.pw :is(button,select,input),dialog.rs-space.pw input::before {transition:none!important}
+  dialog.rs-space.pw button:is(:hover,:active) {transform:none!important}
+}
+@media(forced-colors:active) {
+  dialog.rs-space.pw .rs-field.rs-check input[type=checkbox] {appearance:auto!important;width:18px!important;min-width:18px!important;flex-basis:18px!important}
+  dialog.rs-space.pw .rs-field.rs-check input[type=checkbox]:is([data-rs=keepJob],[data-rs=compare],.pw-output-grid input)::before,dialog.rs-space.pw .rs-head button[data-rs=close]::before {display:none}
+  dialog.rs-space.pw .rs-head button[data-rs=close] {width:auto;font-size:13px;padding-inline:8px}
+  dialog.rs-space.pw nav.pw-nav [aria-current=page] {outline:2px solid Highlight}
+}
+
+/* A compact library and a single evidence sheet per version. */
+dialog.rs-space.pw-library .pw-guide-bar {
+  display:grid;grid-template-columns:1fr auto;gap:0 10px;align-items:baseline;
+  padding-top:12px;
+}
+dialog.rs-space.pw-library .pw-how {border:0;padding:0;min-width:0}
+dialog.rs-space.pw-library .pw-how[open] {grid-column:1/-1;width:100%;max-width:100%}
+dialog.rs-space.pw-library .pw-how > summary {
+  width:fit-content;color:var(--pw-link);padding:5px 12px;border-radius:24px;
+  background:var(--pw-ice);border:1px solid var(--pw-line);
+}
+dialog.rs-space.pw-library .pw-guide-bar:has([open]) [data-rs=modelCount] {justify-self:end;margin-top:8px}
+dialog.rs-space.pw-library .pw-tips {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:760px) {
+  dialog.rs-space.pw-library .pw-tips {grid-template-columns:minmax(0,1fr)}
+}
+dialog.rs-space.pw-library .pw-tips section {padding:11px 14px;background:var(--card);border-radius:13px;line-height:1.6}
+dialog.rs-space.pw-library .pw-filters {flex-wrap:wrap;gap:8px}
+dialog.rs-space.pw-library .pw-model {gap:8px;padding:14px 16px}
+dialog.rs-space.pw-library .pw-model.is-active {border-color:var(--pw-sun-edge);box-shadow:inset 0 0 0 1px var(--pw-sun-line),var(--pw-soft-shadow)}
+dialog.rs-space.pw-library .pw-model .pw-selected {color:var(--pw-on-sun);background:var(--pw-sun);font-weight:760}
+dialog.rs-space.pw-library .pw-model .pw-link {font-size:16px;text-align:start;font-weight:760;color:var(--ink)}
+dialog.rs-space.pw-library .pw-model .pw-desc {color:var(--muted);font-weight:500}
+dialog.rs-space.pw-library .pw-model .rs-row {gap:6px;flex-wrap:wrap}
+dialog.rs-space.pw-library .pw-model button:not(.pw-link) {min-height:32px;padding:5px 12px;border-radius:22px;font-weight:650}
+dialog.rs-space.pw-library .pw-model button[data-rs^=about-] {
+  margin-inline-start:auto;color:var(--pw-link);background:var(--pw-tint);border:0;
+}
+dialog.rs-space.pw-library .pw-model button[data-rs^=remove-] {color:var(--rd-danger)}
+dialog.rs-space.pw .pw-pass {color:var(--pw-ready);background:var(--pw-ready-bg);font-weight:660}
+dialog.rs-space.pw .pw-profile {padding:4px 17px}
+dialog.rs-space.pw-info .pw-info-line {
+  grid-template-columns:minmax(106px,22%) minmax(0,1fr);gap:8px;align-items:baseline;
+  padding:11px 0;background:transparent;border:0;border-radius:0;line-height:1.58;
+}
+dialog.rs-space.pw-info .pw-info-line + .pw-info-line {border-top:1px dashed var(--pw-line)}
+dialog.rs-space.pw-info .pw-info-line strong {color:var(--pw-link);font-weight:730}
+dialog.rs-space.pw-info .pw-info-line .rd-positive {color:var(--pw-ready)}
+dialog.rs-space.pw-info .pw-info-line .rd-caution {color:var(--rd-caution)}
+dialog.rs-space.pw .pw-readiness {padding:14px 0 0;gap:6px}
+dialog.rs-space.pw .pw-readiness strong {margin-right:4px}
+dialog.rs-space.pw .pw-readiness .pw-unmet {color:var(--rd-caution);background:color-mix(in srgb,var(--rd-caution) 10%,var(--card))}
+dialog.rs-space.pw .pw-readiness .pw-pending {color:var(--rd-caution);background:color-mix(in srgb,var(--rd-caution) 9%,var(--card))}
+dialog.rs-space.pw .pw-readiness span {font-weight:670;border-radius:10px;padding:3px 8px}
+dialog.rs-space.pw .pw-check-line {
+  display:flex;align-items:baseline;gap:5px 10px;flex:1 0 100%;flex-wrap:wrap;min-width:0;
+  color:var(--ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere
+}
+dialog.rs-space.pw .pw-check-line > div {min-width:0;flex:1 1 175px;font-variant-numeric:tabular-nums}
+dialog.rs-space.pw .pw-readiness .pw-check-line .pw-unmet {
+  color:var(--rd-danger);background:color-mix(in srgb,var(--rd-danger) 9%,var(--card))
+}
+dialog.rs-space.pw .pw-readiness .pw-warning {width:100%;margin:0;color:var(--rd-danger);overflow-wrap:anywhere}
+dialog.rs-space.pw-info .pw-source {min-width:0;flex:1 1 200px}
+dialog.rs-space.pw-info .pw-fold {padding:10px 14px;background:var(--pw-ice);border:1px solid var(--pw-line);border-radius:13px}
+dialog.rs-space.pw .pw-data-facts {display:block;font-variant-numeric:tabular-nums}
+@media(max-width:580px) {
+  dialog.rs-space.pw-info .pw-info-line {grid-template-columns:1fr;gap:2px;padding:9px 0}
+  dialog.rs-space.pw-library .pw-guide-bar {display:flex;flex-wrap:wrap;gap:6px}
+  dialog.rs-space.pw-library .pw-model {padding:12px}
+}
+
+/* Only an explanation opened by a control in this window inherits its colors. */
+dialog.pw[open]:has([data-rd-help=details][aria-expanded=true]) ~ dialog.rd-reading-dialog[open] {
+  background:var(--card);
+  & > header {background:var(--pw-banner);border-bottom:3px solid var(--pw-edge);padding-block:12px}
+  & h2 {color:white;font-weight:760;text-shadow:0 1px 2px #045694}
+  & .rd-reading-close {color:#084e81;border:2px solid white;box-shadow:0 3px 0 #006bb3;background:linear-gradient(white,#dcf5ff);border-radius:22px}
+  & .rd-reading-close:focus-visible {outline-color:#ffdd43}
+  & section + section {border-top-style:dashed}
+}
+dialog.rs-space.pw-method-dialog [data-rs=methodGroup] {display:none}
+dialog.rs-space.pw-method-dialog :is(.pw-method-list,.pw-method-groups) {padding:5px;gap:8px}
+dialog.rs-space.pw-method-dialog .pw-method-groups button.plain {
+  padding:8px 12px;border-radius:14px;color:var(--pw-link);font-weight:650;
+  background:var(--pw-ice);border:1px solid var(--pw-line);box-shadow:inset 0 1px 0 var(--pw-inset),0 2px 0 var(--pw-line);
+}
+dialog.rs-space.pw-method-dialog .pw-method-groups button.plain[aria-pressed=true] {
+  color:var(--pw-on-sun);background:var(--pw-sun);border-color:var(--pw-sun-line);font-weight:770;
+  box-shadow:inset 0 1px 0 #fffee8,0 3px 0 var(--pw-sun-edge);
+}
+dialog.rs-space.pw-method-dialog .pw-method-list button.plain {
+  position:relative;gap:4px;padding:11px 32px 11px 14px;text-align:start;border-radius:15px;
+  color:var(--ink);background:var(--card);border:1px solid var(--pw-line);box-shadow:0 2px 0 var(--pw-line);
+}
+dialog.rs-space.pw-method-dialog .pw-method-list button.plain::after {
+  position:absolute;right:12px;top:calc(50% - 5px);content:"";width:7px;height:7px;
+  border:solid var(--pw-link);border-width:2px 2px 0 0;transform:rotate(45deg);
+}
+dialog.rs-space.pw-method-dialog .pw-method-list strong {font-weight:740;font-size:14px}
+dialog.rs-space.pw-method-dialog .pw-method-list .pw-sub {display:block;font-size:13px;white-space:normal;-webkit-line-clamp:unset}
+dialog.rs-space.pw-method-dialog .pw-method-list button[aria-current=true] {box-shadow:inset 4px 0 0 var(--pw-sun-edge),0 2px 0 var(--pw-line)}
+dialog.rs-space.pw-method-dialog .pw-method-browser button.plain:hover {border-color:var(--pw-link)}
+dialog.rs-space.pw .pw-timeline button {font-weight:680;border-radius:13px;background:var(--pw-ice);color:var(--pw-link)}
+dialog.rs-space.pw .pw-stats {grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:7px}
+dialog.rs-space.pw .pw-stat {
+  padding:9px 8px;gap:3px;border-radius:15px;color:var(--ink);border-color:var(--pw-line);
+  background:var(--card);box-shadow:0 2px 0 var(--pw-line);min-width:0;
+}
+dialog.rs-space.pw .pw-stat:first-child {background:var(--pw-ice);color:var(--pw-link);border-color:var(--pw-edge)}
+dialog.rs-space.pw .pw-stat .pw-sub {color:var(--muted);font-weight:620}
+dialog.rs-space.pw .pw-stat strong {font-size:clamp(14px,1.2vw,17px);font-weight:770;line-height:1.3}
+dialog.rs-space.pw .pw-stat small {font-size:12px}
+dialog.rs-space.pw .pw-stat small:empty {display:none}
+dialog.rs-space.pw .pw-view :is(.pw-fold,.pw-data) {margin-top:2px}
+dialog.rs-space.pw .pw-job-filter {display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,23%);gap:8px;align-items:center}
+dialog.rs-space.pw .pw-job-filter input,dialog.rs-space.pw .pw-job-filter select {min-width:0;width:100%;min-height:37px}
+dialog.rs-space.pw .pw-job-filter .pw-between {grid-column:1/-1;gap:4px}
+dialog.rs-space.pw .pw-job-filter .pw-sub {color:var(--pw-link);font-weight:700;font-variant-numeric:tabular-nums}
+dialog.rs-space.pw .pw-job .pw-chip {font-weight:750;color:var(--job-ink,var(--pw-link));background:color-mix(in srgb,currentColor 10%,var(--card))}
+dialog.rs-space.pw [data-rs=job-cancelled] {--job-ink:var(--muted)}
+dialog.rs-space.pw [data-rs=job-failed] {--job-ink:var(--rd-danger)}
+dialog.rs-space.pw [data-rs=job-interrupted] {--job-ink:var(--rd-caution)}
+dialog.rs-space.pw [data-rs=job-done] {--job-ink:var(--rd-good)}
+dialog.rs-space.pw .pw-related {display:inline-block;margin-right:8px;padding:2px 6px;border-radius:6px;font-size:12px;font-weight:650;color:var(--pw-link);background:var(--pw-tint)}
+dialog.rs-space.pw .pw-job:focus-visible {outline:3px solid var(--pw-link);outline-offset:2px}
+@media(max-width:520px){
+  dialog.rs-space.pw .pw-job-filter {grid-template-columns:minmax(0,1fr) minmax(105px,42%);gap:5px}
+  dialog.rs-space.pw .pw-job-filter :is(input,select) {padding-inline:7px;font-size:12px}
+}
+dialog.rs-space.pw :is(.pw-results,.pw-jobs) .pw-fold > summary {color:var(--pw-link)}
+dialog.rs-space.pw :is(.pw-results,.pw-jobs) .pw-fold > summary:hover {text-decoration:underline}
+@media(max-width:660px){
+  dialog.rs-space.pw-method-dialog .pw-method-groups {display:none}
+  dialog.rs-space.pw-method-dialog select[data-rs=methodGroup] {display:block;width:100%;min-height:38px;color:var(--pw-link);font-weight:700;background-color:var(--pw-field)}
+  dialog.rs-space.pw-method-dialog .pw-method-list {padding-inline:4px}
+  dialog.rs-space.pw .pw-stats {grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr))}
+  dialog.rs-space.pw .pw-stat {padding:7px;gap:1px}
+}
+
+/* Dynamics uses one task selector and a small in-place mode switch. */
+dialog.rs-space.pw .pw-task-row {display:grid;align-items:stretch;min-width:0;gap:9px}
+dialog.rs-space.pw .pw-task-row:has(.pw-md-switch:not([hidden])) {grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
+dialog.rs-space.pw .pw-task-row > .rs-field {min-width:0}
+dialog.rs-space.pw .pw-task-row select {font-size:14px;min-height:41px;min-width:0;width:100%}
+dialog.rs-space.pw .pw-md-switch:not([hidden]) {
+  display:flex;justify-content:space-between;align-items:center;gap:5px;
+  min-width:0;min-height:41px;height:auto;padding:6px 12px;white-space:normal;text-align:left;
+  color:var(--pw-link);background:var(--pw-ice);border:1px solid var(--pw-edge);
+  border-radius:12px;box-shadow:var(--pw-soft-shadow);font-size:14px;
+}
+dialog.rs-space.pw .pw-md-switch span {font-size:16px;font-weight:800;line-height:1;align-self:center}
+dialog.rs-space.pw .pw-md-modes:not([hidden]) {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;
+  border:1px solid var(--pw-line);border-radius:13px;background:var(--pw-field);
+}
+dialog.rs-space.pw .pw-md-modes button {
+  border:1px solid transparent;border-radius:9px;background:transparent;color:var(--muted);
+  padding:4px 3px;min-height:32px;min-width:0;height:auto;font-size:13px;font-weight:680;white-space:normal;box-shadow:none;
+}
+dialog.rs-space.pw .pw-md-modes button[aria-pressed=true] {
+  color:var(--pw-link);background:var(--pw-tint);border-color:var(--pw-edge);font-weight:800;
+}
+dialog.rs-space.pw :is(.pw-md-switch,.pw-md-modes button):hover {color:var(--pw-link);background:var(--pw-hover)}
+dialog.rs-space.pw .pw-stage-thermo {row-gap:7px}
+dialog.rs-space.pw .pw-stage-thermo .rs-check:not(.pw-wide) {grid-column:auto;min-width:0}
+dialog.rs-space.pw .pw-stage-thermo .rs-check:has([data-rs=potentialStage-holdT]),
+dialog.rs-space.pw .pw-stage-thermo .rs-check:has([data-rs=potentialStage-holdP]) {grid-column:2}
+dialog.rs-space.pw .pw-stage-thermo .rs-check {cursor:pointer;color:var(--pw-link);min-height:25px}
+dialog.rs-space.pw .pw-stage-thermo input[readonly] {
+  color:var(--pw-link);font-weight:750;background:var(--pw-tint);border:1px dashed var(--pw-edge);
+}
+dialog.rs-space.pw .pw-stage-local {border-left:3px solid var(--pw-edge);padding-inline-start:10px}
+dialog.rs-space.pw .pw-protocol-stage[open] {border-color:var(--pw-edge)}
+dialog.rs-space.pw .pw-protocol-stage[data-invalid=true]>summary {color:var(--rd-danger)}
+dialog.rs-space.pw .pw-stage-actions [data-rs^="potentialStage-remove-"]:not(:disabled) {color:var(--rd-danger)}
+dialog.rs-space.pw.pw-schedule-dialog {height:fit-content;max-height:92dvh}
+dialog.rs-space.pw .pw-plan-profile {
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;padding:12px 15px;
+  color:var(--pw-link);background:var(--pw-paper);border:1px solid var(--pw-line);border-radius:13px;
+  font-size:13px;font-variant-numeric:tabular-nums;
+}
+dialog.rs-space.pw .pw-plan-profile > :is(.pw-between,.pw-sub) {grid-column:1/-1}
+dialog.rs-space.pw .pw-plan-axis {display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--muted);font-size:12px}
+dialog.rs-space.pw .pw-plan-axis span:only-child {margin-block:auto}
+dialog.rs-space.pw .pw-plan-track {display:flex;height:64px;border-block:1px solid var(--pw-line)}
+dialog.rs-space.pw .pw-plan-segment {flex:1 1 0;min-width:0;position:relative}
+dialog.rs-space.pw .pw-plan-segment + .pw-plan-segment::before {content:"";position:absolute;inset:0 auto 0 0;border-left:1px dashed var(--pw-edge)}
+dialog.rs-space.pw .pw-plan-segment.unheated {background:repeating-linear-gradient(120deg,var(--pw-tint) 0 4px,transparent 4px 8px)}
+dialog.rs-space.pw .pw-plan-segment svg {display:block;width:100%;height:100%;color:var(--pw-link)}
+dialog.rs-space.pw .pw-plan-segment path:first-child {fill:currentColor;fill-opacity:.11}
+dialog.rs-space.pw .pw-plan-segment path:last-child {stroke:currentColor;stroke-width:2.5;vector-effect:non-scaling-stroke;fill:none}
+dialog.rs-space.pw .pw-plan-profile[data-target=pressure] {--pw-link:var(--pw-ready)}
+dialog.rs-space.pw .pw-stage-preset:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
+dialog.rs-space.pw .pw-stage-preset .pw-link {min-height:38px}
+dialog.rs-space.pw.pw-stage-confirm {width:min(460px,96vw);height:fit-content}
+dialog.rs-space.pw.pw-stage-confirm .rs-main {padding-top:18px}
+dialog.rs-space.pw.pw-stage-confirm .rs-row {justify-content:flex-end}
+dialog.rs-space.pw:is(.pw-md-picker,.pw-task-picker) {
+  width:min(682px,96vw);height:fit-content;max-height:92dvh;
+}
+dialog.rs-space.pw:is(.pw-md-picker,.pw-task-picker) .rs-main {
+  display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;
+  padding:15px 19px 20px;min-height:0;overflow:auto;
+}
+dialog.rs-space.pw .pw-md-section h3 {margin:0 0 7px;font-size:14px;color:var(--ink);font-weight:780}
+dialog.rs-space.pw .pw-md-choices {display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:700px){
+  dialog.rs-space.pw .pw-md-choices.thirds {grid-template-columns:repeat(3,minmax(0,1fr))}
+  dialog.rs-space.pw .pw-md-choices.thirds button {padding-inline:9px;gap:7px}
+}
+dialog.rs-space.pw .pw-md-choices button {
+  display:flex;align-items:center;justify-content:flex-start;text-align:left;
+  min-width:0;gap:10px;min-height:61px;height:auto;white-space:normal;overflow-wrap:anywhere;
+  padding:9px 12px;border-radius:13px;border:1px solid var(--pw-line);
+  color:var(--ink);background:var(--card);box-shadow:0 2px var(--pw-line);
+}
+dialog.rs-space.pw .pw-md-choices button[aria-current=true] {
+  background:var(--pw-tint);border-color:var(--pw-edge);color:var(--pw-link);
+  box-shadow:inset 0 0 0 1px var(--pw-edge),0 2px var(--pw-line);
+}
+dialog.rs-space.pw .pw-md-choices button:hover {background:var(--pw-hover);border-color:var(--pw-edge)}
+dialog.rs-space.pw .pw-md-choices svg {
+  width:31px;height:31px;padding:4px;flex:none;border-radius:9px;color:var(--pw-link);background:var(--pw-ice);
+  fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+}
+dialog.rs-space.pw .pw-md-label {display:grid;line-height:1.35;gap:2px;min-width:0}
+dialog.rs-space.pw .pw-md-label strong {font-size:14px;font-weight:780}
+dialog.rs-space.pw .pw-md-label .pw-sub {color:var(--muted);font-size:12px;font-weight:550}
+dialog.rs-space.pw .pw-md-check {margin-inline-start:auto;font-size:16px}
+@media(max-width:540px){
+  dialog.rs-space.pw:is(.pw-md-picker,.pw-task-picker) .rs-main {padding:12px 13px 16px;gap:12px}
+  dialog.rs-space.pw .pw-md-choices {grid-template-columns:minmax(0,1fr)}
+  dialog.rs-space.pw .pw-md-choices button {min-height:50px;padding:7px 10px}
+  dialog.rs-space.pw .pw-task-row select,dialog.rs-space.pw .pw-md-switch:not([hidden]) {font-size:13px;padding-inline:7px}
+}
+
+/* Shared task control for CP2K, VASP and LAMMPS. */
+dialog:is(.rs-space,.cp2k-builder,.input-start) button.calc-task-trigger {
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+  text-align:left;width:100%;min-height:38px;height:auto;min-width:0;
+  padding:7px 11px;white-space:normal;overflow-wrap:anywhere;
+  border-radius:11px;border:1px solid var(--accent,#1682d6);
+  color:var(--accent,#106aae);background:color-mix(in srgb,var(--accent,#1682d6) 6%,var(--card));
+  box-shadow:0 2px color-mix(in srgb,var(--accent,#1682d6) 22%,transparent);
+}
+dialog:is(.rs-space,.cp2k-builder,.input-start) button.calc-task-trigger strong {font-size:14px;color:var(--ink);line-height:1.25}
+dialog:is(.rs-space,.cp2k-builder,.input-start) button.calc-task-trigger span {font-size:16px;font-weight:800;line-height:1}
+dialog:is(.rs-space,.cp2k-builder,.input-start) button.calc-task-trigger:hover {background:color-mix(in srgb,var(--accent,#1682d6) 12%,var(--card))}
+dialog:is(.rs-space,.cp2k-builder,.input-start) button.calc-task-trigger + select[hidden] {display:none}
+dialog.rs-space.pw.calc-task-list .pw-md-choices button {min-height:58px;padding:10px 13px}
+dialog.rs-space.pw.calc-task-list .pw-md-choices:has(> :only-child) {grid-template-columns:minmax(0,1fr)}
+dialog:is(.rs-space,.cp2k-builder,.input-start) .calc-task-row:not([hidden]) {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(154px,100%),1fr));gap:10px;align-items:end
+}
+dialog:is(.rs-space,.cp2k-builder,.input-start) .calc-task-detail:not([hidden]) {
+  display:grid;align-self:end;min-width:0;gap:5px;flex:1 1 9rem;
+  color:var(--muted);font-size:13px;font-weight:600
+}
+dialog:is(.rs-space,.cp2k-builder,.input-start) .calc-task-detail select {
+  max-width:100%;width:100%;min-width:0;min-height:38px;padding:6px 8px;
+  color:var(--ink);font-size:14px;font-weight:650
+}
+dialog:is(.rs-space,.cp2k-builder,.input-start) .calc-task-detail.calc-task-check:not([hidden]) {
+  display:flex;align-items:center;gap:9px;padding:6px 10px;min-height:38px;
+  background:color-mix(in srgb,var(--accent,#1682d6) 6%,var(--card));
+  border:1px solid var(--line);border-radius:10px;color:var(--ink);cursor:pointer;overflow-wrap:anywhere
+}
+dialog:is(.cp2k-builder,.input-start) .calc-task-check input[type=checkbox] {
+  margin:0;width:16px;height:16px;min-height:0;flex:none;accent-color:var(--accent,#1682d6)
+}
+dialog:is(.cp2k-builder,.input-start) .calc-task-check:has(:checked) {border-color:var(--accent,#1682d6)}
+dialog:is(.rs-space,.cp2k-builder,.input-start) :is(.calc-task-row,.calc-task-detail)[hidden] {display:none}

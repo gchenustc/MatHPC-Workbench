@@ -7,7 +7,7 @@ export function showStructureChanges(doc,source,{save,compare}={}) {
     const labels={moved:tr('坐标变化','Moved'),constraint:tr('约束变化','Constraints'),element:tr('元素变化','Element'),
         replica:tr('扩胞副本','Replicas'),added:tr('其他新增','Other additions'),deleted:tr('已删除','Deleted'),absent:tr('仅原结构有','Only in original')};
     let report=structureChanges(source),page=0,all=[],writing=false;
-    const {panel,actions,main}=dialog('rs-changes',title,tr('原始帧 → 当前工作副本 · 按原子 ID 配对，尚未执行格式转换。','Original frame → working copy · Matched by atom ID before any format conversion.'));
+    const {panel,actions,main}=dialog('rs-changes',title,tr('原始帧 → 工作副本 · 按 ID 配对','Original → working copy · By ID'));
     const summary=ref(el('div','rs-totals'),'totals');
     const cell=ref(el('details','rs-card rs-cell-compare'),'cell');
     const heading=el('summary'),cellGrid=el('div','rs-cell-grid');
@@ -19,7 +19,12 @@ export function showStructureChanges(doc,source,{save,compare}={}) {
     const mic=input('checkbox','mic',{disabled:!report.canWrap});
     const controls=row(field(tr('筛选变化','Filter'),type),field(tr('搜索','Search'),search),field(tr('最小位移','Min. distance')+' ('+text(report.units)+')',min),
         field(tr('排序','Order'),order),field(tr('最小镜像位移','Minimum image'),mic,tr('仅在晶胞和已知周期边界一致时启用。原始坐标列保持不变。','Requires identical cells and known matching periodic axes. Original coordinates stay unchanged.')));
-    const hint=el('p','rs-sub',tr('隐藏、边缘镜像和画面样式不改变导出原子。F 为固定，T 为可动。位移超过 10⁻⁷ 计为移动，按原子计数，各项可重叠。','Hiding, edge images and display styles do not change the exported atoms. F = fixed, T = free. Displacements above 10⁻⁷ count as moves. Categories may overlap.'));
+    const hint=el('div','rd-reading-line');
+    hint.append(el('span','',tr('F 固定 · T 可动 · 格式转换前','F fixed · T free · Before conversion')),
+        doc.defaultView.rdtReading.details(tr('变化判定','How changes are counted'),title,[
+            {label:tr('移动与计数','Displacements and counts'),text:tr('位移超过 10⁻⁷ 计为移动。按原子计数，各项可重叠。','Displacements above 10⁻⁷ count as moves. Categories may overlap for a single atom.')},
+            {label:tr('显示与导出','Display and export'),text:tr('隐藏、边缘镜像和画面样式不改变导出原子。','Hiding, edge images and display styles do not change the exported atoms.')}
+        ]));
     const box=el('div','rs-table-box'),table=el('table','rs-table'),head=el('thead'),body=el('tbody');
     table.append(head,body);box.append(table);
     const headRow=el('tr');head.append(headRow);

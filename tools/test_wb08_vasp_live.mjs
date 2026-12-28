@@ -1,10 +1,16 @@
+import inputJobDriver from './input-job-driver.cjs';
 // Real public Workbench routes on the synthetic loopback renderer fixture.
 // Import default from a test_structure_live.js exercise; no solver or licensed data.
 export default async function vaspWB08({cdp,f,wait,nav,assert,click,clickText}){
+  const chooseTask=inputJobDriver(cdp,wait);
     const q=JSON.stringify,exec=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+q(args)+')');
     const node=s=>'document.querySelector('+q(s)+')', rs=id=>'[data-rs="'+id+'"]';
     const visible=s=>wait('visible '+s,'!!'+node(s)+'?.getClientRects().length');
-    const activate=async s=>{await visible(s);await click(s);};
+    const activate=async s=>{
+        if([rs('vg-lessons'),rs('vg-advanced')].includes(s)&&!await cdp.eval('!!'+node(s)+'?.getClientRects().length'))
+            await activate(rs('vg-other'));
+        await visible(s);await click(s);
+    };
     const settle=()=>cdp.eval('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
     const lang=async l=>{await exec(l=>window.rdtLocale.setLanguage(l),l);await settle();};
     const read=(id,key='value')=>cdp.eval(node(rs(id))+'['+q(key)+']');
@@ -110,9 +116,9 @@ export default async function vaspWB08({cdp,f,wait,nav,assert,click,clickText}){
             await rejects('vg-extra',/ISTART/);await field('vg-extra','ISTART=+2');
             assert.match(await read('vg-preview'),/^ISTART\s+= \+2$/m);
             await field('vg-extra','ISYM=3');await rejects('vg-extra',/ISYM/);await field('vg-extra','');
-            await field('vg-job','nvt');assert.match(await read('vg-preview'),/^ISYM\s+= 0$/m);
-            await field('vg-job','static');assert.match(await read('vg-preview'),/^ISYM\s+= -1$/m);
-            await field('vg-job','phonon');await visible(rs('vg-phononEstimate'));
+            await chooseTask('vasp','nvt');assert.match(await read('vg-preview'),/^ISYM\s+= 0$/m);
+            await chooseTask('vasp','static');assert.match(await read('vg-preview'),/^ISYM\s+= -1$/m);
+            await chooseTask('vasp','phonon');await visible(rs('vg-phononEstimate'));
             assert.match(await read('vg-phononEstimate','textContent'),en?/At most 24/:/最多 24/);
             await activate(rs('vg-lessons'));await field('ig-select','NFREE');await activate(rs('ig-locate'));
             assert.equal(await cdp.eval('document.activeElement?.dataset.rs'),'vg-phononNfree');

@@ -1,4 +1,5 @@
-import {imagesWithinSolver,knownPeriodicAxes,nearbyPairs,sub} from './visual/bonds.mjs';
+import {contactBatch} from './trajectory-kernel.mjs';
+import {imagesWithinSolver,knownPeriodicAxes,visitNearbyPairs,sub} from './visual/bonds.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 
 // Site environments, not a thermodynamic phase assignment. Zero means
@@ -24,7 +25,7 @@ export function boundaryAxes(frame,mode='frame'){
 
 // Store directed edges in chunks. With a small primitive cell this includes
 // multiple images of each atom and the central atom's own nonzero images.
-export function neighborTable(frame,cutoff,axes,progress,maxNeighbors=120){
+export function neighborTable(frame,cutoff,axes,progress,maxNeighbors=120,{kernel,metrics}={}){
     if(!Number.isInteger(maxNeighbors)||maxNeighbors<1||maxNeighbors>1024)issue('无效的近邻数上限。');
     if(!Number.isFinite(cutoff) || !(cutoff>0))issue('近邻截断距离必须大于零。');
     const {atoms,cell}=frame,n=atoms.length;
@@ -50,14 +51,26 @@ export function neighborTable(frame,cutoff,axes,progress,maxNeighbors=120){
     enumerate([0,0,0],cutoff,image=>{
         if(image.length>0)for(let i=0;i<n;i++)add(i,i,image.delta,1);
     },spend);
-    for(const [i,j] of nearbyPairs(atoms,axes,cell,cutoff*(1+1e-10))){
-        if(++pairs>14000000)issue('候选邻居过多，请使用更小的截断距离。');
-        if(!(pairs%4096))progress?.(i/n);
-        enumerate(sub(atoms[j].position,atoms[i].position),cutoff,image=>{
-            if(image.length<1e-10*cutoff)issue('有原子重合。请检查重复原子、晶胞和周期边界。');
-            add(i,j,image.delta,1);add(j,i,image.delta,-1);
-        },spend);
+    const unique=(i,j,delta)=>record(i,j,delta,Math.hypot(delta[0],delta[1],delta[2]));
+    function record(i,j,delta,length){
+        if(length<1e-10*cutoff)issue('有原子重合。请检查重复原子、晶胞和周期边界。');
+        add(i,j,delta,1);add(j,i,delta,-1);
     }
+    const visit=(i,j)=>enumerate(sub(atoms[j].position,atoms[i].position),cutoff,
+        image=>record(i,j,image.delta,image.length),spend);
+    if(metrics)Object.assign(metrics,{total:0,tested:0,rejected:0,single:0});
+    const batch=contactBatch(kernel,cell,axes,atoms,visit,unique,metrics);
+    visitNearbyPairs(atoms,axes,cell,cutoff*(1+1e-10),(i,j)=>{
+        if(++pairs>14000000){
+            batch?.flush();
+            issue('候选邻居过多，请使用更小的截断距离。');
+        }
+        if(!(pairs%4096))progress?.(i/n);
+        if(batch)batch.push(i,j,cutoff);
+        else visit(i,j);
+    });
+    batch?.flush();
+    if(metrics)metrics.total=pairs;
     return {
         count,
         shell(i,radius=cutoff){
@@ -131,12 +144,38 @@ export function classifyShell(shell,cutoff){
     return freq[555]===12?4:0;
 }
 
-export function siteOrder(n,neighbors,cutoff,progress){
+// Finish one site before starting another. The neighbor table, including
+// its traversal order and the reference used by strain, stays in JS.
+export function siteOrder(n,neighbors,cutoff,progress,{kernel,metrics}={}){
+    let fast=n>=64 && typeof kernel?.localOrder==='function' && kernel.xyz instanceof Float64Array;
+    if(metrics)metrics.sites=0;
     const type=new Uint8Array(n),cn=new Uint16Array(n),q4=new Float64Array(n),q6=new Float64Array(n);
     for(let i=0;i<n;i++){
         if(!(i%500))progress?.(i/n);
         const shell=neighbors.shell(i,cutoff);
         cn[i]=shell.length;
+        if(fast && shell.length && shell.length<=120 && kernel.xyz.length>=4*shell.length){
+            const {xyz}=kernel;
+            for(let j=0;j<shell.length;j++){
+                const a=shell[j],k=j*4;
+                xyz[k]=a.x;xyz[k+1]=a.y;xyz[k+2]=a.z;xyz[k+3]=a.r;
+            }
+            try{
+                const family=kernel.localOrder(shell.length,cutoff);
+                const size=shell.length,limit=size*size*(1+1e-10);
+                if(Number.isInteger(family) && family>=0 && family<=4 &&
+                    (!family || size===(family===3?14:12)) &&
+                    xyz[0]>=-1e-10*size*size && xyz[0]<=limit &&
+                    xyz[1]>=-1e-10*size*size && xyz[1]<=limit){
+                    type[i]=family;
+                    q4[i]=Math.sqrt(Math.max(0,xyz[0]))/shell.length;
+                    q6[i]=Math.sqrt(Math.max(0,xyz[1]))/shell.length;
+                    if(metrics)metrics.sites++;
+                    continue;
+                }
+            }catch{ /* Recompute this site using its untouched shell. */ }
+            fast=false;
+        }
         type[i]=classifyShell(shell,cutoff);
         [q4[i],q6[i]]=orientationalOrder(shell);
     }

@@ -13,7 +13,7 @@ module.exports=async({cdp,wait,assert,click,set})=>{
         const pause=()=>new Promise((resolve,reject)=>{
             state.resolve=resolve;state.reject=reject;
         });
-        state.close=mountWorkbench(host,{path:'wait.xyz',initialFocus:'events',onClose(){},offline:true,
+        state.close=mountWorkbench(host,{path:'wait.xyz',initialFocus:{kind:'catalog',featureId:'events'},onClose(){},offline:true,
             source:{format:'xyz',trajectory:true,count:50001,
                 async getLammpsSegments(){
                     if(state.block==='segments')await pause();

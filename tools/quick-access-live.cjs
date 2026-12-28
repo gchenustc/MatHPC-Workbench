@@ -42,6 +42,12 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
     assert.equal(await cdp.eval('document.activeElement.id'),'quickAccess');
     await key('k',2);await shown();
     await filtered('VASP');
+    await wait('VASP generator is selected',get('#quickOptions [aria-selected=true] strong')+'?.textContent.includes("VASP")');
+    await key('Enter');
+    await wait('VASP input editor',get('dialog.input-start[open] [data-start-input=vasp][aria-pressed=true]')+'?.isConnected');
+    await hit('dialog.input-start[open] [data-start-input=close]');
+    await key('k',2);await shown();await filtered('local');
+    assert.equal(await active(),await cdp.eval(get('#sidebar [data-nav=local]')+'.textContent'));
     await key('Enter');
     await wait('local files page',get('#localFiles')+'?.isConnected');
     await key('k',2);await shown();await filtered('settings');await key('Enter');
@@ -55,7 +61,9 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
     if(await cdp.eval('!!'+get('#serverChoices button')))await hit('#serverChoices button');
     await wait('files loaded',get('#filter')+'?.isConnected');
     await hit('#quickAccess');await shown();await capture('quick-files');
-    await filtered('filter');await key('Enter');
+    await filtered('filter');
+    assert.match(await active(),/筛选当前目录|Filter folder/);
+    await key('Enter');
     await wait('current action has focus','document.activeElement.id==="filter"');
     await key('k',2);
     assert.ok(!await cdp.eval('!!'+get(bar)),'does not steal Ctrl+K in filter');

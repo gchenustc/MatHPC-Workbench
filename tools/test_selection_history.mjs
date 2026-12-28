@@ -7,15 +7,18 @@ import {mountSelectionPanel} from '../web/structure/selection-panel.mjs';
 function fixture() {
     const fields=new Map(),buttons=new Map(),history=[],requests=[],timers=new Set();
     const store=new Map();
-    const win={
+    const win=Object.assign(new EventTarget(),{
         localStorage:{getItem:key=>store.get(key)??null,setItem:(key,data)=>store.set(key,data)},
         setTimeout(fn){timers.add(fn);return fn;},
         clearTimeout(fn){timers.delete(fn);}
-    };
+    });
+    let focused;
     function el(tag,cls,label='') {
-        const listeners=new Map();
+        const listeners=new Map(),classes=new Set((cls||'').split(' ').filter(Boolean));
         return {tag,dataset:{},textContent:label,value:'',checked:false,clientWidth:0,
-            setAttribute(){},append(){},focus(){},replaceChildren(...options){this.value=options[0]?.value??'';},
+            classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name);return classes.has(name);},
+                contains:name=>classes.has(name)},
+            setAttribute(){},append(){},focus(){focused=this;},scrollIntoView(){},replaceChildren(...options){this.value=options[0]?.value??'';},
             addEventListener(type,fn){listeners.set(type,fn);},
             change(){listeners.get('change')?.({target:this,type:'change'});},
             get valueAsNumber(){return this.value===''?NaN:Number(this.value);}};
@@ -47,7 +50,7 @@ function fixture() {
         for(const fn of [...timers]){timers.delete(fn);fn();}
     }
     return {
-        panel,history,requests,timers,tick,
+        panel,history,requests,timers,tick,focused:()=>focused,
         action:label=>buttons.get(label)(),
         manual(indices){
             history.push({picks,before:panel.captureSelection()});
@@ -94,6 +97,25 @@ function fixture() {
             await Promise.resolve();
         }
     };
+}
+
+for(const [kind,key,other] of [['coordination','cutoff','displacement'],['displacement','refFrame','coordination']]){
+    test(kind+' shortcut focuses its input without replacing an existing filter or reading frames',t=>{
+        const f=fixture(),fields=f.panel.settingsFields;
+        t.after(()=>f.panel.dispose());
+        f.manual([0,2]);
+        assert.equal(f.panel.showProperty(kind),true);
+        assert.equal(fields.property.value,kind);
+        assert.equal(f.focused(),fields[key]);
+        fields.lower.value='1';
+        assert.equal(f.panel.showProperty(other),false);
+        assert.equal(f.panel.showProperty('invalid'),false);
+        assert.equal(fields.property.value,kind);
+        assert.equal(fields.lower.value,'1');
+        f.tick();
+        assert.equal(f.requests.length,0);
+        assert.deepEqual(f.matches(),[0,2]);
+    });
 }
 
 for(const explicit of [true,false]) {

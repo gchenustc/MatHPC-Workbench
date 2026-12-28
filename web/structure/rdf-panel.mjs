@@ -5,7 +5,7 @@ import {mountFigureExport} from './analysis-figure.mjs';
 import {rdfRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
 import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
-import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
+import {advancedControls,canPresentResult,cardStatus,resultContext} from './panel-controls.mjs';
 import {rdfData,rdfFirstShell,rdfRadiusLimit,rdfRadiusSettings} from './rdf.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 
@@ -49,8 +49,8 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const typeField=lammps && field('类型对（中心/邻居）',typePairs,'例如 1/2, 1/1。使用 dump 中的 type 或 typelabel，标签区分大小写。');
     if (lammps) controls.append(field('分组依据',basis),typeField);
     controls.append(elementField,
-        field('最大半径',range,()=>tr('长度采用当前结构单位。周期体系中须小于最短周期晶面间距的一半。变胞轨迹按所选帧中最小的上限检查。',
-            'Use the current length unit. The radius must be less than half the shortest periodic plane spacing. For variable cells the smallest limit across selected frames applies.')),
+        field('最大半径',range,()=>tr('长度采用当前结构单位。半径不能超过最短周期晶面间距的一半。变胞轨迹取所选帧中最小的上限。',
+            'Use the current length unit. The radius may be at most half the shortest periodic plane spacing. For variable cells the smallest limit across selected frames applies.')),
         field('分箱数',bins,'将半径范围划分成等宽小段。'),
         field('配位截断',cutoff,'按此半径统计每个中心的配位数。'),
         field('统计方式',mode,'三维 RDF 适用于三个周期方向的体相；二维 RDF 在两个周期轴张成的平面上投影距离。距离计数适用于团簇或需保留三维距离的薄膜。'));
@@ -171,6 +171,26 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     shellCurve.addEventListener('change',repaint);
     const shellStatus = el('p','swb-hint'); shellStatus.setAttribute('role','status');
     const cutoffStatus = el('p','swb-hint');
+    const kernel=el('span','swb-hint');
+    kernel.dataset.rdfKernel=kernel.dataset.rdtVerbatim='';
+    kernel.tabIndex=0;
+    function showKernel() {
+        const stats=result?.distances;
+        kernel.hidden=!stats?.total;
+        if (kernel.hidden) {
+            kernel.textContent=kernel.title=kernel.dataset.rdfKernel='';
+            kernel.removeAttribute('aria-label');
+            return;
+        }
+        kernel.dataset.rdfKernel=stats.classified?'wasm':'js';
+        kernel.textContent=tr('分箱 · ','Binning · ')+(stats.classified?'Rust/Wasm':'JS');
+        kernel.title=stats.classified ?
+            tr('Rust 批量判定的原子对候选 ','Pair candidates classified by Rust ')+stats.classified+' / '+stats.total+
+                tr('。分箱边界、截断附近及不适用的晶胞逐对精算。',
+                    '. Pairs near bin edges or the cutoff and those in unsupported cells are checked individually.') :
+            tr('本次逐对精算距离、分箱和配位数。','Distances, bins and coordination were checked pair by pair.');
+        kernel.setAttribute('aria-label',kernel.textContent+' · '+kernel.title);
+    }
     const useValley = button('用第一谷重新统计',() => {
         const series = result?.series.find(row => row.label === shellCurve.value);
         const shell = series && rdfFirstShell(result,series);
@@ -195,7 +215,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
                 x:chartRadii(),y:integral ? item.integral : item.values}] : [])};
     },saveChart);
     mountAnalysisLayout(dialog,{heading,chart:[field('图表内容',graph),plot,readings,legend,conditions,chartContext],
-        sidebar:[comparison,summary,cutoffStatus,shellStatus],footer:[dataActions,figure,exportStatus],
+        sidebar:[comparison,summary,cutoffStatus,kernel,shellStatus],footer:[dataActions,figure,exportStatus],
         controls:[shellActions],controlsName:'配位截断与峰谷参考'});
     panel.append(title,form,progress,status,retry,contextStatus,receipt,dialog);
     const win = doc.defaultView;
@@ -208,6 +228,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         restore:value=>{applyFields(settingsFields,{thirds:false,...value.fields});template=value;restoreInputs();refreshRadius();}});
     panel.append(recipes);
     function localizeRecord() {
+        showKernel();
         recipes.refreshRecipeLanguage?.();
         thirdsField.firstElementChild.textContent=tr('全程与前、中、后段对照','Compare overall, early, middle and late');
         requestCaption(); renderComparison();
@@ -309,6 +330,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (disposed) return;
             if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 RDF 结果。' : ''); return; }
             result = computed; completed = true;
+            showKernel();
             comparing=split && result.windows?.length===4;
             renderComparison();
             record=rdfRecord(source,result);
@@ -334,7 +356,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         finally {
             retry.hidden=succeeded;
             running = false; calculate.disabled = !count; progress.hidden = stop.hidden = true; refreshRadius();
-            if (completed && !disposed) openChart();
+            if (completed && !disposed && canPresentResult(show)) openChart();
         }
     }
     async function write(coordination) {

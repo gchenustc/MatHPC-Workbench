@@ -54,7 +54,7 @@ function fixture(){
     const workspace='local:synthetic';
     let mounted,currentFrame;
     const context={
-        AbortController,DOMException,Blob,task:run=>run(),$:sel=>{assert.equal(sel,'#app');return app;},
+        AbortController,DOMException,Blob,File,rdtLocale:{text:s=>s},task:run=>run(),$:sel=>{assert.equal(sel,'#app');return app;},
         page:'local',nav(){},leaveStructure(){throw Error('Unexpected leave');},
         document:{createElement:tag=>({tag})},
         load:async url=>{
@@ -118,6 +118,17 @@ function fixture(){
     return {renderer,context,hooks,rpcCalls,saves,structureSaves,nebEditors,get mounted(){return mounted;},workspace,
         open:()=>renderer.openGeneratedStructure({frame:structure,source:{}})};
 }
+
+test('a new structure only accepts an explicitly picked file as a comparison source',async()=>{
+    const f=fixture();await f.open();
+    const {source}=f.mounted;
+    assert.equal(source.openComparison,undefined);
+    await assert.rejects(source.openComparisonFile('/unselected/file.inp'),/本机文件/);
+    await assert.rejects(source.openComparisonFile({name:'input.inp'}),/本机文件/);
+    f.context.structureSession.abort.abort();
+    await assert.rejects(source.openComparisonFile(new File([''], 'test.xyz')),{name:'AbortError'});
+    assert.deepEqual(f.rpcCalls,[]);
+});
 
 test('new editor exposes only guarded project ZIP writers; saving ZIP leaves the same unsaved draft',async()=>{
     const f=fixture();assert.equal(await f.open(),true);

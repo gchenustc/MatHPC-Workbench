@@ -10,7 +10,7 @@ export const Groups = {
     angle:['晶格夹角','°',[['alpha','α'],['beta','β'],['gamma','γ']]],
     magnetic:['晶胞总磁矩','μB',[['magTotal','总磁矩'],['magNorm','总磁矩模长'],['magX','自旋 1'],['magY','自旋 2'],['magZ','自旋 3']]],
     atomMag:['所选原子投影磁矩','μB',[['selMx','投影磁矩／自旋 1'],['selMy','自旋 2'],['selMz','自旋 3'],['selMn','投影磁矩模长']]],
-    temperature:['温度','K',[['temperature','瞬时温度'],['temperatureTarget','输入参考温度']]],
+    temperature:['温度','K',[['temperature','瞬时温度'],['temperatureTarget','输入参考温度'],['temperatureRescale','缩放目标估算']]],
     scf:['电子迭代次数','次',[['scfCount','SCF 迭代次数']]],
     scfChange:['末次电子能量变化','eV',[['scfDelta','末次电子能量变化']]],
     fermi:['费米能级','eV',[['fermi','费米能级']]]
@@ -44,6 +44,7 @@ export function summarize(values) {
 const columnName = (key,unit) => {
     const names = {toten:'TOTEN',etotal:'ETOTAL',sigma0:'energy_sigma0',noEntropy:'energy_without_entropy',energyDelta:'delta_TOTEN',
         forceMax:'max_force',forceRms:'rms_force',forceAtom:'max_force_atom',temperature:'temperature',temperatureTarget:'reference_temperature',
+        temperatureRescale:'estimated_rescale_target',
         selFx:'Fx',selFy:'Fy',selFz:'Fz',selFn:'force_magnitude',selMx:'projected_m1',selMy:'projected_m2',selMz:'projected_m3',
         selMn:'projected_magnitude',magTotal:'total_moment',magNorm:'total_moment_magnitude',magX:'total_m1',magY:'total_m2',magZ:'total_m3',
         ekin:'ionic_kinetic_energy',ekinLattice:'lattice_kinetic_energy',scfCount:'scf_iterations',scfDelta:'last_scf_energy_change',fermi:'fermi_energy',

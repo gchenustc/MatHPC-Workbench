@@ -116,13 +116,70 @@ test('COLVAR and native HILLS use the correct time, extended columns and WT ener
   assert.equal(fes.factor,2);
   assert.equal(fes.rows[5].fes,0);
   const standard=reconstructCp2kFes(hills,{mode:'standard',ranges:[[-1,1]],counts:11});
-  assert.ok(Math.abs(fes.rows[5].bias-.054422772491976)<1e-10);
-  assert.ok(Math.abs(fes.rows[0].fes-2*standard.rows[0].fes)<1e-10);
-  assert.ok(Math.abs(fes.rows[0].early-2*standard.rows[0].early)<1e-10);
-  assert.ok(Math.abs(fes.rms-2*standard.rms)<1e-10);
+  assert.ok(Math.abs(fes.rows[5].hillSum-.054422772491976)<1e-10);
+  assert.ok(Math.abs(fes.rows[5].bias-.027211386245988)<1e-10);
+  assert.ok(Math.abs(fes.rows[0].fes-.054422772491976*(1-Math.exp(-12.5)))<1e-10);
+  assert.equal(fes.rows[0].fes,standard.rows[0].fes);
+  assert.equal(fes.rows[0].early,standard.rows[0].early);
+  assert.equal(fes.rms,standard.rms);
+  assert.equal(fes.rows[5].bias,standard.rows[5].bias/2);
   assert.throws(()=>parseCp2kHills('1 0 .2 .001\n1 0 .2 .001\n',1),/重复/);
   assert.equal(matchColvarFrame([{rows:[{trajectoryIndex:4,time:1.0001}]}],1).trajectoryIndex,4);
   assert.throws(()=>matchColvarFrame([{rows:[{trajectoryIndex:4,time:1},{trajectoryIndex:8,time:1}]}],1),/多个/);
+});
+
+test('CP2K 9.1 and 2026.2 native hill amplitudes already include the WT factor',async()=>{
+  const [,,,,{parseCp2kHills,reconstructCp2kFes}]=await modules;
+  // Single H2 distance, 300 K, WW=0.00010 Ha. First deposit from both binaries.
+  const ev=27.211386245988;
+  const grid={ranges:[[.92381,1.72381]],counts:5};
+  const wt={mode:'well-tempered',temperature:300};
+  for (const [settings,height,ratio] of [
+    [{mode:'standard'},.00010,1],[{...wt,deltaTemperature:300},.00020,2],
+    [{...wt,deltaTemperature:600},.00015,1.5],[{mode:'well-tempered',wtGamma:3},.00015,1.5]
+  ]) {
+    const native=parseCp2kHills('0.5 1.32381 .20000 '+height,1);
+    const out=reconstructCp2kFes(native,{...grid,...settings});
+    assert.equal(out.biasToFes,ratio);
+    assert.ok(Math.abs(out.rows[2].bias/ev-.00010)<1e-12);
+    assert.ok(Math.abs(out.rows[0].fes/ev-height*(1-Math.exp(-2)))<1e-12);
+    assert.equal(out.rows[0].early,out.rows[0].fes);
+    assert.equal(out.values[0],out.rows[0].fes);
+  }
+  const native=parseCp2kHills('0.5 1.32381 .20000 .00020\n1 1.38989 .20000 .00018\n1.5 1.49612 .20000 .00017',1);
+  // CP2K writes both tables at five decimals. Keep the printed HILLS and
+  // the higher-precision restart as separate references for the same run.
+  const restart=parseCp2kHills('0.5 1.3238071651306091 .2 .0002\n1 1.3898865813870007 .2 .00018102774163064912\n1.5 1.4961211420352429 .2 .00017122144401079996',1);
+  const printedSums=[.0001,.000184688078569322,.00023215447004928916];
+  const cvs=[1.32381,1.38989,1.49612],biases=[.00010,.00019,.00023];
+  for (const [i,x] of cvs.entries()) {
+    const {rows}=reconstructCp2kFes(native.slice(0,i+1),{...wt,deltaTemperature:300,counts:5,ranges:[[x-.02,x+.02]]});
+    assert.ok(Math.abs(rows[2].bias/ev-printedSums[i])<1e-14);
+    const exactX=restart[i].center[0];
+    const ref=reconstructCp2kFes(restart.slice(0,i+1),{...wt,deltaTemperature:300,counts:5,ranges:[[exactX-.02,exactX+.02]]});
+    assert.equal(Number((ref.rows[2].bias/ev).toFixed(5)),biases[i]);
+  }
+  for (const bad of [{wtGamma:1},{wtGamma:0},{wtGamma:Infinity},{wtGamma:3,deltaTemperature:600},
+    {deltaTemperature:Infinity},{deltaTemperature:-1},{deltaTemperature:300,temperature:0}])
+    assert.throws(()=>reconstructCp2kFes(native,{...wt,...bad}),/WTGAMMA|温度/);
+  assert.throws(()=>parseCp2kHills('0.5 1.32 .2 .0002\n1 1.39',1),/第 2 行/);
+  assert.throws(()=>parseCp2kHills('#! FIELDS time s sigma height\n0.5 1.32 .2 .0002',1),/PLUMED/);
+});
+
+test('native two-dimensional periodic WT maps preserve relative FES and scale the bias only',async()=>{
+  const [,,,,{parseCp2kHills,reconstructCp2kFes}]=await modules;
+  const hills=parseCp2kHills('0 0 -2 .5 .2 .00015\n1 0 -2 .5 .2 .00015',2);
+  const grid={counts:5,ranges:[[-1,1],[-2,2]],periods:[0,4]};
+  const wt=reconstructCp2kFes(hills,{...grid,mode:'well-tempered',wtGamma:3});
+  const std=reconstructCp2kFes(hills,{...grid,mode:'standard'});
+  assert.deepEqual(wt.values,std.values);
+  assert.equal(wt.values[2],0);
+  assert.equal(wt.values[22],0);
+  assert.ok(Math.abs(wt.rows[2].bias/27.211386245988-.0002)<1e-12);
+  assert.ok(Math.abs(wt.rows[0].fes/27.211386245988-.0003*(1-Math.exp(-2)))<1e-12);
+  assert.equal(wt.rows[0].early,wt.rows[0].fes/2);
+  assert.ok(wt.rms>0);
+  assert.equal(wt.rms,std.rms);
 });
 
 const root=process.env.RDT_CP2K_NEW_SAMPLES;
@@ -146,7 +203,9 @@ test('real CP2K 9.1 CUBE, band, Molden and MetaD outputs use the implemented for
   const reconstructed=meta.reconstructCp2kFes(hills,{mode:'well-tempered',temperature:300,deltaTemperature:300,
     ranges:[[last-.05,last+.05]],counts:11});
   assert.equal(reconstructed.factor,2);
-  assert.ok(Math.abs(reconstructed.rows[5].bias/27.211386245988-.00027)<1e-5);
+  assert.ok(Math.abs(reconstructed.rows[5].hillSum/27.211386245988-.00027)<1e-5);
+  const finalBias=Number((await merge(/COLVAR.*metadynLog/i)).trim().split(/\r?\n/).at(-1).trim().split(/\s+/)[4]);
+  assert.ok(Math.abs(reconstructed.rows[5].bias/27.211386245988-finalBias)<1e-5);
 });
 
 test('vibrational generation writes finite differences, Molden and an explicit molecular IR switch',async()=>{

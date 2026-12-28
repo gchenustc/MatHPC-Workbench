@@ -3,6 +3,7 @@ import {cellFromParameters} from './vasp.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {elementStyle} from './visual/elements.mjs';
 import {decimalFormatter} from './precision.mjs';
+import {normalizeVelocityUnit} from './cp2k-velocity.mjs';
 
 const bohr=.529177210903;
 const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
@@ -16,6 +17,25 @@ const words=line=>[...line.matchAll(/"([^"]*)"|'([^']*)'|([^\s#!]+)/g)].map(matc
 function strip(line) {
   const token=/("(?:\\.|[^"])*"|'(?:\\.|[^'])*')|([!#].*$)/g;
   return line.replace(token,(all,quote)=>quote ?? '').trim();
+}
+
+// These are whole-line file arguments. CP2K can treat an inline comment
+// (and for COORD/WFN, enclosing quotes) as part of the path. For viewing
+// old inputs keep the readable path, but flag that syntax before execution.
+export function cp2kFileMode(section,key) {
+  if (section==='TOPOLOGY' && key==='COORD_FILE' ||
+      ['TOPOLOGY','REPLICA','FRAME'].includes(section) && key==='COORD_FILE_NAME' ||
+      section==='DFT' && ['WFN_RESTART_FILE_NAME','RESTART_FILE_NAME'].includes(key)) return 'literal';
+  if (section==='CELL' && key==='CELL_FILE_NAME') return 'cell';
+}
+export function cp2kFileArgument(line) {
+  const value=strip(line).replace(/^\S+\s*/,'');
+  return /^["']/.test(value) ? words(value)[0] : value;
+}
+export function cp2kFileRisk(row,section) {
+  if (!row) return false;
+  const mode=cp2kFileMode(section,row.key);
+  return !!mode && (mode==='literal' && /^\S+\s+["']/.test(row.expanded) || strip(row.raw)!==row.raw.trim());
 }
 
 // CP2K's input parser reads a trailing, unquoted backslash as a
@@ -113,12 +133,17 @@ export function parseCp2kInputTree(source,{locations}={}) {
       if (stack.length===1 || row[1] && row[1].toUpperCase()!==parent.name)
         throw Error('CP2K 输入第 '+(i+1)+' 行结束节与起始节不一致。');
       stack.pop();
-    } else if (/^&[a-z0-9_]+$/i.test(row[0])) {
+    } else if (/^&[a-z0-9_][a-z0-9_-]*$/i.test(row[0])) {
       const child={name:row[0].slice(1).toUpperCase(),args:row.slice(1),rows:[],sections:[]};
       locations?.set(child,i);
       parent.sections.push(child);stack.push(child);
     } else {
       locations?.set(row,i);
+      // words() removes quotes. Remember them where dropping the quotes could
+      // turn a literal prefix into a request to append to an exact file.
+      if (/^FILENAME\s+["']=/i.test(text)) parent.quotedExactName=true;
+      if (cp2kFileMode(parent.name,row[0].toUpperCase()) && row.length>2 && !/^\S+\s+["']/.test(text))
+        row.splice(1,row.length-1,cp2kFileArgument(text));
       parent.rows.push(row);
     }
   }
@@ -149,13 +174,27 @@ function atomRows(node,kinds,geometry,bare=false) {
   }
   return output;
 }
+function simpleFixedGroup(item) {
+  // A LIST can coexist with molecule/subsystem selectors or exclusions.
+  // Applying only the listed atoms would change the scope of the restraint.
+  if (item.args.length || item.sections.length || repeated(item,'COMPONENTS_TO_FIX').length>1) return false;
+  return item.rows.every(([key,...args])=>{
+    switch (key.toUpperCase()) {
+      case 'LIST': return args.length>0;
+      case 'COMPONENTS_TO_FIX': return args.length===1;
+      case 'EXCLUDE_MM': case 'EXCLUDE_QM': return args.length===1 && falseLogical.test(args[0]);
+      case 'MM_SUBSYS': case 'PROTEIN': case 'QM_SUBSYS': return args.length===1 && /^NONE$/i.test(args[0]);
+      default: return false;
+    }
+  });
+}
 function fixedRules(root,warnings) {
   const motion=section(root,'MOTION'), constraint=section(motion,'CONSTRAINT') ?? section(root,'CONSTRAINT');
   const result=[];
   for (const item of [...sections(constraint,'FIXED_ATOMS'),...sections(root,'FIXED_ATOMS')]) {
     const mode=(keyword(item,'COMPONENTS_TO_FIX')[0] || 'XYZ').toUpperCase();
     if (!/^(?:X|Y|Z|XY|XZ|YZ|XYZ)$/.test(mode)) throw Error('未识别的 COMPONENTS_TO_FIX '+mode+'。');
-    if (section(item,'RESTRAINT') || item.rows.some(row=>/^(?:MOLNAME|MOL_PART)$/i.test(row[0]))) {
+    if (!simpleFixedGroup(item)) {
       warnings.push('分子选择或谐和约束需要结合拓扑解析，本次未将其标为固定。');continue;
     }
     const terms=item.rows.filter(row=>row[0].toUpperCase()==='LIST').flatMap(row=>row.slice(1).join(' ').split(/[\s,]+/));
@@ -177,7 +216,8 @@ function generatorOutputs(motion,force,dft) {
   const read=(parent,names)=>Object.fromEntries(names.flatMap(name=>{
     const block=section(section(parent,'PRINT'),name);
     if (!block) return [];
-    return [[name,{level:block.args[0]?.toUpperCase(),rows:block.rows,each:section(block,'EACH')?.rows ?? []}]];
+    return [[name,{level:block.args[0]?.toUpperCase(),rows:block.rows,each:section(block,'EACH')?.rows ?? [],
+      ...(block.quotedExactName && {quotedExactName:true})}]];
   }));
   return {
     motion:{...read(motion,['TRAJECTORY','VELOCITIES','CELL','FORCES','STRESS','RESTART','RESTART_HISTORY']),
@@ -216,6 +256,59 @@ function extraRows(node,allowed) {
     seen.add(key);
   }
   return false;
+}
+
+// Unlike element matching on a trajectory, this must distinguish reordered
+// atoms of the same kind. Keep a value snapshot across worker/structured clones.
+export function cp2kCollectiveGeometry({atoms,cell,pbc}) {
+  return JSON.stringify([cell,pbc,atoms.map(a=>[a.id,a.element,a.label,...a.position])]);
+}
+
+function generatorCollective(root,subsys,atoms,cell,runType,review) {
+  const motions=sections(root,'MOTION'), groups=motions.flatMap(m=>sections(m,'CONSTRAINT'));
+  const definitions=sections(subsys,'COLVAR'), bindings=groups.flatMap(g=>sections(g,'COLLECTIVE'));
+  if (!definitions.length && !bindings.length) return {};
+  const manual={reviewCollective:true},group=groups[0],force=section(root,'FORCE_EVAL');
+  const coord=section(subsys,'COORD'),box=section(subsys,'CELL');
+  // CP2K indexes COLVAR in definition order. Restore the generator's one-to-one
+  // layout only, never a subset of a custom or externally mapped constraint set.
+  if (review || !['MD','GEO_OPT','CELL_OPT'].includes(runType) || motions.length!==1 ||
+      section(force,'SUBSYS')!==subsys || repeated(force,'METHOD').length>1 ||
+      !/^(?:QS|QUICKSTEP)$/i.test(keyword(force,'METHOD').join(' ')) ||
+      groups.length!==1 || definitions.length!==bindings.length || !atoms.length || !cell?.cell ||
+      section(root,'EXT_RESTART') || section(subsys,'TOPOLOGY') || section(motions[0],'PINT') ||
+      section(motions[0],'FREE_ENERGY') || sections(subsys,'COORD').length!==1 ||
+      coord.args.length || coord.sections.length || repeated(coord,'UNIT').length>1 ||
+      repeated(coord,'SCALED').length || coord.rows.some(row=>row[0].toUpperCase()!=='UNIT' && row.length!==4) ||
+      sections(subsys,'CELL').length!==1 || extraRows(box,['A','B','C','ABC','PERIODIC','ALPHA_BETA_GAMMA']) ||
+      group.args.length || group.rows.length ||
+      group.sections.some(node=>!['FIXED_ATOMS','COLLECTIVE'].includes(node.name))) return manual;
+  const items=[];
+  for (const [i,definition] of definitions.entries()) {
+    const variable=definition.sections[0],binding=bindings[i],restraint=binding.sections[0];
+    if (definition.args.length || definition.rows.length || definition.sections.length!==1 ||
+        variable.args.length || variable.sections.length || variable.rows.length!==1 ||
+        binding.args.length || extraRows(binding,['COLVAR','TARGET','INTERMOLECULAR']) ||
+        keyword(binding,'COLVAR').join(' ')!==String(i+1) ||
+        !trueLogical.test(keyword(binding,'INTERMOLECULAR').join(' ')) ||
+        binding.sections.length>1 || restraint && (restraint.name!=='RESTRAINT' ||
+          restraint.args.length || restraint.sections.length || restraint.rows.length!==1)) return manual;
+    const ids=keyword(variable,'ATOMS'),value=num(keyword(binding,'TARGET').join(' '));
+    const spring=restraint ? num(keyword(restraint,'K').join(' ')) : '';
+    if (!ids.length || ids.some(id=>!/^\d+$/.test(id)) || !Number.isFinite(value) ||
+        restraint && !(Number.isFinite(spring) && spring>0)) return manual;
+    // TARGET is in internal units. Find the shortest form value that writes
+    // back to exactly this 13-significant-digit target, including ±π at 180°.
+    const factor=variable.name==='DISTANCE' ? 1/bohr : Math.PI/180;
+    let target;
+    for (let digits=1;digits<=17;digits++) {
+      const candidate=Number((value/factor).toPrecision(digits));
+      if (Number((candidate*factor).toPrecision(13))===value) {target=candidate;break;}
+    }
+    if (target===undefined) return manual;
+    items.push({type:variable.name,indices:ids.map(id=>Number(id)-1),target,spring});
+  }
+  return {collective:{items,geometry:cp2kCollectiveGeometry({atoms,cell:cell.cell,pbc:cell.pbc})}};
 }
 
 function generatorDispersion(xc,functional) {
@@ -459,6 +552,109 @@ export function cp2kProjectionGroups(text,count) {
   return parsed;
 }
 
+// Restore only settings the form can reproduce. A CELL boundary does not override
+// POISSON/PERIODIC, whose CP2K default is XYZ even when CELL is non-periodic.
+function generatorPoisson(dft,subsys,review) {
+  if (!dft) return {};
+  const blocks=sections(dft,'POISSON'),block=blocks[0],cells=sections(subsys,'CELL');
+  const one=(node,name)=>keyword(node,name).join(' ').toUpperCase();
+  const boundary=one(cells[0],'PERIODIC') || 'XYZ',electrostatic=one(block,'PERIODIC') || 'XYZ';
+  if (!block && boundary==='XYZ') return {};
+  const names=['PSOLVER','POISSON_SOLVER','POISSON'];
+  const solvers=names.flatMap(name=>repeated(block,name));
+  const check={reviewPoisson:true};
+  if (review || !block || blocks.length!==1 || block.args.length || block.sections.length ||
+      cells.length!==1 || repeated(cells[0],'PERIODIC').length>1 || boundary!==electrostatic ||
+      extraRows(block,['PERIODIC',...names]) || solvers.length>1 ||
+      block.rows.some(row=>row.length!==2)) return check;
+  if (!solvers.length) return boundary==='XYZ' ? {} : check;
+  return {electrostatic:{periodic:boundary,solver:solvers[0][0].toUpperCase()}};
+}
+function generatedBandPath(node,project) {
+  const sets=sections(node,'KPOINT_SET');
+  if (!node || node.args.length || !sets.length || sets.length>64 || node.sections.length!==sets.length ||
+      node.rows.length!==2 || extraRows(node,['FILE_NAME','ADDED_MOS']) ||
+      !project || keyword(node,'FILE_NAME').join(' ')!==project+'-bands.bs') return;
+  const added=keyword(node,'ADDED_MOS').join(' ');
+  if (!/^\d+$/.test(added) || Number(added)>10000) return;
+  let count,previous;
+  const path=[];
+  for (const set of sets) {
+    const n=keyword(set,'NPOINTS').join(' '),pair=repeated(set,'SPECIAL_POINT');
+    if (set.args.length || set.sections.length || set.rows.length!==4 || pair.length!==2 ||
+        pair.some(row=>row.length!==4 || row.some(token=>!token || /\s/.test(token))) ||
+        keyword(set,'UNITS').join(' ').toUpperCase()!=='B_VECTOR' ||
+        !/^\d+$/.test(n) || Number(n)<2 || Number(n)>1000 || count!=null && count!==Number(n)) return;
+    count=Number(n);
+    const [a,b]=pair.map(point=>point.join(' '));
+    if (previous!==a) {
+      if (previous!=null) path.push('');
+      path.push(a);
+    }
+    path.push(b);previous=b;
+  }
+  // Labels, reciprocal axes, duplicated endpoints and path length are checked
+  // against the actual opened frame by the same validator as manual entry.
+  return {points:count,added:Number(added),path:path.join('\n')};
+}
+function generatorSampling(dft) {
+  const grids=sections(dft,'KPOINTS');
+  if (!grids.length) return {};
+  const grid=grids[0],params=keyword(grid,'SCHEME');
+  const simple=grids.length===1 && !grid.args.length && !grid.sections.length && grid.rows.length===1;
+  if (simple && params.length===1 && /^GAMMA$/i.test(params[0])) return {};
+  const mesh=params.length===4 && /^MONKHORST-PACK$/i.test(params[0]) &&
+    params.slice(1).every(n=>/^\d+$/.test(n) && +n>=1 && +n<=64);
+  if (simple && mesh) return {};
+  return {reviewKpoints:true};
+}
+function generatorAnalysisPrint(dft,scf,project,review) {
+  const groups=sections(dft,'PRINT'),out={};
+  const uncertain=review || groups.length!==1 || groups[0]?.args.length;
+  function active(name,flag) {
+    const nodes=groups.flatMap(g=>sections(g,name));
+    if (!nodes.length || nodes.length===1 && !enabledSection(nodes[0])) return;
+    if (!uncertain && nodes.length===1) return nodes[0];
+    out[flag]=true;
+  }
+  const legacy=active('PDOS','reviewPdos');
+  const dos=groups.flatMap(g=>sections(g,'DOS')).filter(enabledSection);
+  const unified=dos.some(node=>sections(node,'PDOS').length) ? active('DOS','reviewPdos') : undefined;
+  const pdos=unified || legacy;
+  if (legacy && dos.length) out.reviewPdos=true;
+  if (pdos && sections(dft,'KPOINTS').length) out.reviewPdosMesh=true;
+  if (pdos && !out.reviewPdos && !sections(pdos,'LDOS').length) {
+    const empty=enabledSection(section(scf,'OT')) ? '0' : '-1';
+    const projection=section(pdos,'PDOS');
+    const children=unified ? pdos.sections.length===1 && projection && !projection.args.length &&
+      !projection.rows.length && !projection.sections.length : !pdos.sections.length;
+    if (pdos.args.join(' ').toUpperCase()==='ON' && children && !sections(dft,'KPOINTS').length &&
+        pdos.rows.length===1 && keyword(pdos,'NLUMO').join(' ')===empty) {
+      out.pdos=true;
+      out.pdosSyntax=unified ? '2026.2' : '9.1';
+    } else out.reviewPdos=true;
+  }
+  const cubes={};
+  for (const [name,field] of [['E_DENSITY_CUBE','cube'],['V_HARTREE_CUBE','espCube']]) {
+    const node=active(name,'reviewDensityCubes');
+    if (!node) continue;
+    const stride=keyword(node,'STRIDE');
+    if (node.args.join(' ').toUpperCase()!=='ON' || node.rows.length!==1 || node.sections.length ||
+        stride.length!==3 || !stride.every(n=>/^\d+$/.test(n) && +n===+stride[0]) ||
+        +stride[0]<1 || +stride[0]>64 || cubes.cubeStride!=null && cubes.cubeStride!==+stride[0]) {
+      out.reviewDensityCubes=true;
+    } else {cubes[field]=true;cubes.cubeStride=+stride[0];}
+  }
+  if (!out.reviewDensityCubes && cubes.cubeStride) out.densityCubes=cubes;
+  const band=active('BAND_STRUCTURE','reviewBand');
+  if (band) {
+    const value=generatedBandPath(band,project);
+    if (value) out.bandOutput=value;
+    else out.reviewBand=true;
+  }
+  return out;
+}
+
 function generatorLdos(dft,scf,runType,functional,count,review) {
   const print=sections(dft,'PRINT'),pdos=print.flatMap(p=>[...sections(p,'PDOS'),...sections(p,'DOS')]);
   const blocks=pdos.flatMap(p=>sections(p,'LDOS'));
@@ -483,7 +679,8 @@ function generatorLdos(dft,scf,runType,functional,count,review) {
 }
 
 function generatorTotalDos(dft,scf,subsys,runType,functional,review) {
-  const groups=sections(dft,'PRINT'),blocks=groups.flatMap(node=>sections(node,'DOS')).filter(node=>!sections(node,'LDOS').length);
+  const groups=sections(dft,'PRINT'),blocks=groups.flatMap(node=>sections(node,'DOS'))
+    .filter(node=>!sections(node,'LDOS').length && !sections(node,'PDOS').length);
   if (!blocks.length) return {};
   const node=blocks[0];
   if (blocks.length===1 && !enabledSection(node) && !node.rows.length && !node.sections.length) return {};
@@ -661,6 +858,22 @@ function generatorTuning(dft,grid,scf,mixing,thermostat) {
   return tuning;
 }
 
+// Only normalize RUN_TYPE synonyms for tasks the generator already supports.
+// Keep the parsed tree intact for callers that need the original spelling.
+const runAliases=new Map([
+  ['MOLECULAR_DYNAMICS','MD'],['GEOMETRY_OPTIMIZATION','GEO_OPT'],['NORMAL_MODES','VIBRATIONAL_ANALYSIS']
+]);
+function uniqueScalar(node,...names) {
+  const rows=node?.rows.filter(row=>names.includes(row[0].toUpperCase())) ?? [];
+  if (!rows.length) return;
+  if (rows.length!==1 || rows[0].length!==2 || !rows[0][1].trim()) {
+    const key=names.join(' / ');
+    throw Object.assign(Error('CP2K &'+node.name+' 中的 '+key+' 只能指定一次，且需要一个值。'),
+      {english:'Specify '+key+' only once in CP2K &'+node.name+', with a single value.'});
+  }
+  return rows[0][1];
+}
+
 export function readCp2kInput(text,{allowBare=false}={}) {
   const {root,warnings}=parseCp2kInputTree(text);
   const force=sections(root,'FORCE_EVAL');
@@ -668,7 +881,10 @@ export function readCp2kInput(text,{allowBare=false}={}) {
   if (systems.length>1) throw Error('输入含多个 SUBSYS，请打开其中明确的坐标文件或单独的 SUBSYS 片段。');
   const subsys=systems[0] || root;
   const cell=cellGeometry(section(subsys,'CELL'));
-  const topology=section(subsys,'TOPOLOGY');
+  const topologies=sections(subsys,'TOPOLOGY');
+  if (topologies.length>1) throw Object.assign(Error('同一个 SUBSYS 中只能指定一个 &TOPOLOGY。'),
+    {english:'Specify only one &TOPOLOGY per SUBSYS.'});
+  const topology=topologies[0];
   const mol=keyword(topology,'MULTIPLE_UNIT_CELL');
   const copies=mol.length ? mol : keyword(section(subsys,'CELL'),'MULTIPLE_UNIT_CELL');
   const replicated=copies.some(n=>num(n)!==1);
@@ -678,8 +894,8 @@ export function readCp2kInput(text,{allowBare=false}={}) {
   const coord=section(subsys,'COORD');
   const atoms=coord ? atomRows(coord,kinds,cell) :
     allowBare && root.sections.length===0 && !warnings.length ? atomRows(root,kinds,cell,true) : [];
-  const coordinate=keyword(topology,'COORD_FILE_NAME')[0];
-  const format=(keyword(topology,'COORD_FILE_FORMAT')[0] || '').toUpperCase();
+  const coordinate=uniqueScalar(topology,'COORD_FILE_NAME','COORD_FILE');
+  const format=(uniqueScalar(topology,'COORD_FILE_FORMAT','COORDINATE') || '').toUpperCase();
   const global=section(root,'GLOBAL'), motion=section(root,'MOTION'), md=section(motion,'MD');
   const dft=section(force[0],'DFT'), grid=section(dft,'MGRID'), scf=section(dft,'SCF');
   const smear=section(scf,'SMEAR'), mixing=section(scf,'MIXING'), thermostat=section(md,'THERMOSTAT'), barostat=section(md,'BAROSTAT');
@@ -699,23 +915,35 @@ export function readCp2kInput(text,{allowBare=false}={}) {
   const hybrid=exactFraction && num(keyword(pbe,'SCALE_C')[0])===1 &&
     (knownHse ? 'HSE06' : knownPbe0 ? 'PBE0' : undefined);
   const basisFiles=repeated(dft,'BASIS_SET_FILE_NAME');
+  const admm=Boolean(section(dft,'AUXILIARY_DENSITY_MATRIX_METHOD'));
+  // The builder writes the auxiliary file last. CP2K searches the same list for all KINDs.
+  const hasAuxiliaryFile=admm && basisFiles.length>1;
   const on=value=>/^(?:T|TRUE|YES|ON|1|\.TRUE\.)$/i.test(value ?? '');
-  const runType=keyword(global,'RUN_TYPE')[0]?.toUpperCase();
+  const declaredRun=uniqueScalar(global,'RUN_TYPE');
+  const task=runAliases.get(declaredRun?.toUpperCase()) ?? declaredRun;
+  const runType=task?.toUpperCase();
   const optimization=['CELL_OPT','GEO_OPT'].includes(runType) ? section(motion,runType) : undefined;
   const cellOpt=runType==='CELL_OPT' ? optimization : undefined;
   const keepAngles=cellOpt?.rows.findLast(row=>row[0].toUpperCase()==='KEEP_ANGLES');
   const stepStart=num(keyword(md,'STEP_START_VAL')[0]), startTime=keyword(md,'TIME_START_VAL');
   const scale={'[fs]':1,'[ps]':1000,'[as]':.001};
   const timeStart=startTime[0]?.startsWith('[') ? num(startTime[1])*scale[startTime[0].toLowerCase()] : num(startTime[0]);
-  const settings={runType:keyword(global,'RUN_TYPE')[0],ensemble:keyword(md,'ENSEMBLE')[0],
+  const project=keyword(global,'PROJECT_NAME')[0] ?? keyword(global,'PROJECT')[0];
+  const reviewDft=force.length!==1 || sections(force[0],'DFT').length!==1 || warnings.length>0;
+  const settings={runType:task,ensemble:keyword(md,'ENSEMBLE')[0],
     stepStart:Number.isSafeInteger(stepStart) ? stepStart : undefined,timeStart:Number.isFinite(timeStart) ? timeStart : undefined,
-    project:keyword(global,'PROJECT_NAME')[0] ?? keyword(global,'PROJECT')[0],
+    project,
+    ...generatorPoisson(dft,subsys,reviewDft),
+    ...generatorSampling(dft),
+    ...generatorAnalysisPrint(dft,scf,project,reviewDft),
     cutoff:keyword(grid,'CUTOFF').join(' '),relativeCutoff:keyword(grid,'REL_CUTOFF','RELATIVE_CUTOFF').join(' '),
     epsScf:keyword(scf,'EPS_SCF').join(' '),kpoints:keyword(section(dft,'KPOINTS'),'SCHEME').join(' '),
-    functional:hybrid || xcFunctional?.args.join(' '),customHybrid:Boolean(hf && !hybrid),print:keyword(global,'PRINT_LEVEL')[0],
+    functional:hybrid || xcFunctional?.args.join(' '),customHybrid:Boolean(hf && !hybrid),print:uniqueScalar(global,'PRINT_LEVEL','IOLEVEL'),
     charge:keyword(dft,'CHARGE')[0],multiplicity:keyword(dft,'MULTIPLICITY')[0],
-    basisFile:basisFiles[0]?.[0],auxBasisFile:basisFiles[1]?.[0],potentialFile:keyword(dft,'POTENTIAL_FILE_NAME')[0],
-    admm:Boolean(section(dft,'AUXILIARY_DENSITY_MATRIX_METHOD')),hfxTable:keyword(interaction,'T_C_G_DATA')[0],
+    basisFile:basisFiles[0]?.[0],auxBasisFile:hasAuxiliaryFile ? basisFiles.at(-1)[0] : admm ? basisFiles[0]?.[0] : undefined,
+    extraBasisFiles:basisFiles.slice(1,hasAuxiliaryFile ? -1 : undefined).map(row=>row[0]).join('\n'),
+    potentialFile:keyword(dft,'POTENTIAL_FILE_NAME')[0],
+    admm,hfxTable:keyword(interaction,'T_C_G_DATA')[0],
     hfxRadius:keyword(interaction,'CUTOFF_RADIUS').join(' '),hfxMemory:keyword(section(hf,'MEMORY'),'MAX_MEMORY')[0],
     hfxScreen:keyword(section(hf,'SCREENING'),'EPS_SCHWARZ')[0],
     tuning:generatorTuning(dft,grid,scf,mixing,thermostat),
@@ -766,10 +994,40 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     })};
   const dynamicCell=/CELL_OPT/i.test(settings.runType ?? '') || /NPT|NPH/i.test(settings.ensemble ?? '');
   const velocities=section(subsys,'VELOCITY');
-  const velocityRows=velocities?.rows.filter(row=>row[0].toUpperCase()!=='UNIT') ?? [];
+  // Current CP2K accepts PINT_UNIT as an alias for UNIT. PINT paths
+  // themselves do not describe a single conventional set of velocities.
+  const isUnit=row=>/^(?:PINT_)?UNIT$/i.test(row[0]);
+  const declarations=velocities?.rows.filter(isUnit) ?? [];
+  const declaredUnit=declarations[0]?.slice(1).join('').toLowerCase();
+  const invalidUnit=declarations.length>1||declarations.length===1&&normalizeVelocityUnit(declaredUnit)==='unknown';
+  const velocityRows=velocities?.rows.filter(row=>!isUnit(row)) ?? [];
   const hasVelocities=Boolean(atoms.length && velocityRows.length===atoms.length &&
     velocityRows.every(row=>row.length===3 && row.every(value=>Number.isFinite(num(value)))));
-  return {atoms,cell,coordinate,format,fixed:fixedRules(root,warnings),settings,warnings,replicated,dynamicCell,hasVelocities};
+  const beforeFixed=warnings.length;
+  const fixed=fixedRules(root,warnings);
+  const inRange=fixed.every(rule=>rule.ranges.every(([,last])=>last<=atoms.length));
+  // decorateCp2kFrame needs both a lattice and valid indices to apply fixed
+  // masks. For external coordinates or cells, defer to the linked frame.
+  const unmapped=atoms.length && !coordinate && (!inRange || !cell?.cell && !cell?.file);
+  if (warnings.length>beforeFixed || fixed.length && (replicated || unmapped)) settings.reviewFixed=true;
+  Object.assign(settings,generatorCollective(root,subsys,atoms,cell,runType,
+    force.length!==1 || systems.length!==1 || warnings.length>0 || replicated || !inRange || Boolean(coordinate || cell?.file)));
+  // Only a literal, unambiguous COORD / VELOCITY pair is evidence for a
+  // fresh MD start. Do not attach these rows to later trajectory frames
+  // or reinterpret external restarts or replicated structures.
+  const inline=hasVelocities && !invalidUnit && !warnings.length && !replicated && !coordinate && !cell?.file &&
+    (!fixed.length || cell?.cell && inRange) &&
+    sections(subsys,'COORD').length===1 && sections(subsys,'VELOCITY').length===1 &&
+    !velocities.args.length && !velocities.sections.length && sections(subsys,'CELL').length<=1 &&
+    !section(root,'EXT_RESTART') && !sections(root,'MOTION').some(m=>section(m,'PINT')) && force.length<=1;
+  // The legacy inlineVelocities field always means atomic units.
+  const vectors=inline ? velocityRows.map(row=>row.map(num)) : undefined;
+  const kindFlag=section(section(motion,'PRINT'),'TRAJECTORY')?.rows.findLast(row=>row[0].toUpperCase()==='PRINT_ATOM_KIND');
+  return {atoms,cell,coordinate,format,fixed,settings,warnings,replicated,dynamicCell,hasVelocities,
+    ...(kindFlag&&on(kindFlag[1]??'T')&&{trajectoryKindNames:true}),
+    ...(inline && !declaredUnit && {inlineVelocities:vectors}),
+    ...(inline && declaredUnit && {declaredVelocities:{unit:declaredUnit,rows:vectors}}),
+    ...(velocities && !inline && {velocityIssue:invalidUnit?'unit':hasVelocities?'ambiguous':'rows'})};
 }
 
 export function cp2kOutputSchedule(text) {
@@ -884,9 +1142,16 @@ export async function expandCp2kInput(path,read,{maxDepth=12,maxChars=8_000_000,
   return parts.join('\n');
 }
 
-export function cp2kInitialSource(model) {
+export function cp2kInitialSource(model,{readVelocities=false}={}) {
   if (!model.atoms?.length) throw Error('该 CP2K 输入没有内嵌坐标。');
   const raw={atoms:model.atoms,units:'angstrom',origin:[0,0,0],pbc:[false,false,false]};
+  const rows=model.inlineVelocities??(readVelocities ? model.declaredVelocities?.rows : undefined);
+  if (rows) {
+    // Keep the native values separate. Other writers must not interpret
+    // them as automatic Å/fs velocities or copy them into a new engine.
+    raw.cp2kVelocityUnit=model.declaredVelocities?.unit??'bohr/au_t';
+    raw.atoms=raw.atoms.map((atom,i)=>({...atom,cp2kVelocity:rows[i].slice()}));
+  } else if (readVelocities && model.velocityIssue) raw.unreadVelocity=true;
   const reference={model,expected:model.atoms.map(atom=>atom.element),initial:true};
   return {count:1,format:'cp2k-input',units:'angstrom',warnings:[],explicitIds:true,constraintBasis:'lattice',cp2kSettings:model.settings,getFrame:index=>{
     if (index!==0) throw RangeError('该输入只包含一帧结构。');

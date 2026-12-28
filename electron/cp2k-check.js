@@ -92,17 +92,33 @@ async function inputLabInWsl(payload) {
     if (!program) throw Error('CP2K helper unavailable');
     const body=JSON.stringify(payload);
     if (Buffer.byteLength(body)>6*1024*1024) throw Error('CP2K request exceeds 6 MiB');
+    return fixedWslPython(program,body,payload.labTask==='trial'?215000:55000,'CP2K');
+}
+
+async function enginePreflightInWsl(payload) {
+    if (!['vasp','lammps'].includes(payload?.engine)) throw Error('Invalid engine');
+    const asset=path.join('web','structure','engine-preflight-runner.mjs');
+    const bundled=path.join(__dirname,'..','runtime',asset);
+    const program=fs.readFileSync(fs.existsSync(bundled)?bundled:path.join(__dirname,'..',asset),'utf8')
+        .replace(/\r\n/g,'\n').match(/^# WB_ENGINE_START\n([\s\S]*?)^# WB_ENGINE_END$/m)?.[1];
+    if (!program) throw Error('Missing engine helper');
+    const body=JSON.stringify(payload);
+    if (Buffer.byteLength(body)>6*1024*1024) return {state:'large'};
+    return fixedWslPython(program,body,50000,'WSL');
+}
+
+async function fixedWslPython(program,body,timeout,engine) {
     const request=exec(path.join(process.env.SystemRoot || 'C:\\Windows','System32','wsl.exe'),
         ['--exec','/usr/bin/python3','-I','-c',program],
-        {encoding:'buffer',timeout:payload.labTask==='trial'?215000:55000,windowsHide:true,maxBuffer:4*1024*1024});
+        {encoding:'buffer',timeout,windowsHide:true,maxBuffer:4*1024*1024});
     request.child.stdin?.on('error',()=>{});
     request.child.stdin?.end(body,'utf8');
     try {
         const {stdout}=await request;
         return JSON.parse(processText(stdout));
     } catch (e) {
-        if (e.killed) throw Error('CP2K helper timed out');
-        if (e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw Error('CP2K result exceeds transfer limit');
+        if (e.killed) throw Error(engine+' helper timed out');
+        if (e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw Error(engine+' result exceeds transfer limit');
         // Launcher errors may use stdout alone. Never expose an invalid JSON payload.
         const diagnostic=processText(e.stderr).trim() || (e.code ? processText(e.stdout).trim() : '');
         throw Error(diagnostic.slice(-500) || 'WSL or Python 3 unavailable');
@@ -141,4 +157,4 @@ async function checkCp2kInWsl(payload) {
     }
 }
 
-module.exports={checkCp2kInWsl,processText};
+module.exports={checkCp2kInWsl,enginePreflightInWsl,processText};

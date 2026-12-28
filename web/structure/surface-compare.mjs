@@ -60,8 +60,11 @@ export function compareFinishes(owner,view,apply) {
         pick.onchange=paint;
         paint();
     }
-    main.append(el('p','rs-note',tr('仅在点击“使用此材质”后改变显示，不改坐标、选区或结构导出。光照强度为零时，材质均显示原色。',
-        'Only “Use this finish” changes the display. Coordinates, selection and exported structures stay unchanged. At zero light intensity all finishes show base colors.')));
+    const scope=el('div','rd-reading-line');
+    scope.append(el('span','',tr('应用后仅改变显示。','Applying affects display only.')),
+        owner.ownerDocument.defaultView.rdtReading.hint(tr('光照与导出','Lighting and export'),
+            tr('零光照下各材质均显示原色。使用材质不改坐标、选区和结构导出。','Zero light shows base colors. Changing a finish leaves coordinates, selection and structure exports untouched.')));
+    main.append(scope);
     panel.showModal();
     return panel;
 }
@@ -131,8 +134,13 @@ export function compareTerminations(owner,family,config,initial,choose) {
         else pick.oninput=show;
         show();
     }
-    main.append(el('p','rs-note',tr('从左到右为下表面至上表面，浅蓝为真空。填零时保留原晶面周期间隙。暴露元素按最外原子层统计，仅作几何比较，不判断稳定性。预览切面后需再预览 slab 并确认应用。',
-        'Left to right: lower to upper face. Pale blue marks vacuum. Zero input retains the natural gaps. Elements refer to the outermost layers, not surface stability. Preview the cut, then preview the slab and confirm to apply.')));
+    const scope=el('div','rd-reading-line');
+    scope.append(el('span','',tr('仅比较几何。请预览 slab 后确认应用。','Geometry only. Preview the slab and confirm to apply.')),
+        owner.ownerDocument.defaultView.rdtReading.details(tr('图示与判定','How to read the diagram'),tr('比较终止面','Compare terminations'),[
+            {label:tr('表面与真空','Surfaces and vacuum'),text:tr('左侧为下表面，右侧为上表面。浅蓝为真空，填零保留原晶面周期间隙。','The profile runs from the lower face to the upper face. Pale blue marks vacuum. Enter zero to keep natural layer gaps.')},
+            {label:tr('暴露元素','Exposed elements'),text:tr('按最外原子层统计，无法据此判断稳定性。','Counts include the outermost layers only. Surface stability requires a separate calculation.')}
+        ]));
+    main.append(scope);
     panel.showModal();
     return panel;
 }

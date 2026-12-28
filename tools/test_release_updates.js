@@ -23,7 +23,7 @@ const sidecar={name:file+'.sha256',size:checksum.length,state:'uploaded',browser
 function metadata(version=tag,assets=[asset]){
     return {tag_name:version,draft:false,prerelease:false,html_url:base+'tag/'+version,assets};
 }
-function fixture(t,request,updater){
+function fixture(t,request,updater,appVersion=current){
     const handlers={},calls=[],progress=[],opened=[],shown=[];
     const folder=fs.mkdtempSync(path.join(os.tmpdir(),'mathpc-release-'));
     t.after(()=>{
@@ -42,7 +42,7 @@ function fixture(t,request,updater){
     const event={sender:{send:(name,value)=>{assert.equal(name,'rdt-release-progress');progress.push(value);}}};
     registerReleaseUpdates({
         updater,
-        app:{getVersion:()=>current,getPath:key=>{assert.equal(key,'downloads');return folder;}},
+        app:{getVersion:()=>appVersion,getPath:key=>{assert.equal(key,'downloads');return folder;}},
         shell:{openExternal:async target=>opened.push(target),showItemInFolder:target=>shown.push(target)},
         ipcMain:{handle:(name,fn)=>{handlers[name]=fn;}},isAppFrame:ev=>ev===event,
         request:async (target,options)=>{
@@ -58,7 +58,7 @@ function fixture(t,request,updater){
 }
 test('only strictly newer, stable, official semantic versions trigger an offer',()=>{
     const status=data=>parseRelease(data,current).status;
-    for(const bad of ['2.04.0','v2.4','v2.4.0-beta','V2.4.0','v2.4.0/extra','v9.9.9\u0000','3.0.0+','3.0.0+.',null,123,'999999999999999999999.0.0'])
+    for(const bad of ['2.04.0','v2.4','v2.4.0-beta','V2.4.0','v2.4.0/extra','v9.9.9\u0000','3.0.0+','3.0.0+.','v3.1000000000.0',null,123,'999999999999999999999.0.0'])
         assert.equal(status(metadata(bad)),'invalid');
     for(const overrides of [{prerelease:true},{draft:true},{draft:undefined},{html_url:'https://example.org/v2.10.0'}])
         assert.equal(status({...metadata(),...overrides}),'invalid');
@@ -225,4 +225,27 @@ test('portable ZIP uses the official versioned asset, verifies bytes and never e
     assert.deepEqual(fs.readdirSync(path.dirname(f.shown[0])),[zip]);
     assert.deepEqual(fs.readFileSync(f.shown[0]),archive);
     assert.deepEqual(f.opened,[]);
+});
+
+test('automatic updates stay on the 0.x line and never install a renumbered downgrade',()=>{
+    for(const [from,to,allowed] of [
+        ['2.11.0','v0.1.0',false],['2.11.0','v0.1.1',false],['v0.1.0','v0.1.1',false],
+        ['0.1.0+dev','v0.1.1',false],['0.1.0','v0.1.0+build',false],
+        ['0.1.0','v0.1.0',false],['0.1.1','v0.1.0',false],['0.1.0','v0.1.1',true],
+        ['0.1.9','v0.1.10',true],['0.1.0','v0.2.0',true],['0.1.0','v2.11.0',false],
+        ['0.1.1','v2.11.0',false],['0.1.1','v1.0.0',false]
+    ]) assert.equal(parseRelease(metadata(to),from).status==='available',allowed,from+' -> '+to);
+    for(const o of [{draft:true},{prerelease:true},{html_url:base+'tag/v2.11.0'}])
+        assert.equal(parseRelease({...metadata('v0.1.0'),...o},'2.11.0').status,'invalid');
+});
+
+test('the 0.x feed uses latest, ignores legacy numbers and offers newer patches',async t=>{
+    for(const [next,expected] of [['v2.11.0','current'],['v0.1.0','current'],['v0.1.1','available']]){
+        const f=fixture(t,()=>Response.json(metadata(next)),null,'0.1.0');
+        const result=await f.invoke('check');
+        assert.equal(result.status,expected);
+        assert.deepEqual(f.calls,[endpoint]);
+        assert.deepEqual(f.opened,[]);
+        assert.deepEqual(fs.readdirSync(f.folder),[]);
+    }
 });

@@ -2,6 +2,7 @@
 
 // Real Features -> local synthetic POSCAR -> the three existing generators.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const q=JSON.stringify,node=s=>'document.querySelector('+q(s)+')';
     const run=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
     const visible=s=>wait(s,'!!'+node(s)+'?.getClientRects().length');
@@ -22,10 +23,12 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
     };
     const tap=async s=>{
         await visible(s);
-        const p=await run(s=>{
+        const p=await run(async s=>{
             const el=document.querySelector(s);el.scrollIntoView({block:'center',behavior:'instant'});
+            // Scroll also dismisses the previous field's tooltip.
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
             const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
-            if(!el.contains(document.elementFromPoint(x,y)))throw Error('Target obscured: '+s);
+            if(!el.contains(document.elementFromPoint(x,y)))throw Error('Target obscured: '+s+' '+[x,y]+' by '+document.elementFromPoint(x,y)?.outerHTML.slice(0,135));
             return {x,y};
         },s);
         for(const t of ['mousePressed','mouseReleased'])await cdp.send('Input.dispatchMouseEvent',{
@@ -68,6 +71,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                     await tap(dialog+' [data-rs=lg-use-masses]');
                 const wizard=dialog+' [data-input-task-wizard='+engine+']',
                     inventory=dialog+' [data-input-package-summary='+engine+']';
+                if(engine==='lammps')await tap(dialog+' [data-rs=lg-tab-learn]');
                 const go=wizard+' [data-task-wizard-action=open]',select=wizard+' [data-task-wizard-field=task]';
                 await exists(task);await exists(control);await visible(go);
                 await tap(go);await visible(select);
@@ -86,9 +90,19 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                 assert.equal(await cdp.eval(node(task)+'.value'),previous,'Select does not apply a new task');
                 await tap(wizard+' [data-task-wizard-action=apply]');
                 await wait('Only explicit Apply sets task',node(task)+'.value!=='+q(previous));
-                await set(task,previous); // continue with the baseline originally valid task
+                await chooseTask(engine,previous); // continue with the baseline originally valid task
                 await visible(inventory);
                 await wait('Ready inventory with generated rows',node(inventory)+'?.dataset.state==="ready"');
+                const intro=inventory+' [data-rd-help=details]';
+                await visible(intro);
+                assert.equal(await cdp.eval(node(inventory+' .ip-status')+'.hidden'),true);
+                await tap(intro);await visible('dialog.rd-reading-dialog[open]');
+                const detail=await cdp.eval(node('dialog.rd-reading-dialog')+'.innerText');
+                assert.match(detail,en?/does not save files/:/不保存文件/);
+                assert.match(detail,en?/does not read or verify/:/不读取或确认/);
+                assert.match(detail,en?/Not packaged as results/:/不当作结果打包/);
+                await key('Escape',27);
+                await wait('Inventory guide only closes','!document.querySelector(".rd-reading-dialog")&&'+node(intro)+'===document.activeElement');
                 const rows=kind=>run((s,k)=>[...document.querySelectorAll(s+' [data-package-group='+k+'] [data-package-entry]')]
                     .map(e=>e.firstElementChild?.textContent?.trim()),inventory,kind);
                 const generated=await rows('generated');

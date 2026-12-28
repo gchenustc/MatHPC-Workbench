@@ -3,6 +3,7 @@
 // Actual Features → CP2K input route with isolated fixture state. No writes
 // to user data or exports; a local synthetic fixture supplies the structure.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,screenshot})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
   await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
   const q=JSON.stringify,query=s=>'document.querySelector('+q(s)+')';
   const run=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
@@ -89,8 +90,10 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
         await encoded(preview,/RUN_TYPE ENERGY$/m);
         const after=await run(s=>Object.fromEntries([...document.querySelector(s).querySelectorAll('[data-cp2k-field]')]
           .map(e=>[e.dataset.cp2kField,e.type==='checkbox'?e.checked:e.value])),dialog);
-        assert.deepEqual(after,{...carry,run:'ENERGY'},'Wizard Apply only runs old task setter');
-        await set(field('run'),'ENERGY_FORCE');
+        assert.equal(carry.printForce,true,'a fresh single point with forces prints its table');
+        assert.deepEqual(after,{...carry,run:'ENERGY',printForce:false},'energy-only mode clears just the inactive force table');
+        assert.doesNotMatch(await text(),/&FORCES ON/);
+        await chooseTask('cp2k','ENERGY_FORCE');
         await encoded(preview,/RUN_TYPE ENERGY_FORCE/);
         assert.equal(await text(),initial);
         await visible(inventory);
@@ -135,11 +138,11 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
       assert.equal(await run(s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();
         return el.scrollWidth<=el.clientWidth+3 && r.right<=innerWidth+1 && r.left>=-1;},dialog),true,'Builder fits viewport');
       if(screenshot) await screenshot(en?'wb10-cp2k-a-en-390':'wb10-cp2k-a-zh',dialog);
-      await selectTab(field('run'));await set(field('run'),'GEO_OPT');
+      await selectTab(field('run'));await chooseTask('cp2k','GEO_OPT');
       await encoded(preview,/RUN_TYPE GEO_OPT/);await encoded(preview,/&MO_MOLDEN ON|&MOMENTS ON/,true);
       await selectTab(momentTitle);
       assert.equal(await run(s=>document.querySelector(s).disabled,field('multipoles')),true);
-      await selectTab(field('run'));await set(field('run'),'ENERGY_FORCE');
+      await selectTab(field('run'));await chooseTask('cp2k','ENERGY_FORCE');
       await encoded(preview,/&MO_MOLDEN ON/);
       assert.equal(await text(),valid,'Returning to the same task recovers both drafts');
       await selectTab(momentTitle);await mouse(field('multipoles'));await mouse(field('moMolden'));

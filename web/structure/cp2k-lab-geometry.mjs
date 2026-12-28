@@ -21,7 +21,7 @@ export function indices(items,count=100000) {
 export function directSites(p) {
   const frame=frameOf(p),coord=only(p,SUB+'/COORD');
   const rows=coord.rows.filter(r=>!['UNIT','SCALED'].includes(r.key));
-  insist(rows.length===frame.atoms.length && rows.length>0 && !sourceGrid(p,SUB+'/TOPOLOGY').some(n=>one(n,'COORD_FILE_NAME')),
+  insist(rows.length===frame.atoms.length && rows.length>0 && !sourceGrid(p,SUB+'/TOPOLOGY').some(n=>one(n,'COORD_FILE_NAME','COORD_FILE')),
     '需要与原子一一对应的内嵌 COORD。','Inline COORD entries must match all atoms.');
   return {frame,coord,rows};
 }

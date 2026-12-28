@@ -19,7 +19,7 @@ for (const suffix of ['', '.second','.bad','.dense']) {
     files['/fixture/INCAR'+suffix]='IBRION = -1\nISPIN = '+(suffix==='' || suffix==='.dense'?2:1)+'\n';
     files['/fixture/KPOINTS'+suffix]=mesh;
 }
-module.exports=async({cdp,files:live,wait,click,clickText,assert,sid,screenshot})=>{
+module.exports=async({cdp,f,files:live,wait,until,click,clickText,assert,sid,screenshot})=>{
     const q=JSON.stringify;
     const run=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
     const panel='.electronic-dos-grid',card=panel+' .output-check-item',save=panel+' [data-rs="dos-grid-save"]';
@@ -75,10 +75,58 @@ module.exports=async({cdp,files:live,wait,click,clickText,assert,sid,screenshot}
         a.own_E_EF_first_eV,a.own_E_EF_last_eV,a.min_step_eV,a.max_step_eV,a.matched,a.first_line,a.last_line,a.warnings],
         ['/fixture/DOSCAR','raw','-5','5','4','1.5','-2','2','-3.5','0.5','1','2','4','7','11','endpoint-mismatch']);
     assert.match(await read(),/声明与实采端点不同/);
+    const exportsState=()=>run(()=>{
+        const footer=document.querySelector('.electronic-chart > .rdt-result-footer');
+        return [...footer.querySelectorAll('button')].map(node=>node.disabled || !!node.closest('[hidden]'));
+    });
+    const noMainExports=async reason=>assert.deepEqual(await exportsState(),[true,true,true,true],reason);
+    assert.deepEqual(await exportsState(),[false,false,false,false]);
+    await select('态密度文件','DOSCAR.second');
+    await noMainExports('Selecting an unread DOSCAR must not export the previous series as the current result');
+    await checkCleared();
+    const hint='.electronic-preview-note';
+    assert.match(await cdp.eval('document.querySelector('+q(hint)+').textContent'),/读取数据/);
+    const previous=await cdp.eval('document.querySelector(".electronic-plot img").src');
+    const before=f.calls.length;
+    f.deferRead('/fixture/DOSCAR.second');
+    try {
+        await button('读取数据');
+        await until('new DOSCAR read actually pending',()=>f.calls.slice(before).some(x=>x.action==='structureStat' && x.args.path==='/fixture/DOSCAR.second'));
+        await select('态密度文件','DOSCAR.dense');
+        await noMainExports('A pending read must not make old results available');
+    } finally {f.releaseRead();}
+    await wait('an older read never replaces the plot after editing the source',
+        '!document.querySelector(".electronic .vout-header .primary").disabled && document.querySelector(".electronic .vout-status").textContent.includes("取消")');
+    assert.equal(await cdp.eval('document.querySelector(".electronic-plot img").src'),previous);
+    await noMainExports('Late replies must not unlock the plot');
+    await checkCleared();
+    await select('态密度文件','/fixture/DOSCAR');
+    await button('读取数据');await ready();
+    assert.deepEqual(await report(),[a]);
+    for(const [field,value,original] of [['能带文件','EIGENVAL.other','/fixture/EIGENVAL'],['对比能带文件','EIGENVAL.peer','']]) {
+        await select(field,value);await noMainExports(field);
+        await select(field,original);await ready();
+    }
+    assert.deepEqual(await run(()=>{
+        const control=document.querySelector('.electronic-toolbar input[type=number]');
+        control.value='-1';control.dispatchEvent(new Event('change',{bubbles:true}));
+        return [...document.querySelectorAll('.electronic-chart > .rdt-result-footer button')].map(n=>n.disabled||!!n.closest('[hidden]'));
+    }),[true,true,true,true],'Even a click in the same event turn must not export the previous energy range');
+    await ready();
+    assert.equal((await report())[0].matched,'3');
+    await button('重置能量范围');await ready();
+    assert.deepEqual(await report(),[a]);
+    console.log('PASS VASP pending path edits abort the reader, keep the old image, and gate DAT, Origin and chart exports');
     const focus=selector=>run(s=>{document.querySelector(s).focus();return document.activeElement.matches(s);},selector);
     const key=async(key,code,virtual)=>{
         for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:virtual,text:type==='keyDown'&&key==='Enter'?'\r':''});
     };
+    const guide=panel+' .output-check-head [data-rd-help=details]';
+    assert.ok(await focus(guide));await key('Enter','Enter',13);
+    await wait('Grid interpretation details','document.querySelector(".rd-reading-dialog[open]")?.innerText.includes("插值不会增加命中点数")');
+    await key('Escape','Escape',27);
+    await wait('Return to grid without closing DOS','!document.querySelector(".rd-reading-dialog")&&document.activeElement.matches('+q(guide)+')');
+    assert.match(await read(),/声明与实采端点不同/);
     assert.ok(await focus(detail+' summary'));
     await key('Enter','Enter',13);
     await wait('open native comparison details','document.querySelector('+q(detail)+').open');
@@ -133,6 +181,7 @@ module.exports=async({cdp,files:live,wait,click,clickText,assert,sid,screenshot}
     await select('能量参考','manual');await select('参考能量 (eV)','0.5');
     assert.equal((await report())[0].current_first_eV,'-2.5');
     await select('参考能量 (eV)','');await coverage('missing-reference');
+    await noMainExports('Missing manual zero must not export raw energies as aligned');
     assert.ok(await cdp.eval('document.querySelector('+q(save)+').disabled'));
     await checkCleared();
     assert.ok(await cdp.eval('document.querySelector(".electronic-integrals").hidden'),
@@ -153,6 +202,7 @@ module.exports=async({cdp,files:live,wait,click,clickText,assert,sid,screenshot}
     console.log('PASS VASP synthetic grid: joint, raw/own/manual offsets, blank lines, mirrored spins, keyboard, 4 coverage states, invalid inputs');
 
     await select('叠加其他 DOS','DOSCAR.second');
+    await noMainExports('An unread overlay must not be omitted silently');
     const reload=async()=>{
         await button('读取数据');
         await wait('electronic read finished','!document.querySelector(".electronic .vout-header .primary").disabled');
@@ -243,6 +293,8 @@ module.exports=async({cdp,files:live,wait,click,clickText,assert,sid,screenshot}
         'document.querySelector(".electronic .vout-status").textContent.includes("保留上次成功读取的图") && document.querySelector(".electronic-dos-grid").hidden');
     assert.ok(await cdp.eval('document.querySelector('+q(save)+').disabled'));
     await checkCleared();
+    await noMainExports('Failed reread leaves only a preview');
+    await screenshot('40-vasp','.electronic .vout-header',true);
     await select('态密度文件','DOSCAR.dense');
     await reload();await coverage('full');
     await range(0,.002);await coverage('full');
@@ -266,6 +318,20 @@ module.exports=async({cdp,files:live,wait,click,clickText,assert,sid,screenshot}
     await wait('band-only has no grid evidence','document.querySelector(".electronic-dos-grid").hidden');
     await select('图表','joint');await coverage('full');
     assert.deepEqual(await report(),[dense]);
+    await select('图表','dos');
+    await select('能量参考','dos');
+    await select('叠加其他 DOS','DOSCAR.second');
+    await reload();await ready();
+    await button('保存电子分析会话');
+    await button('关闭电子结构');
+    await wait('case before primary fails','!!document.querySelector(".rdt-case")');
+    live.set('/fixture/DOSCAR.dense',files['/fixture/DOSCAR.bad']);
+    await clickText('.rdt-case button','能带与态密度');
+    await coverage('missing-reference');
+    await noMainExports('Failed primary DOSCAR must not promote the overlay to the shared Fermi level');
+    await select('能量参考','raw');await ready();
+    assert.deepEqual((await report()).map(r=>[r.source,r.offset_eV]),[['/fixture/DOSCAR.second','0']]);
+    console.log('PASS VASP failed primary DOSCAR never substitutes an overlay Fermi level; explicit raw recovery uses the surviving file');
     console.log('PASS VASP spin checks, normalization, no extrapolation, cancelled read, session restore, removal, failed read, recovery, 13,001-point narrow grid, unchanged mirrored DAT and joint view');
 };
 module.exports.files=files;

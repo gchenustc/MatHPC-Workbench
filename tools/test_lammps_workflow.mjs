@@ -1,6 +1,6 @@
 import test from 'node:test';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,readFileSync,statSync,realpathSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,readFileSync,statSync,realpathSync,renameSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {computeMsd} from '../web/structure/msd.mjs';
 import {computeRdf} from '../web/structure/rdf.mjs';
@@ -8,8 +8,9 @@ import {parseLammps} from '../web/structure/md.mjs';
 import {parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
 import assert from 'node:assert/strict';
 import {buildLammpsProject as build} from '../web/structure/lammps-project.mjs';
+import {sampledSteps} from '../web/structure/lammps-sampling.mjs';
 import {parseBuildHelp} from '../web/structure/lammps-build-profile.mjs';
-import {newWorkflow,makeStage,presets,kinds,stageLimit,encodeWorkflow,decodeWorkflow,planWorkflowRepairs,repairedWorkflow} from '../web/structure/lammps-workflow.mjs';
+import {newWorkflow,makeStage,nextStage,presets,kinds,stageLimit,encodeWorkflow,decodeWorkflow,planWorkflowRepairs,repairedWorkflow} from '../web/structure/lammps-workflow.mjs';
 
 const sample=(element='Si',units='metal')=>({
     units:units==='lj'?'native':'angstrom',sourceUnits:units,pbc:[true,true,true],cell:[[16,0,0],[0,16,0],[0,0,16]],
@@ -74,6 +75,120 @@ test('Annealing, production and restart keep one clock and initialize exactly on
     assert.match(kept.data,/Velocities/);
     assert.doesNotMatch(kept.script,/velocity .* create/);
     assert.doesNotMatch(run(flow(['run0','minimize'])).script,/velocity .* create/);
+});
+
+test('Zero input velocity is only decisive before the first actual integration',()=>{
+    const f=sample();
+    for(const atom of f.atoms)atom.velocity=[0,0,0];
+    for(const velocity of ['keep','auto','convert']){
+        const w=flow(['run0','minimize','run0','nph'],{velocity});
+        const e=fail('zeroNphVelocity',()=>run(w,{},f));
+        assert.equal(e.key,'velocity');
+        const repaired=repairedWorkflow(w,e.issues[0]);
+        assert.equal(w.velocity,velocity);
+        assert.equal(repaired.velocity,'create');
+        assert.equal(run(repaired,{},f).script.match(/^velocity .* create /gm).length,1);
+    }
+    const p=run(flow(['nvt','nph']),{},f);
+    assert.ok(p.warnings.some(w=>w.code==='zeroBathVelocity'));
+    assert.doesNotMatch(p.script,/^velocity .* create /m);
+    assert.ok(!run(flow(['nve','nph']),{},f).warnings.some(w=>/zeroBath|zeroNph/.test(w.code)));
+    f.atoms[0].velocity=[0,.1,0];
+    assert.ok(!run(flow(['nph']),{},f).warnings.some(w=>w.code==='zeroNphVelocity'));
+    const w=flow(['nvt'],{target:'selection',freeze:true});
+    assert.ok(run(w,{selectedIndices:[0]},f).warnings.some(w=>w.code==='zeroBathVelocity'));
+    assert.ok(!run(w,{selectedIndices:[1]},f).warnings.some(w=>w.code==='zeroBathVelocity'));
+});
+
+test('NPH pressure reference is opt-in, local to that stage and independent of particle velocities',()=>{
+    const f=sample();
+    for(const atom of f.atoms)atom.velocity=[0,0,0];
+    const manual=one('nph',{usePtemp:true,ptemp:'273.15',checkpoint:true});
+    const w=flow([manual,'nve','nph'],{velocity:'keep'});
+    const p=run(w,{},f);
+    assert.match(p.script,/^fix wb_s01int all nph iso 0 0 1 ptemp 273\.15$/m);
+    assert.doesNotMatch(p.script,/^velocity /m);
+    assert.equal(p.script.match(/ ptemp /gm)?.length,1);
+    assert.deepEqual(decodeWorkflow(findText(p,'workflow.json'),'metal'),w);
+    assert.doesNotMatch(encodeWorkflow(flow(['nph']),'metal'),/ptemp/i);
+    assert.match(findText(p,'CHECKLIST.txt'),/ptemp.*273\.15/);
+    fail('number',()=>run(flow([{...manual,ptemp:0}])));
+    fail('nphOnly',()=>run(flow([{...manual,kind:'npt'}])));
+    fail('ptempVersion',()=>run(w,{version:'3Mar2020'},f));
+    assert.ok(run(w,{version:''},f).warnings.some(x=>x.code==='ptempUnverified'));
+    assert.doesNotThrow(()=>run(w,{version:'29Oct2020'},f));
+});
+
+test('NPH checks the temperature at the real stage entrance, including after jump, without extra runs',()=>{
+    const w=flow(['run0','nph'],{initialTemp:9.999e-7});
+    const err=fail('coldNphDraw',()=>run(w));
+    assert.equal(err.key,'initialTemp');
+    assert.doesNotThrow(()=>run({...w,initialTemp:1e-6}));
+    const project=run(flow([one('nve',{checkpoint:true}),'run0','nph','nph'],{initialTemp:2e-7}));
+    assert.equal(project.script.match(/ke\(all\)/g).length,2);
+    assert.equal(project.script.match(/^run 0$/gm).length,1);
+    assert.match(findText(project,'in.after-s01'),/jump in.workbench wb_s02/);
+    const nph=project.script.split('label wb_s03')[1].split('label wb_s04')[0];
+    assert.ok(nph.indexOf('ke(all)')>=0&&nph.indexOf('ke(all)')<nph.indexOf('fix wb_s03int'));
+    assert.doesNotMatch(nph,/^velocity /m);
+});
+
+test('Stage-specific output advice stays with fractional dumps, nonperiodic RDF and relaxed data',()=>{
+    const f=sample();f.pbc[2]=false;
+    const p=run(flow([one('nve',{rdf:true,coords:'scaled',dumpVelocity:true}),one('nvt')]),{boundary:'p p f'},f);
+    for(const code of ['scaledDump','rdfVolume']){
+        assert.deepEqual(p.warnings.filter(x=>x.code===code).map(x=>x.stage),[0]);
+    }
+    assert.match(findText(p,'CHECKLIST.txt'),/xs\/ys\/zs.*metal/);
+    const box=run(flow([one('minimize',{boxRelax:true,structure:true})]));
+    assert.ok(box.warnings.some(x=>x.code==='boxRuntimeData'&&x.stage===0));
+    assert.match(findText(box,'CHECKLIST.txt'),/s01-minimize\.data.*coefficients/);
+});
+
+test('Checkpoint checks precede all future output and keep older builds compatible',()=>{
+    const w=flow(['minimize','run0',one('nvt',{steps:51,dump:5,checkpoint:true}),'run0',one('nve',{steps:23,dump:5,checkpoint:true}),one('nve',{structure:true})]);
+    for(const version of ['','10Mar2021','8Apr2021','22Jun2022','23Jun2022','30Sep2026']){
+        const result=run(w,{version}),stages=result.outputSchedule.workflow.stages;
+        for(const [index,step] of [[2,51],[4,74]]){
+            const resume=findText(result,stages[index].resume);
+            assert.ok(resume.indexOf('read_restart')<resume.indexOf('checkpoint mismatch'));
+            assert.ok(resume.indexOf('checkpoint mismatch')<resume.indexOf('jump in.workbench'));
+            assert.ok(resume.includes('$(step) != '+step+' || $(atoms) != 6'));
+            assert.match(resume,/"quit 1"/);
+            const files=[...resume.matchAll(/\bis_file\(([^)]+)\)/g)].map(m=>m[1]);
+            const supported=!['','10Mar2021'].includes(version);
+            assert.deepEqual(files,supported?stages.slice(index+1).flatMap(s=>s.outputs):[]);
+            assert.equal(stages[index].resumeFileProbe,supported);
+            const clock=['23Jun2022','30Sep2026'].includes(version);
+            assert.equal(stages[index].resumeClock,clock);
+            assert.equal(resume.includes('checkpoint clock mismatch'),clock);
+            assert.equal(findText(result,'CHECKLIST.txt').includes('elapsed time and dt'),clock);
+            if(clock){
+                assert.ok(resume.indexOf('checkpoint mismatch')<resume.indexOf('checkpoint clock mismatch'));
+                assert.ok(resume.indexOf('checkpoint clock mismatch')<resume.indexOf('is_file('));
+            }else assert.doesNotMatch(resume,/\$\((?:abs\()?(?:time|dt)\b/);
+        }
+    }
+});
+
+test('Restart checks use cumulative MD time and the last dt before moving to the next stage',()=>{
+    for(const [units,dt] of [['metal',.001],['real',1],['lj',.005],['metal',1e-12]]){
+        const phase=(steps,dt,checkpoint=false)=>({...makeStage('nve',units),steps,thermo:1,dump:0,dt,checkpoint});
+        const stages=[makeStage('minimize',units),phase(3,dt),phase(5,1.5*dt,true),phase(2,3*dt)];
+        const p=run({...newWorkflow(units),stages},{units},sample('Si',units));
+        const resume=findText(p,'in.after-s03'),time=3*dt+5*(1.5*dt);
+        assert.match(p.script,/reset_timestep 0/);
+        assert.ok(resume.includes('$(step) != 8 || $(atoms) != 6'));
+        const checks=[...resume.matchAll(/\$\(abs\((time|dt)-([\d.e+-]+)\)\) > ([\d.e+-]+)/g)];
+        assert.deepEqual(checks.map(m=>[m[1],Number(m[2])]),[['time',time],['dt',1.5*dt]]);
+        for(const [,key,value,tolerance] of checks){
+            const rel=Number(tolerance)/Number(value);
+            assert.ok(rel>=8*Number.EPSILON&&rel<=64*Number.EPSILON,key+' relative tolerance '+rel);
+        }
+        assert.match(resume,/checkpoint clock mismatch.*"quit 1"/);
+        assert.ok(resume.indexOf('checkpoint clock mismatch')<resume.indexOf('info system'));
+        assert.doesNotMatch(resume,/^(?:run|fix|reset_timestep|timestep) /m);
+    }
 });
 
 test('Diagnostics apply only a requested correction. Recompile after each change and retain the draft.',()=>{
@@ -208,6 +323,73 @@ test('Outputs and caveats follow selected modules. No leftover fixes, dumps, or 
     assert.doesNotMatch(q.script,/^(dump |dump_modify )/m);
     const r=run(flow([one('nvt',{t1:500}),one('npt',{msd:true,tdamp:.002,pdamp:.01})]));
     for(const key of ['shortBath','shortPressure','temperatureJump','transport'])assert.ok(r.warnings.some(w=>w.code===key));
+});
+
+test('Stage targets cross read-only checks, but never cross a free dynamics stage',()=>{
+    const w=flow([one('npt',{t1:'470',p1:'-1.25',pressureMode:'x'}),'run0','run0',
+        one('npt',{t0:500,t1:580,p0:10,p1:15,pressureMode:'xy'})]);
+    const original=structuredClone(w),project=run(w);
+    const jumps=project.warnings.filter(x=>x.code.endsWith('Jump'));
+    assert.deepEqual(jumps.map(x=>[x.code,x.stage,x.repair.values]),[
+        ['temperatureJump',3,{t0:470}],['pressureJump',3,{p0:-1.25}]]);
+    assert.match(jumps[1].zh,/X.*XY/);
+    assert.match(jumps[1].en,/X.*XY/);
+    assert.deepEqual(w,original);
+    assert.match(project.script,/temp 500 580 .* x 10 15 /);
+    const fixed=planWorkflowRepairs(w,jumps).value;
+    assert.deepEqual(fixed.stages[3],{...w.stages[3],t0:470,p0:-1.25});
+    assert.equal(run(fixed).warnings.filter(x=>x.code.endsWith('Jump')).length,0);
+    for(const kind of ['nve','limit','gradient']){
+        const g=flow([w.stages[0],kind,'run0',w.stages[3]]);
+        assert.equal(run(g).warnings.some(x=>x.code.endsWith('Jump')),false);
+    }
+});
+
+test('New stages use valid targets across checks without broadening pressure axes',()=>{
+    const stage=one('npt',{t1:'460',p1:'-2.75'});
+    const insert=(s,kind='npt')=>nextStage([s,one('run0'),one('nvt')],2,kind,'metal');
+    const joined=insert(stage);
+    assert.deepEqual([joined.t0,joined.t1,joined.p0,joined.p1],[460,460,-2.75,-2.75]);
+    assert.equal(insert(stage,'nph').p0,-2.75);
+    assert.equal(insert({...stage,pressureMode:'xy'}).p0,0);
+    assert.equal(insert({...stage,pressureMode:'xy'}).t0,460);
+    assert.equal(insert(one('nve')).t0,300);
+    for(const invalid of ['',0,'1e-999','-42'])assert.equal(insert({...stage,t1:invalid}).t0,300);
+    assert.equal(insert({...stage,p1:''}).p0,0);
+    assert.equal(insert({...stage,p1:''}).t0,460);
+    assert.equal(stage.t1,'460');
+    assert.equal(stage.p1,'-2.75');
+});
+
+test('Only the intersection of actually barostatted axes can have a pressure jump',()=>{
+    const controls={iso:'xyz',aniso:'xyz',x:'x',y:'y',z:'z',xy:'xy',xz:'xz',yz:'yz',
+        loadX:'yz',loadY:'xz',loadZ:'xy',fixed:''};
+    function stage(mode,opt){
+        return mode.startsWith('load')||mode==='fixed'
+            ?one('deform',{lateral:mode!=='fixed',axis:mode==='fixed'?'x':mode.at(-1).toLowerCase(),...opt})
+            :one('nph',{pressureMode:mode,...opt});
+    }
+    for(const [a,axes] of Object.entries(controls))for(const [b,next] of Object.entries(controls)){
+        const w=flow([stage(a,{p1:14}),'run0',stage(b,{p0:5})]);
+        const jump=run(w).warnings.find(x=>x.code==='pressureJump');
+        const shared=[...axes].filter(axis=>next.includes(axis)).join('');
+        assert.equal(!!jump,!!shared,a+' to '+b);
+        if(jump){
+            assert.deepEqual(jump.repair.values,{p0:14});
+            assert.ok(jump.en.includes(shared.toUpperCase()));
+            assert.equal(jump.stage,2);
+        }
+    }
+});
+
+test('A regular statistic may miss the last step even when the run includes it',()=>{
+    const w=flow([one('nve',{steps:1,dump:0}),one('deform',{steps:9,dump:0,sample:9})]);
+    const timing=run(w).outputSchedule.workflow.stages[1].timing;
+    assert.deepEqual(timing.samples,{first:9,last:9,count:1});
+    assert.equal(timing.thermo.last,10);
+    const block=run(flow([one('nve',{averages:true,steps:109,sample:5,block:10})])).outputSchedule.workflow.stages[0].timing;
+    assert.equal(block.samples,undefined);
+    assert.deepEqual(block.averages,{first:50,last:100,count:2});
 });
 
 test('Morse and Buckingham explicitly cover every self and cross pair',()=>{
@@ -375,6 +557,10 @@ function native(name,stages,{frame=fcc(),settings={},...workflow}={}){
     assert.equal(segments.at(-1).rows.at(-1).step,s.steps);
     for(const file of s.outputs)assert.ok(statSync(join(dir,file)).size>0,file);
     function resume(index){
+        // Retain the previous results in this run's new, isolated QA folder.
+        const archive=mkdtempSync(join(dir,'before-resume-'));
+        for(const file of s.stages.slice(index+1).flatMap(stage=>stage.outputs))
+            renameSync(join(dir,file),join(archive,file));
         const stage=s.stages[index],r=execute(stage.resume,'log.after-'+stage.prefix.split('-')[0]);
         assert.equal(r.length,stages.length-index-1);
         assert.equal(r[0].rows.at(0).step,stage.end);
@@ -389,6 +575,37 @@ function native(name,stages,{frame=fcc(),settings={},...workflow}={}){
     const dump=file=>parseLammps(read(file+'.lammpstrj'),'lammps-dump');
     return {rows,dump,read,segments,resume};
 }
+test('Engine round-trip: final frames preserve the global dump grid on main and resume',{skip},()=>{
+    const q=native('dump-final',[
+        md('nvt',{steps:5,dump:2,checkpoint:true}),
+        md('nve',{steps:4,dump:2,dumpLast:true}),
+        md('nve',{steps:1,dump:100,dumpLast:true}),
+        md('nve',{steps:6,dump:4,dumpLast:true}),
+        md('nve',{steps:2,dump:0,dumpLast:true,dumpForce:false,dumpVelocity:false})
+    ]);
+    function frames(file,steps){
+        const dump=q.dump(file);
+        assert.equal(dump.count,steps.length,file);
+        const records=steps.map((step,i)=>{
+            const f=dump.getFrame(i);
+            assert.equal(f.step,step,file);
+            assert.equal(f.atoms.length,256);
+            assert.ok(f.atoms.every(a=>a.velocity.every(Number.isFinite)));
+            return f.atoms.flatMap(a=>[a.id,...a.position,...a.velocity]);
+        });
+        return records;
+    }
+    frames('s01-nvt',[0,2,4]);
+    const later=()=>[frames('s02-nve',[5,6,8,9]),frames('s03-nve',[9,10]),frames('s04-nve',[10,12,16])];
+    const main=later();
+    assert.deepEqual(main[0].at(-1),main[1][0]);
+    assert.deepEqual(main[1].at(-1),main[2][0]);
+    assert.equal(q.segments.at(-1).rows.at(-1).step,18);
+    q.resume(0);
+    const resumed=later().flat(2);
+    main.flat(2).forEach((v,i)=>near(v,resumed[i],1e-9));
+});
+
 for(const [axis,plane] of [['x','xy'],['y','yz'],['z','xz']]){
     test('Engine round-trip: '+axis+' load, '+plane+' shear and restart',{skip},()=>{
         const q=native('mechanics-'+axis,[md('nvt'),md('deform',{axis,lateral:true,dumpStress:true,checkpoint:true}),
@@ -405,6 +622,22 @@ for(const [axis,plane] of [['x','xy'],['y','yz'],['z','xz']]){
         near(q.rows('s04-shear-shearcurve').at(-1)[1],-.05);
     });
 }
+test('Engine round-trip: an explicit redraw repairs NPH starting from an all-zero velocity frame',{skip},()=>{
+    const frame=fcc();
+    for(const atom of frame.atoms)atom.velocity=[0,0,0];
+    const w={...newWorkflow('lj'),velocity:'keep',initialTemp:.72,
+        stages:[makeStage('run0','lj'),md('nph',{checkpoint:true}),md('nve')]};
+    const e=fail('zeroNphVelocity',()=>build(frame,{units:'lj',workflow:w}));
+    const {stages,...settings}=repairedWorkflow(w,e.issues.find(issue=>issue.code==='zeroNphVelocity'));
+    assert.equal(w.velocity,'keep');
+    const q=native('nph-draw',stages,{...settings,frame});
+    const temp=segment=>segment.rows[0].values[segment.columns.findIndex(c=>c.key==='temp')];
+    near(temp(q.segments[0]),0);
+    near(temp(q.segments[1]),w.initialTemp,1e-5);
+    assert.ok(temp(q.segments[2])>0);
+    near(temp(q.resume(1)[0]),temp(q.segments[2]),1e-5);
+    assert.ok(frame.atoms.every(a=>a.velocity.every(v=>v===0)));
+});
 test('Engine round-trip: heat flux, block averages, relaxed cell and measured displacements',{skip},()=>{
     const q=native('transport',[md('minimize',{boxRelax:true,snapshot:true}),md('nvt',{checkpoint:true}),
         md('nve',{msd:true,vacf:true,rdf:true,rdfPartial:true,averages:true,block:5,heat:true,heatEvery:2,heatLagCount:4,
@@ -873,4 +1106,161 @@ test('Engine round-trip: reconstruct each pressure ACF lag from its series befor
         }
     };
     check(q.segments[1]);check(q.resume(0)[0]);
+});
+
+test('Absolute sampling windows include requested off-grid endpoints at most once',()=>{
+    for(let start=0;start<12;start++)for(let end=start;end<18;end++)for(let stride=1;stride<=9;stride++){
+        for(const first of [false,true])for(const last of [false,true]){
+            const rows=[];
+            for(let i=start;i<=end;i++)if(i%stride===0||first&&i===start||last&&i===end)rows.push(i);
+            const actual=sampledSteps(start,end,stride,{first,last});
+            assert.deepEqual(actual,rows.length?{count:rows.length,first:rows[0],last:rows.at(-1)}:null);
+        }
+    }
+    assert.deepEqual(sampledSteps(1,2147483647,3,{first:true,last:true}),
+        {count:715827884,first:1,last:2147483647});
+    assert.equal(sampledSteps(0,15,0,{first:true}),null);
+});
+
+test('Validated workflow timing separates preparation, shared endpoints and changing dt from the recipe',()=>{
+    const w=flow(['minimize',one('nvt',{steps:5,dt:.001,thermo:2,dump:2,checkpoint:true}),
+        one('nve',{steps:4,dt:.002,thermo:2,dump:2}),'run0',one('nve',{steps:3,dt:.001,dump:0,thermo:4})]);
+    const project=run(w),{stages,duration}=project.outputSchedule.workflow;
+    assert.equal(stages[0].timing,undefined);
+    assert.deepEqual(stages[1].timing,{startTime:0,endTime:.005,
+        thermo:{count:4,first:0,last:5},dump:{count:3,first:0,last:4}});
+    assert.equal(stages[1].resume,'in.after-s02');
+    assert.equal(stages[2].timing.startTime,.005);
+    near(stages[2].timing.endTime,.013,1e-12);
+    assert.deepEqual(stages[2].timing.thermo,{count:4,first:5,last:9});
+    assert.deepEqual(stages[2].timing.dump,{count:3,first:5,last:8});
+    assert.equal(stages[3].timing,undefined);
+    assert.equal(stages[4].timing.startTime,stages[2].timing.endTime);
+    assert.equal(stages[4].timing.dump,null);
+    assert.deepEqual(stages[4].timing.thermo,{count:2,first:9,last:12});
+    near(duration,.016,1e-12);
+    assert.equal(duration,stages[4].timing.endTime);
+    assert.equal((project.script.match(/^dump_modify .* first yes/gm)||[]).length,2);
+    assert.deepEqual(decodeWorkflow(findText(project,'workflow.json'),'metal'),w);
+    assert.doesNotMatch(findText(project,'workflow.json'),/"timing"/);
+    assert.deepEqual(run(decodeWorkflow(findText(project,'workflow.json'),'metal')).files,project.files);
+});
+
+test('The optional last frame extends only an off-grid stage, including after restart',()=>{
+    for(const units of ['metal','real','lj']){
+        const stages=[{kind:'nvt',steps:5,dump:2,checkpoint:true},{kind:'nve',steps:4,dump:2,dumpVelocity:true}]
+            .map(o=>({...makeStage(o.kind,units),...o}));
+        const w={...newWorkflow(units),stages},compile=()=>run(w,{units},sample('Si',units));
+        const before=compile(),legacy=findText(before,'workflow.json');
+        assert.doesNotMatch(legacy,/dumpLast/);
+        assert.equal(decodeWorkflow(legacy,units).stages[1].dumpLast,false);
+        stages[1].dumpLast=true;
+        const p=compile(),[first,last]=p.outputSchedule.workflow.stages;
+        assert.deepEqual(first.timing.dump,{count:3,first:0,last:4});
+        assert.deepEqual(last.timing.dump,{count:4,first:5,last:9});
+        assert.deepEqual(last.timing.thermo,before.outputSchedule.workflow.stages[1].timing.thermo);
+        assert.deepEqual(p.outputSchedule.workflow.outputs,before.outputSchedule.workflow.outputs);
+        assert.deepEqual(p.script.match(/^run .*/gm),['run 5','run 4']);
+        assert.match(p.script,/^dump_modify wb_s02 .* every v_wb_s02nextDump\b/m);
+        assert.match(p.script,/^undump wb_s02\nvariable wb_s02nextDump delete$/m);
+        assert.doesNotMatch(p.script,/wb_s01nextDump/);
+        assert.match(findText(p,'CHECKLIST.txt'),/s02-nve.*step 9.*shorter/);
+        assert.deepEqual(findText(p,'in.after-s01'),findText(before,'in.after-s01'));
+        assert.deepEqual(decodeWorkflow(findText(p,'workflow.json'),units),w);
+        stages[1].dumpLast=false;
+        assert.deepEqual(compile().files,before.files);
+    }
+});
+
+test('Final frame scheduling covers short runs without duplicate frames or other samples',()=>{
+    const w=flow([one('nve',{steps:1,dump:100,dumpLast:true})]);
+    const stage=()=>run(w).outputSchedule.workflow.stages[0];
+    assert.deepEqual(stage().timing.dump,{count:2,first:0,last:1});
+    Object.assign(w.stages[0],{msd:true,sample:100});
+    fail('sampleShort',stage);
+    Object.assign(w.stages[0],{msd:false,steps:100});
+    assert.deepEqual(stage().timing.dump,{count:2,first:0,last:100});
+    assert.doesNotMatch(run(w).script,/nextDump/);
+    w.stages[0].dump=0;
+    assert.equal(stage().timing.dump,null);
+    assert.doesNotMatch(run(w).script,/nextDump|^dump /m);
+    assert.doesNotMatch(findText(run(w),'CHECKLIST.txt'),/shorter/);
+    assert.equal(decodeWorkflow(encodeWorkflow(w,'metal'),'metal').stages[0].dumpLast,true);
+    assert.throws(()=>decodeWorkflow(encodeWorkflow(w,'metal').replace('"dumpLast": true','"dumpLast": "true"'),'metal'));
+    assert.throws(()=>run(flow([one('run0',{dumpLast:true})])));
+});
+
+test('Short stages validate output windows against absolute run steps',()=>{
+    const prefix=steps=>one('nvt',{steps,dump:0});
+    const cases=[
+        ['dump and MSD/VACF',steps=>one('nve',{steps,dump:10,msd:true,vacf:true,sample:10}),
+            ['dumpShort','sampleShort']],
+        ['heat and stress windows',steps=>one('nve',{steps,dump:0,heat:true,heatEvery:2,heatLagCount:2,heatFrequency:10,
+            stressAcf:true,stressEvery:2,stressLagCount:2,stressFrequency:10}),['heatWindow','stressWindow']],
+        ['thermal exchange',steps=>one('thermal',{steps,dump:0,exchangeEvery:10,sample:10}),['exchangeSpan','sampleShort']],
+        ['viscosity exchange',steps=>one('viscosity',{steps,dump:0,exchangeEvery:10,sample:10}),['exchangeSpan','sampleShort']]
+    ];
+    for(const [label,makeStage,blockedCodes] of cases){
+        const accepted=run(flow([prefix(8),makeStage(2)]));
+        const stage=accepted.outputSchedule.workflow.stages[1];
+        assert.equal(stage.start,8,label);
+        assert.equal(stage.end,10,label);
+        if(label==='dump and MSD/VACF'){
+            assert.deepEqual(stage.timing.dump,{count:2,first:8,last:10});
+            assert.deepEqual(stage.timing.samples,{count:1,first:10,last:10});
+        }
+        for(const [start,end] of [[8,9],[10,12]]){
+            const workflow=flow([prefix(start),makeStage(end-start)]);
+            assert.throws(()=>run(workflow),error=>blockedCodes.every(code=>error.issues?.some(issue=>issue.code===code)),
+                `${label} must reject absolute interval ${start}→${end}`);
+        }
+    }
+    const cyclic=flow([prefix(8),one('cycle',{steps:8,cycles:1,sample:10})]);
+    assert.throws(()=>run(cyclic),error=>error.issues?.some(issue=>issue.code==='cycleSample'));
+
+    const reverse=flow([prefix(8),one('thermal',{steps:2,dump:0,exchangeEvery:10,sample:9})]);
+    const exchange=fail('exchangeSample',()=>run(reverse));
+    assert.equal(exchange.repair.values.sample,10);
+    const repaired=run(planWorkflowRepairs(reverse,exchange.issues).value);
+    assert.equal(repaired.outputSchedule.workflow.stages[1].end,10);
+    assert.equal(repaired.outputSchedule.workflow.stages[1].timing.samples.first,10);
+});
+
+test('Aligned boundaries supply one point of an average and heat repairs fit the next window',()=>{
+    const prefix=steps=>one('nvt',{steps,dump:0});
+    const average=one('nve',{steps:2,dump:0,averages:true,sample:2,block:3});
+    const w=flow([prefix(10),average]);
+    const issue=fail('averageWindow',()=>run(w));
+    assert.deepEqual(issue.repair.values,{block:2});
+    const stage=run(repairedWorkflow(w,issue)).outputSchedule.workflow.stages[1];
+    assert.deepEqual(stage.timing.averages,{count:1,first:12,last:12});
+    const tooEarly=flow([prefix(8),{...average,block:2}]);
+    assert.deepEqual(fail('averageWindow',()=>run(tooEarly)).repair.values,{averages:false});
+    const heat=flow([prefix(8),one('nve',{steps:1,dump:0,heat:true,heatEvery:2,heatLagCount:2,heatFrequency:10})]);
+    const extend=fail('heatWindow',()=>run(heat));
+    assert.deepEqual(extend.repair.values,{steps:2});
+    assert.equal(run(repairedWorkflow(heat,extend)).outputSchedule.workflow.stages[1].end,10);
+    const shifted=flow([prefix(9),{...heat.stages[1],steps:21,stressAcf:true,stressEvery:2,stressLagCount:2,stressFrequency:10}]);
+    const runWithBlocks=run(shifted),{timing}=runWithBlocks.outputSchedule.workflow.stages[1];
+    for(const field of ['heatWindows','stressWindows'])assert.deepEqual(timing[field],{first:20,last:30,count:2});
+    assert.equal(findText(runWithBlocks,'CHECKLIST.txt').match(/First full block at absolute step 20/g).length,2);
+    assert.doesNotMatch(findText(runWithBlocks,'workflow.json'),/heatWindows|stressWindows/);
+});
+
+test('Temperature jump repair keeps swap temperatures matched and only moves the start of a ramp',()=>{
+    const prefix=one('nvt',{t0:300,t1:300,dump:0});
+    const frame=sample();frame.atoms[1].element='Al';frame.atoms[1].mass=26.98;
+    const swapFlow=flow([prefix,'run0',one('nvt',{t0:500,t1:500,swap:true})]);
+    const swapped=run(swapFlow,{},frame);
+    const swapJump=swapped.warnings.find(w=>w.code==='temperatureJump');
+    assert.deepEqual(swapJump.repair.values,{t0:300,t1:300});
+    assert.equal(run(planWorkflowRepairs(swapFlow,[swapJump]).value,{},frame).warnings.some(w=>w.code==='temperatureJump'),false);
+
+    const ramp=flow([prefix,'run0',one('nvt',{t0:500,t1:700})]);
+    const rampJump=run(ramp).warnings.find(w=>w.code==='temperatureJump');
+    assert.deepEqual(rampJump.repair.values,{t0:300});
+    const fixed=run(planWorkflowRepairs(ramp,[rampJump]).value);
+    assert.equal(fixed.outputSchedule.workflow.stages[2].t0,300);
+    assert.equal(fixed.outputSchedule.workflow.stages[2].t1,700);
+    assert.equal(fixed.warnings.some(w=>w.code==='temperatureJump'),false);
 });

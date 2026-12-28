@@ -42,7 +42,7 @@ module.exports=async({cdp,f,wait,click,button,clickText,field,set,screenshot,ass
                 if(el.clientHeight<el.scrollHeight-2 && getComputedStyle(el).overflowY==='hidden')
                     bad.push('text '+el.className+' '+el.textContent.slice(0,33)+' '+el.clientHeight+' / '+el.scrollHeight);
             }
-            const actions=root.querySelectorAll('button[data-glyph=close],#pwCancel,.cp2k-route,[data-rs="scan"],[data-rs="save-figure"],.cp2k-project-value-row button,.cp2k-builder-footer button.primary');
+            const actions=root.querySelectorAll('button[data-glyph=close],#pwCancel,[data-rs="scan"],[data-rs="save-figure"],.cp2k-project-value-row button,.cp2k-builder-footer button.primary');
             for(const b of actions){
                 if(b.disabled || !b.getClientRects().length)continue;
                 b.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
@@ -71,7 +71,7 @@ module.exports=async({cdp,f,wait,click,button,clickText,field,set,screenshot,ass
             if(name==='cp2k-builder'){
                 const original=await cdp.eval('document.querySelector(".cp2k-builder-preview").value');
                 for(const index of [1,2,3]){
-                    await click('.cp2k-route:nth-child('+index+')');
+                    await click('.cp2k-builder-config > .rdt-pane-tabs [role=tab]:nth-child('+(index+1)+')');
                     const state=await cdp.eval('Array.from(document.querySelectorAll(".cp2k-builder [role=tab]")).findIndex(t=>t.getAttribute("aria-selected")==="true")');
                     assert.equal(state,index);
                     await click('.cp2k-builder [role=tab]:first-child');

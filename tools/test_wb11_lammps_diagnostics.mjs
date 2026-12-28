@@ -34,6 +34,117 @@ test('explicit completed NVT + adjacent NVE gives common boundary and only NVE a
     assert.doesNotMatch(exportLammpsDat(report.segments[1]),/provenance|NVT/);
 });
 
+const transition=text=>inspectStageTransitions(parseLammpsThermo(text))[0];
+const velocityAt=time=>readBoundaryVelocity(frame(['1 1 1 0 0','7 2 0 1 0']).replace('ITEM: TIMESTEP',
+    time==null?'ITEM: TIMESTEP':'ITEM: TIME\n'+time+'\nITEM: TIMESTEP'));
+
+test('same step with conflicting NVT and NVE times cannot certify a switch, but NVE drift survives',()=>{
+    const pair=transition(log.replace('2 0.2 302 -10','2 0.35 420 -10'));
+    assert.equal(pair.temperature,null);
+    assert.equal(pair.boundaryStep,null);
+    assert.equal(pair.steps,'same');
+    assert.equal(pair.completeBefore,true);
+    assert.equal(pair.timeStatus,'different');
+    assert.deepEqual(pair.sampledTimes,[.2,.35]);
+    assert.deepEqual(pair.timeUnits,['ps','ps']);
+    assert.equal(pair.drift.delta,1);
+    assert.equal(pair.drift.perTime,4);
+    assert.equal(compareBoundaryVelocity(pair,velocityAt(.2),velocityAt(.35)).status,'time');
+});
+
+test('an ambiguous printed clock cannot fall back to a step-only switch',()=>{
+    for (const text of [log.replaceAll('Volume','Time'),log.replace('dimension 3','dimension 3\nthermo_modify colname v_t Time')]){
+        const pair=transition(text);
+        assert.equal(pair.timeStatus,'ambiguous');
+        assert.equal(pair.boundaryStep,null);
+        assert.equal(pair.temperature,null);
+        assert.equal(pair.drift.delta,1);
+        assert.equal(pair.drift.perTime,null);
+        assert.equal(compareBoundaryVelocity(pair,velocityAt(.2),velocityAt(.2)).status,'time');
+    }
+    const labels=transition(log.replace('dimension 3','dimension 3\nthermo_modify colname 3 Temp colname 4 TotEng'));
+    assert.equal(labels.boundaryStep,2);
+    assert.equal(labels.temperature,null);
+    assert.equal(labels.drift,null);
+});
+
+test('agreeing velocity frames must also agree with the log, even with one clock missing',()=>{
+    const pair=transition(log);
+    const wrong=velocityAt(.31),missing=velocityAt(null),fine=velocityAt(.20000000000000004);
+    assert.equal(compareBoundaryVelocity(pair,wrong,wrong).status,'time');
+    assert.equal(pair.timeStatus,'same');
+    assert.equal(compareBoundaryVelocity(pair,wrong,missing).status,'time');
+    assert.equal(compareBoundaryVelocity(pair,missing,wrong).status,'time');
+    assert.equal(compareBoundaryVelocity(pair,fine,velocityAt(.2)).status,'matched');
+    const one=transition(log.replace('2 0.2 302 -25','2 NaN 302 -25'));
+    assert.equal(one.timeStatus,'unreported');
+    assert.deepEqual(one.sampledTimes,[null,.2]);
+    assert.equal(one.temperature.delta,0);
+    assert.equal(compareBoundaryVelocity(one,wrong,missing).status,'time');
+    assert.equal(compareBoundaryVelocity(one,fine,missing).timeChecked,false);
+    const neither=transition(log.replaceAll('Step Time','Step v_other').replace('run 2','timestep 0.1\nrun 2'));
+    assert.equal(neither.timeStatus,'unreported');
+    assert.deepEqual(neither.sampledTimes,[null,null]);
+    assert.deepEqual(neither.timeUnits,[null,null]);
+    assert.deepEqual(neither.timeTolerances,[0,0]);
+    assert.equal(compareBoundaryVelocity(neither,wrong,wrong).status,'matched');
+    assert.equal(compareBoundaryVelocity(neither,wrong,fine).status,'time');
+});
+
+test('every known clock must agree across both log endpoints and both dumps',()=>{
+    const readings=[null,.2,.3];
+    for(const a of readings)for(const b of readings){
+        const pair=transition(log.replace('2 0.2 302 -25',`2 ${a??'NaN'} 302 -25`)
+            .replace('2 0.2 302 -10',`2 ${b??'NaN'} 302 -10`));
+        assert.deepEqual(pair.sampledTimes,[a,b]);
+        assert.deepEqual(pair.timeUnits,['ps','ps']);
+        assert.equal(pair.timeStatus,a===null||b===null?'unreported':a===b?'same':'different');
+        for(const x of readings)for(const y of readings){
+            const known=new Set([a,b,x,y].filter(Number.isFinite));
+            const outcome=compareBoundaryVelocity(pair,velocityAt(x),velocityAt(y));
+            assert.equal(outcome.status,known.size>1?'time':'matched',JSON.stringify([a,b,x,y]));
+            if(outcome.status==='matched')assert.equal(outcome.timeChecked,x!==null&&y!==null);
+        }
+    }
+});
+
+test('boundary clock checks respect declared printing precision without assuming coarse integer accuracy',()=>{
+    const rounded=log.replace('run 2','thermo_modify format 2 %.1f\nrun 2')
+        .replace('run 4','thermo_modify format 2 %.3f\nrun 4')
+        .replace('2 0.2 302 -10','2 0.249 302 -10');
+    const pair=transition(rounded);
+    assert.equal(pair.timeStatus,'same');
+    assert.deepEqual(pair.timeTolerances,[.05,.0005]);
+    assert.equal(compareBoundaryVelocity(pair,velocityAt(.2492),velocityAt(.2492)).status,'matched');
+    assert.equal(compareBoundaryVelocity(pair,velocityAt(.24),velocityAt(.24)).status,'time');
+    assert.equal(compareBoundaryVelocity(pair,velocityAt(.2492),velocityAt(.2493)).status,'time');
+    assert.equal(transition(rounded.replace('0.249','0.251')).timeStatus,'different');
+    assert.equal(transition(rounded.replace('%.3f','%.1f').replace('0.249','0.3')).timeStatus,'different');
+    const integer=transition(log.replaceAll('2 0.2 302','2 0 302'));
+    assert.equal(compareBoundaryVelocity(integer,velocityAt(.1),velocityAt(.1)).status,'time');
+    assert.equal(compareBoundaryVelocity(integer,velocityAt(1e-20),velocityAt(null)).status,'time');
+    const precise=transition(log.replace('2 0.2 302 -10','2 0.20000001 302 -10'));
+    assert.equal(precise.timeStatus,'different');
+});
+
+test('incompatible or unknown log unit styles cannot establish a common clock',()=>{
+    for(const changed of ['real','lj','si']){
+        const pair=transition(log.replace('unfix eq','unfix eq\nunits '+changed));
+        assert.equal(pair.temperature,null);
+        assert.equal(pair.timeStatus,'units');
+        assert.equal(pair.boundaryStep,null);
+        assert.equal(compareBoundaryVelocity(pair,velocityAt(.2),velocityAt(.2)).status,'units');
+    }
+    const unknown=transition(log.replace('units metal',''));
+    assert.equal(unknown.timeStatus,'units');
+    assert.deepEqual(unknown.timeUnits,[null,null]);
+    assert.equal(unknown.temperature,null);
+    assert.equal(compareBoundaryVelocity(unknown,velocityAt(.2),velocityAt(.2)).status,'units');
+    const sameLabel=transition(log.replace('units metal','units si').replace('unfix eq','unfix eq\nunits cgs'));
+    assert.deepEqual(sameLabel.timeUnits,['s','s']);
+    assert.equal(sameLabel.timeStatus,'units');
+});
+
 test('chunked compact logs preserve stage evidence; stale, controlled, or restarted work does not pair',()=>{
     const stream=createThermoParser('fixture',true);const lines=log.split('\n');
     stream.write(lines.slice(0,7));stream.write(lines.slice(7,12));stream.write(lines.slice(12));
@@ -52,6 +163,7 @@ test('chunked compact logs preserve stage evidence; stale, controlled, or restar
     assert.equal(inspectStageTransitions(parseLammpsThermo(log.replace('units metal','include setup.in\nclear\nunits metal'))).length,1);
     const [poor]=inspectStageTransitions(parseLammpsThermo(log.replace('2 0.2 302 -10','3 0.3 302 -10')));
     assert.equal(poor.steps,'different');assert.equal(poor.temperature,null);assert.equal(poor.productionComplete,false);
+    assert.equal(compareBoundaryVelocity(poor,velocityAt(.2),velocityAt(.3)).status,'step');
     assert.equal(inspectStageTransitions(parseLammpsThermo(log.replace('4 0.4 303 -11','4 0.4 303 NaN')))[0].drift,null);
 });
 
@@ -61,10 +173,9 @@ test('explicit paired velocity frames match atom ID not row order and reject mis
     const good=readBoundaryVelocity(frame(['7 2 0 1 0','1 1 1 0 0']));
     const diff=readBoundaryVelocity(frame(['7 2 0 4 4','1 1 1 0 0']));
     assert.deepEqual(compareBoundaryVelocity(pair,a,good),{status:'matched',maximum:0,atom:null,count:2,unitStyle:'metal',timeChecked:false});
-    const timed=(t)=>readBoundaryVelocity(frame(['1 1 1 0 0','7 2 0 1 0']).replace('ITEM: TIMESTEP','ITEM: TIME\n'+t+'\nITEM: TIMESTEP'));
-    assert.equal(compareBoundaryVelocity(pair,timed('0.2'),timed('0.200')).timeChecked,true);
-    assert.equal(compareBoundaryVelocity(pair,timed('0.2'),timed('0.3')).status,'time');
-    assert.equal(compareBoundaryVelocity(pair,timed('0.2'),a).timeChecked,false);
+    assert.equal(compareBoundaryVelocity(pair,velocityAt('0.2'),velocityAt('0.200')).timeChecked,true);
+    assert.equal(compareBoundaryVelocity(pair,velocityAt('0.2'),velocityAt('0.3')).status,'time');
+    assert.equal(compareBoundaryVelocity(pair,velocityAt('0.2'),a).timeChecked,false);
     assert.equal(compareBoundaryVelocity(pair,a,diff).maximum,5);
     assert.equal(compareBoundaryVelocity(pair,a,diff).atom,7);
     assert.equal(compareBoundaryVelocity(pair,a,readBoundaryVelocity(frame(['1 2 1 0 0','7 2 0 1 0']))).status,'atoms');

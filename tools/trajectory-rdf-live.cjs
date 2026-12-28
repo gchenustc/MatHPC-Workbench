@@ -25,7 +25,7 @@ module.exports=async({cdp,wait,assert,button})=>{
      }
    }
    const q=fixture.rdfProbe={worker,dat:[],release,get busy(){return busy;}};
-   q.close=mountWorkbench(host,{path:'probe.dump',initialFocus:'rdf',offline:true,onClose(){},
+   q.close=mountWorkbench(host,{path:'probe.dump',initialFocus:{kind:'catalog',featureId:'rdf'},offline:true,onClose(){},
      source:{format,count:final?.count??info.count,trajectory:true,getFrame:index=>request('frame',{index}),
        getLammpsSegments:()=>request('lammpsSegments'),
        cancelRdf:()=>request('cancelRdf'),computeRdf:(settings,lammpsSettings,progress)=>{if(!busy)block=true;return request('rdf',{settings,lammpsSettings},progress);}},
@@ -33,6 +33,7 @@ module.exports=async({cdp,wait,assert,button})=>{
  });
  try{
    await wait('loaded','document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 3")');
+   await wait('RDF input visible','!!document.querySelector(".swb-rdf[open] [type=submit]")?.getClientRects().length');
    await call(()=>{
       const f=document.querySelector('.swb-rdf form');
       const set=(field,value)=>{field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));};

@@ -136,7 +136,7 @@ def compile_guide(lang, images):
     return pages, destinations
 
 
-def build(target):
+def compile_reader():
     images = set()
     zh, dest = compile_guide('zh', images)
     en, other = compile_guide('en', images)
@@ -155,6 +155,11 @@ def build(target):
             raise ValueError(tag)
         page = page.replace(placeholder, content)
     print(f'{VERSION} | {len(zh)} topics per language | {len(dest)} destinations | {len(images)} PNGs')
+    return page, images
+
+
+def build(target):
+    page, images = compile_reader()
     if target is None:
         return
     target = target.resolve()

@@ -23,7 +23,7 @@ module.exports=async({cdp,wait,assert,click,button})=>{
             const error=action=>request(action,{settings}).then(()=>'',e=>e.message);
             const paths=await error('paths'),msd=await error('msd');
             const local=await request('msd',{settings:{...settings,start:2}});
-            q.close=mountWorkbench(host,{path:format==='xyz'?'motion.xyz':'motion.dump',initialFocus:'events',offline:true,onClose(){},
+            q.close=mountWorkbench(host,{path:format==='xyz'?'motion.xyz':'motion.dump',initialFocus:{kind:'catalog',featureId:'hbond'},offline:true,onClose(){},
                 source:{format,count:info.count,trajectory:true,getFrame:index=>request('frame',{index}),
                     getLammpsSegments:format==='lammps-dump'?()=>request('lammpsSegments'):undefined},
                 onExportAnalysis:async(k,d)=>{q.dat.push(d);return {path:'example.dat'};}});
@@ -34,8 +34,11 @@ module.exports=async({cdp,wait,assert,click,button})=>{
             assert.match(evidence.msd,/同一/);
             assert.deepEqual(evidence.local,[0,.25]);
             await wait('loaded source','document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 4")');
-            await click('.swb-section-choice[data-section=interaction]');
-            await click('[data-work-tool=hbond]');
+            await wait('direct hydrogen panel from catalog',`(()=>{
+                const link=document.querySelector('[data-work-tool=hbond]');
+                const panel=document.getElementById(link?.getAttribute('aria-controls'));
+                return panel?.open && panel.offsetHeight>0 && panel.querySelector('.swb-hbond-table');
+            })() ? true : false`);
             await call(()=>{
                 const group=[...document.querySelectorAll('summary')].find(x=>x.textContent.includes('轨迹占据率与氢键数'));
                 group.parentElement.open=true;fixture.continuity.group=group.parentElement;
@@ -65,12 +68,12 @@ module.exports=async({cdp,wait,assert,click,button})=>{
         const host=document.createElement('div');
         document.querySelector('#app').replaceChildren(host);
         const q=fixture.axisProbe={exports:[]};
-        const text='ITEM: UNITS\nmetal\n'+['pp','pp','ff','ff'].map((x,i)=>
+        const text='ITEM: UNITS\nmetal\n'+['pp','pp','ff','pp'].map((x,i)=>
             'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n3\nITEM: BOX BOUNDS '+x+
             ' pp pp\n0 10\n0 10\n0 10\nITEM: ATOMS id element x y z\n1 O 0.1 0 0\n2 H 9.1 0 0\n3 O 7.3 0 0\n').join('');
         q.worker=structureWorker();const {request}=q.worker;
         const format='lammps-dump',info=await request('open',{format,text});
-        q.close=mountWorkbench(host,{path:'change-box.dump',initialFocus:'events',onClose(){},offline:true,
+        q.close=mountWorkbench(host,{path:'change-box.dump',initialFocus:{kind:'catalog',featureId:'events'},onClose(){},offline:true,
             source:{format,count:info.count,trajectory:true,getLammpsSegments:()=>request('lammpsSegments'),
                 getFrame:index=>request('frame',{index})},
             onExportAnalysis:async(k,d)=>{q.exports.push(d);return {path:'only.dat'};}});
@@ -115,14 +118,92 @@ module.exports=async({cdp,wait,assert,click,button})=>{
         });
         await button('统计轨迹氢键');
         await wait('one compatible range','fixture.axisProbe.h.querySelector("tbody tr")?.textContent.includes("100%")');
-        await call(()=>{const q=fixture.axisProbe;q.set(q.h,'氢键统计结束帧',4);});
+        await call(()=>{
+            const q=fixture.axisProbe;
+            q.save=[...q.h.querySelectorAll('button')].find(b=>b.textContent.includes('导出轨迹氢键'));
+            q.clean=()=>q.save.disabled && q.h.querySelector('canvas').hidden &&
+                q.h.querySelector('.swb-analysis-legend').hidden && !q.h.querySelector('tbody tr');
+            if(q.save.disabled || q.h.querySelector('canvas').hidden)throw Error('No chart or export after successful scan');
+            q.set(q.h,'氢键统计结束帧',4);
+            q.set(q.h,'氢键采样间隔',3);
+        });
+        assert.equal(await cdp.eval('fixture.axisProbe.clean()'),true);
         await button('统计轨迹氢键');
         await wait('occupancy warning','fixture.axisProbe.h.innerText.includes("第 3 帧的周期轴")');
+        assert.equal(await cdp.eval('fixture.axisProbe.clean()'),true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('English gap warning','fixture.axisProbe.h.innerText.includes("Periodic axes changed at frame 3")');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await wait('restored language','fixture.axisProbe.h.innerText.includes("第 3 帧的周期轴")');
+        await call(()=>{const q=fixture.axisProbe;q.field(q.h.parentElement,'使用已知周期边界').click();});
+        await button('统计轨迹氢键');
+        await wait('two direct samples','fixture.axisProbe.h.innerText.includes("2 个采样帧") && !fixture.axisProbe.save.disabled');
+        await button('导出轨迹氢键 DAT');
+        await wait('sparse DAT after retry','fixture.axisProbe.exports.length===2');
+        const direct=await cdp.eval('fixture.axisProbe.exports[1]');
+        assert.match(direct,/periodic_requested 0/);
+        assert.match(direct,/# sampled_frames 2 stride 3/);
+        assert.match(direct,/\n1\t0\t0\t0\t0\t1\n4\t3\t0\t0\t0\t1\n\n/);
+        await call(()=>{const q=fixture.axisProbe;q.field(q.h.parentElement,'使用已知周期边界').click();
+            q.set(q.h,'氢键统计结束帧',2);q.set(q.h,'氢键采样间隔',1);});
+        await button('统计轨迹氢键');
+        await wait('retry on valid window','fixture.axisProbe.h.querySelector("tbody tr")?.textContent.includes("100%")');
+        await button('导出轨迹氢键 DAT');
+        await wait('periodic DAT after retry','fixture.axisProbe.exports.length===3');
+        assert.match(await cdp.eval('fixture.axisProbe.exports[2]'),/\n1\tO\t2\t3\tO\t2\t100\t1\.8\t180\t2\n$/);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('English occupancy table','fixture.axisProbe.h.innerText.includes("Occupancy")');
+        const body=await cdp.eval('fixture.axisProbe.h.parentElement.innerText');
+        assert.doesNotMatch(body,/[\u4e00-\u9fff]/);
+        assert.match(body,/Sampled frames · 2.*[Tt]riplets · 1/);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await wait('original sampling result','fixture.axisProbe.h.innerText.includes("2 个采样帧")');
         assert.ok(await call(()=>{
-            const {h}=fixture.axisProbe;
-            return !h.querySelector('tbody tr') && [...h.querySelectorAll('button')].find(b=>b.textContent.includes('导出轨迹氢键')).disabled;
-        }));
-        console.log('PASS: change of x periodicity blocked in event and H-bond scans; direct and same-axis retries work');
+            const q=fixture.axisProbe,field=q.field(q.h,'氢键采样间隔');
+            field.value='0';field.dispatchEvent(new Event('input',{bubbles:true}));
+            return q.clean();
+        }),'do not keep a chart or export while editing the sample interval');
+        await call(()=>fixture.axisProbe.set(fixture.axisProbe.h,'氢键采样间隔',1));
+        await button('统计轨迹氢键');
+        await wait('fresh occupancy after edit','!fixture.axisProbe.save.disabled && fixture.axisProbe.h.querySelector("tbody tr")?.textContent.includes("100%")');
+        await call(()=>{
+            const q=fixture.axisProbe,panel=q.h.parentElement;
+            const edit=(label,value)=>{
+                const f=q.field(panel,label);
+                f.value=value;f.dispatchEvent(new Event('input',{bubbles:true}));
+                return f;
+            };
+            q.frameSave=[...panel.querySelectorAll('button')].find(b=>b.textContent.includes('导出当前帧氢键'));
+            edit('氢键线宽',3);
+            if(q.save.disabled || q.frameSave.disabled || q.h.querySelector('canvas').hidden)throw Error('Styling invalidated a valid analysis');
+            q.threshold=edit('H···A 上限（Å）',1.7);
+            if(!q.clean() || !q.frameSave.disabled || panel.querySelector('.swb-hbond-table tbody tr'))throw Error('Stale geometry during edit');
+            q.threshold.dispatchEvent(new Event('change',{bubbles:true}));
+        });
+        await wait('changed geometry has no bond','fixture.axisProbe.h.parentElement.innerText.includes("0 条几何氢键")');
+        // A background tab in headless Edge changes activeElement without
+        // firing blur. Enable focus only around this one input/blur sequence.
+        const needFocus=process.platform==='win32' && !await cdp.eval('document.hasFocus()');
+        if(needFocus)await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+        try {
+            assert.ok(await call(()=>{
+                const q=fixture.axisProbe;
+                let blurred=false;
+                q.threshold.addEventListener('blur',()=>{blurred=true;},{once:true});
+                q.threshold.focus();q.threshold.value='2.4';
+                q.threshold.dispatchEvent(new Event('input',{bubbles:true}));q.threshold.blur();
+                return blurred;
+            }),'threshold must actually receive blur');
+        }finally{
+            if(needFocus)await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+        }
+        await wait('blur commits refreshed geometry','!fixture.axisProbe.frameSave.disabled && fixture.axisProbe.save.disabled');
+        await button('导出当前帧氢键 DAT');
+        await wait('updated frame DAT','fixture.axisProbe.exports.length===4');
+        const frameDat=await cdp.eval('fixture.axisProbe.exports[3]');
+        assert.match(frameDat,/H-A=2\.4 A/);
+        assert.match(frameDat,/\n1\tO\t2\t3\tO\t1\t1\.8\t2\.8\t180\t/);
+        console.log('PASS: H-bond catalog focus, gap warnings, geometry vs style edits, direct and periodic DAT retries, bilingual results');
     }finally{
         await call(()=>{const q=fixture.axisProbe;q.close();q.worker.stop();delete fixture.axisProbe;});
     }

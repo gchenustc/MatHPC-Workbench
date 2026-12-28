@@ -107,6 +107,15 @@ function NotifyUser([string]$zh,[string]$en){
     $message=if($english){$en}else{$zh}
     [void][Windows.Forms.MessageBox]::Show($message,'MatHPC Workbench')
 }
+# Both helpers run alone in a fresh staging directory. Keep this gate in
+# sync with update-release.js and the installer.
+function Test-VersionUpgrade([string]$From,[string]$To) {
+    $pattern='^(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\z'
+    if ($From -cnotmatch $pattern -or $To -cnotmatch $pattern) {return $false}
+    if ($From.StartsWith('0.') -and !$To.StartsWith('0.')) {return $false}
+    return [version]$To -gt [version]$From
+}
+
 function ValidateWorkspace {
     PlainPath $work
     PlainPath $root
@@ -114,10 +123,7 @@ function ValidateWorkspace {
     Require ([IO.Path]::GetDirectoryName($work) -eq $temp -and [IO.Path]::GetFileName($work) -match '^MatHPC-Workbench-[a-zA-Z0-9_-]+$') 'not an update workspace'
     Require (!$work.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -and !$root.StartsWith($work+'\',[StringComparison]::OrdinalIgnoreCase) -and $work -ne $root) 'workspace overlaps installation'
     Require ($plan.mode -ceq 'installed' -and $plan.sha256 -cmatch '^[a-f0-9]{64}$') 'plan'
-    foreach($v in @($plan.version,$plan.currentVersion)){
-        Require ($v -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') 'version'
-    }
-    Require ([version]$plan.version -gt [version]$plan.currentVersion) 'not an upgrade'
+    Require (Test-VersionUpgrade $plan.currentVersion $plan.version) 'not an upgrade'
     Require ($asset -ceq (Join-Path $work ('MatHPC-Workbench-'+$plan.version+'-Windows-x64-Setup.exe'))) 'incorrect setup'
     PlainPath $asset
     Require ([int]$plan.pid -gt 0 -and [int]$plan.backendPid -ge 0) 'pid'

@@ -46,6 +46,26 @@ test('Every trajectory frame recomputes periodic bonds and sections, and drops s
     const t=movieScene({...f,atoms:[atom(1,2),atom(2,5.5)]},base,c).settings;
     assert.equal(t.bonds.length,0);assert.equal(t.layer.matching.size,0);
 });
+test('Drawing-only section guides preserve atoms, bonds and periodic images across movie frames',()=>{
+    const plane=(offset,color)=>({basis:'normal',vector:[1,0,0],side:'slab',offset,width:1,guide:true,enabled:false,
+        style:{line:'solid',width:2,color,opacity:.4}});
+    const current=plane(1,'#228844'),left=plane(2,'#aa2233'),right=plane(4,'#3344aa');
+    const c={mic:true,uniform:1.5,outside:[],range:SINGLE_CELL_RANGE,cutoffs:new Map(),visualOnly:true,
+        section:current,planes:[left,right,{...left,style:{...left.style,color:'#eeeeee'}},
+            {...current,vector:[-2,0,0],offset:-1,style:{...current.style,color:'#eeeeee'}}],hidden:new Set(),
+        wet:{enabled:false},bondOpacity:new Map()};
+    const base={renderMode:'ball-stick'};
+    const plain=movieScene(f,base,{...c,section:undefined,planes:[]}).settings;
+    const drawn=movieScene(f,base,c).settings;
+    assert.equal(drawn.layer,null);
+    assert.equal(drawn.bonds.length,plain.bonds.length);
+    assert.deepEqual(drawn.images.map(v=>v.shift),plain.images.map(v=>v.shift));
+    assert.equal(drawn.sectionGuides.length,6);
+    assert.deepEqual(drawn.sectionGuideStyles.map(v=>v.color),['#228844','#228844','#aa2233','#aa2233','#3344aa','#3344aa']);
+    const cleared=movieScene(f,base,{...c,planes:c.planes.slice(0,3),section:{...current,suppressCurrentPlane:true}}).settings;
+    assert.equal(cleared.sectionGuides.length,4);
+    assert.deepEqual(cleared.sectionGuideStyles.map(v=>v.color),['#aa2233','#aa2233','#3344aa','#3344aa']);
+});
 test('WebM and APNG require a complete encoding and valid canvas data',()=>{
     const blank=new Uint8Array(100);
     assert.throws(()=>webpPayload(blank,320,240),/webp/);

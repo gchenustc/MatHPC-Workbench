@@ -1,4 +1,5 @@
 import {lammpsAtomGroup} from './lammps-columns.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {lammpsClock} from './lammps-timeline.mjs';
 
 const vectors={force:{label:'力的大小',columns:['fx','fy','fz']},velocity:{label:'速率',columns:['vx','vy','vz']}};
@@ -63,7 +64,9 @@ export async function computeLammpsProperties(source,settings,{signal,progress}=
     if (source.format!=='lammps-dump') throw Error('原子属性历史需要 LAMMPS dump 轨迹。');
     if (![start,end,stride].every(Number.isSafeInteger) || start<0 || end<start || end>=source.count || stride<1)
         throw Error('请选择有效的已索引帧范围和采样间隔。');
-    const segment=source.getLammpsSegments?.().find(run=>run.start<=start && end<=run.end);
+    const segments=await scanInput(signal,()=>source.getLammpsSegments?.());
+    signal?.throwIfAborted();
+    const segment=segments?.find(run=>run.start<=start && end<=run.end);
     if (!segment) throw Error('原子属性曲线一次计算一个 LAMMPS 轨迹段，请缩小帧范围。');
     if (!['atom','selection','type','molecule'].includes(mode) || !['mean','rms','min','max'].includes(statistic) ||
         !['auto','log','steps','frames'].includes(timeBasis)) throw Error('请选择有效的属性分组、统计量和横轴。');
@@ -79,13 +82,13 @@ export async function computeLammpsProperties(source,settings,{signal,progress}=
     const {name,kind,columns}=property(settings.property);
     const steps=new Float64Array(total).fill(NaN), native=new Float64Array(total).fill(NaN), log=new Float64Array(total).fill(NaN);
     const cohorts=new Map(keys.map((key,i)=>[key,series[mode==='selection' ? 0 : i]]));
-    const identities=new Map();
+    const identities=new Map(),seenIds=byId && new Set();
     const selectedStatistic=mode==='atom' ? 'mean' : statistic;
     let logStyle,timeStyle,seenField=0,idFrames=0,identityConflicts=0,validValues=0;
     let yieldAt=performance.now()+25;
     for (let row=0;row<total;row++) {
         signal?.throwIfAborted();
-        const frame=await source.getFrame(start+row*stride,{dumpFields:columns});
+        const frame=await scanInput(signal,()=>source.getFrame(start+row*stride,{dumpFields:columns}));
         signal?.throwIfAborted();
         if (!row) {
             timeStyle=frame.sourceUnits ?? frame.lammpsTimeUnits;
@@ -97,10 +100,15 @@ export async function computeLammpsProperties(source,settings,{signal,progress}=
         if ((frame.sourceUnits ?? frame.lammpsTimeUnits)===timeStyle && Number.isFinite(frame.time)) native[row]=frame.time;
         if (frame.lammpsLogUnits===logStyle && Number.isFinite(frame.lammpsLogTime)) log[row]=frame.lammpsLogTime;
         if (frame.explicitIds) idFrames++;
+        if (byId) seenIds.clear();
         if (!byId || frame.explicitIds) for (const atom of frame.atoms) {
             const key=byId ? String(atom.id) : lammpsAtomGroup(atom,mode);
             const curve=cohorts.get(key);
             if (!curve) continue;
+            if (byId) {
+                if (seenIds.has(key)) throw Error('第 '+(start+row*stride+1)+' 帧含有重复原子 ID（'+key+'）。');
+                seenIds.add(key);
+            }
             curve.members[row]++;
             if (byId) {
                 const observed=identity(atom), previous=identities.get(key);

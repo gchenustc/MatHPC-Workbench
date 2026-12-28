@@ -94,6 +94,14 @@ function Assert-Application([string]$Package,[string]$RuntimeVersion,[string]$Ex
     } finally {$file.Dispose()}
 }
 
+# Both helpers run alone in a fresh staging directory. Keep this gate in
+# sync with update-release.js and the installer.
+function Test-VersionUpgrade([string]$From,[string]$To) {
+    if ($From -cnotmatch $script:VersionPattern -or $To -cnotmatch $script:VersionPattern) {return $false}
+    if ($From.StartsWith('0.') -and !$To.StartsWith('0.')) {return $false}
+    return [version]$To -gt [version]$From
+}
+
 function Assert-PortableRoot($Plan) {
     $root = Get-LocalPath $Plan.root
     Assert-PlainPath $root
@@ -104,7 +112,7 @@ function Assert-PortableRoot($Plan) {
     }
     $runtime = Get-ChildPath $root 'resources/app/runtime/VERSION'
     $current = Read-ShortText $runtime 64
-    if ($current -notmatch $script:VersionPattern -or [Version]$Plan.version -le [Version]$current -or
+    if (!(Test-VersionUpgrade $current $Plan.version) -or
         ($Plan.PSObject.Properties['currentVersion'] -and $Plan.currentVersion -cne $current)) {throw 'unexpected-version'}
     Assert-Application (Get-ChildPath $root 'resources/app/package.json') $runtime (Get-ChildPath $root $script:Launcher) $current
 }

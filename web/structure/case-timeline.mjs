@@ -261,7 +261,9 @@ export function showCaseTimeline(doc,api,initial={}){
             const time=jobEpoch(tail.mtime);
             for(const {kind:key,latest,status,found} of restartChecks(kind,entries,{modified:time})){
                 const item=el('div','rs-restart-row');
-                item.append(el('strong','',diags[key]),el('span',status==='candidate'?'rs-sub':'rs-alert',diags[status]));
+                const label=kind==='VASP'&&key==='wave'?'WAVECAR':diags[key];
+                const optional=kind==='VASP'&&key!=='coordinates'&&status==='missing';
+                item.append(el('strong','',label),el('span',status==='candidate'||optional?'rs-sub':'rs-alert',diags[status]));
                 if(latest)item.append(el('span','rs-sub',[latest.name,api.formatSize(latest.size),stamp(latest.modified)].join(' · ')));
                 if(found.length>1){
                     const more=el('details');more.append(el('summary','',tr('其他候选','Other candidates')+' · '+(found.length-1)));
@@ -273,7 +275,7 @@ export function showCaseTimeline(doc,api,initial={}){
             content.append(el('p','rs-sub',kind==='CP2K' ?
                 tr('核对 RESTART 的 STEP_START_VAL、时间、晶胞和粒子数。日志末步与坐标末帧可能不同，勿按行号拼接。','Check STEP_START_VAL, time, cell and atom count in the restart file. Do not join log and trajectory by row number.'):
                 kind==='LAMMPS'?tr('核对 restart 对应的步号、单位、势函数和重设步号。dump 不能完整代替二进制重启文件。','Verify the saved step, units, potential and step resets. A dump may lack restart state.'):
-                kind==='VASP'?tr('核对 CONTCAR 是否完整，检查元素顺序、赝势、KPOINTS 及 ISTART、ICHARG 与重启文件的兼容性。','Check CONTCAR completeness, species order, potentials, KPOINTS and compatibility with ISTART and ICHARG.'):
+                kind==='VASP'?tr('核对 CONTCAR、元素顺序、赝势和 k 点。续算文件按目录列出，点「续算预演 → 读取输入证据」检查 INCAR 所需文件。','Check CONTCAR, species order, potentials and k points. To check which files INCAR requires, choose Restart preview → Read input evidence.'):
                 tr('请确认程序和重启文件的对应关系。','Verify the engine and restart file.')));
             content.append(el('p','rs-sub',tr('候选仅依据文件名、大小和修改时间。缺少可选文件并不表示计算失败。','Candidates use filename, size and time. Missing optional files do not establish failure.')));
         });

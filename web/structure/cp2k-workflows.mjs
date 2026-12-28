@@ -1,4 +1,5 @@
-import {expandCp2kInput} from './cp2k-input.mjs';
+import {expandCp2kInput,cp2kFileMode,cp2kFileArgument} from './cp2k-input.mjs';
+import {cp2kBasisName} from './cp2k-basis-index.mjs';
 import {cross,dot,measurementPoints,norm,sub} from './visual/bonds.mjs';
 
 const pathValue=/^[^"'!#\x00-\x1f]+$/;
@@ -24,7 +25,7 @@ const forms=new Map([
   ['FORCE_EVAL/DFT/SCF/MIXING',{ALPHA:positive,NBROYDEN:positiveInt}],
   ['FORCE_EVAL/DFT/SCF/SMEAR',{ELECTRONIC_TEMPERATURE:quantity(['k'])}],
   ['FORCE_EVAL/DFT/KPOINTS',{SCHEME:value=>/^(?:GAMMA|MONKHORST-PACK +[1-9]\d* +[1-9]\d* +[1-9]\d*)$/i.test(value)}],
-  ['FORCE_EVAL/SUBSYS/KIND',{BASIS_SET:token,POTENTIAL:token,MAGNETIZATION:finite}],
+  ['FORCE_EVAL/SUBSYS/KIND',{BASIS_SET:value=>cp2kBasisName.test(value),POTENTIAL:token,MAGNETIZATION:finite}],
   ['FORCE_EVAL/SUBSYS/KIND/DFT_PLUS_U',{L:choice('0','1','2','3'),U_MINUS_J:quantity(['ev','hartree','ha'],finite)}],
   ['MOTION/MD',{ENSEMBLE:choice('NVE','NVT','NPT_I','NPT_F'),STEPS:positiveInt,TIMESTEP:quantity(['fs','ps']),TEMPERATURE:quantity(['k'])}],
   ['MOTION/GEO_OPT',{OPTIMIZER:choice('BFGS','LBFGS','CG'),MAX_ITER:positiveInt}],
@@ -104,15 +105,35 @@ export function patchCp2kProject(project,edits) {
   return {files,changes};
 }
 
+// Keep the original source spelling. Only TOPOLOGY accepts COORD_FILE as a
+// filename, and a COORD row can use either spelling as an atom label.
+export function cp2kDependencyKey(key,section) {
+  if (key==='COORD_FILE') return section==='TOPOLOGY' ? 'COORD_FILE_NAME' : undefined;
+  if (key==='COORD_FILE_NAME' && section==='COORD') return;
+  return key;
+}
+
 export function cp2kDependencies(text,{detailed=false}={}) {
   // Pass the preprocessed input when includes and variables are already resolved.
-  const matches=text.matchAll(/^\s*(BASIS_SET_FILE_NAME|POTENTIAL_FILE_NAME|PARAMETER_FILE_NAME|T_C_G_DATA|COORD_FILE_NAME|CELL_FILE_NAME|RESTART_FILE_NAME|WFN_RESTART_FILE_NAME)\s+(?:"([^"]+)"|'([^']+)'|([^\s!#]+))/gim);
+  const matches=text.matchAll(/^[ \t\uFEFF]*(?:&(\w[\w-]*)\b|(BASIS_SET_FILE_NAME|POTENTIAL_FILE_NAME|PARAMETER_FILE_NAME|T_C_G_DATA|COORD_FILE_NAME|COORD_FILE|CELL_FILE_NAME|RESTART_FILE_NAME|WFN_RESTART_FILE_NAME)[ \t]+([^\r\n]+))/gim);
   const dataKeys=new Set(['BASIS_SET_FILE_NAME','POTENTIAL_FILE_NAME','PARAMETER_FILE_NAME','T_C_G_DATA']);
-  return [...new Map([...matches].map(([,key,a,b,c])=>{
-    const value=a ?? b ?? c, data=dataKeys.has(key.toUpperCase());
-    return [detailed ? key.toUpperCase()+':'+value : (data ? 'data:' : 'file:')+value,
-      detailed ? {key:key.toUpperCase(),value,data} : {value,data}];
-  })).values()];
+  const stack=[],dependencies=new Map();
+  for (const [line,section,raw,argument] of matches) {
+    if (section) {
+      if (section.toUpperCase()==='END') stack.pop();
+      else stack.push(section.toUpperCase());
+      continue;
+    }
+    const key=cp2kDependencyKey(raw.toUpperCase(),stack.at(-1));
+    if (!key) continue;
+    const literal=cp2kFileMode(stack.at(-1),key);
+    const [,a,b,c]=literal ? [] : /^(?:"([^"]+)"|'([^']+)'|([^\s!#"'][^\s!#]*))/.exec(argument) ?? [];
+    const value=literal ? cp2kFileArgument(line) : a ?? b ?? c, data=dataKeys.has(key);
+    if (!value) continue;
+    dependencies.set(detailed ? key+':'+value : (data ? 'data:' : 'file:')+value,
+      detailed ? {key,value,data} : {value,data});
+  }
+  return [...dependencies.values()];
 }
 
 export function checkedCp2kPath(value,label) {
@@ -176,7 +197,7 @@ export function cp2kScanCases(options,scan) {
   const values=key=>scan[key].length ? scan[key] : [options[key]];
   const count=Object.keys(scan).reduce((n,key)=>n*values(key).length,1);
   if (count>48) throw Error('每次扫描最多生成 48 个算例。');
-  if (!['ENERGY','ENERGY_FORCE'].includes(options.run)) throw Error('扫描时请选择单点能量或单点能量与力。');
+  if (!['ENERGY','ENERGY_FORCE'].includes(options.run)) throw Error('扫描时请选择单点计算。');
   const cases=[];
   for (const cutoff of values('cutoff')) for (const relativeCutoff of values('relativeCutoff'))
     for (const kpoints of values('kpoints')) for (const epsScf of values('epsScf')) {

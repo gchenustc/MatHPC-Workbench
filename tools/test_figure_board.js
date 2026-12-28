@@ -141,3 +141,24 @@ test('shared legend ranks retain scientific subscript and superscript identities
     const order=composeBoard(b).svg.split(/<svg xmlns=/).slice(2).map(p=>[...p.matchAll(/>(x[\u2082\u00b2])<\/text>/g)].map(m=>m[1]));
     assert.deepEqual(order,[names,names]);
 });
+
+
+test('sparse VASP temperature events stay hollow and discrete in quick exports, the studio and figure boards',async()=>{
+    const {figureSvg}=await import('../web/structure/analysis-figure.mjs');
+    const {publicationSvg,publicationRange}=await import('../web/structure/publication-plot.mjs');
+    const event={label:'Estimated rescale target',x:[0,1,2,3],y:[375,undefined,525,undefined],color:'#228f75',pointsOnly:true,hollow:true};
+    const model={title:'Temperature',xLabel:'Ionic step',yLabel:'K',curves:[event]};
+    const panel=chart(model);
+    assert.ok(panel.model.curves[0].hollow);
+    assert.ok(Number.isNaN(panel.model.curves[0].y[1]));
+    for(const svg of [figureSvg(model),publicationSvg(model),composeBoard(build([panel])).svg]){
+        assert.equal((svg.match(/<circle [^>]*fill="none" stroke="#228f75"/g)||[]).length,3,'two events and one legend key');
+        assert.doesNotMatch(svg,/<(?:path|line) [^>]*stroke="#228f75"|NaN|undefined/);
+    }
+    const dense={...event,y:[375,410,490,525]};
+    assert.doesNotMatch(figureSvg({...model,curves:[dense]}),/<path [^>]*stroke="#228f75"/);
+    const many={...event,x:new Float64Array(120001),y:new Float64Array(120001).fill(525)};
+    assert.throws(()=>publicationRange({curves:[many]}),/packageSize/);
+    many.y.fill(NaN,1);
+    assert.doesNotThrow(()=>publicationRange({curves:[many]}));
+});

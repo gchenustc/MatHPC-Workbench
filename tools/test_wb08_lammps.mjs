@@ -1,11 +1,12 @@
-// Synthetic regression fixtures. RDT_LMP_EXE enables real local solver runs.
+// Synthetic regression fixtures. RDT_LMP_EXE or RDT_LMP_WSL=1 (Windows) enables real local solver runs.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {hasLammpsRunner,runLammps} from './lammps-test-runner.mjs';
+import {beforeRestartChecks} from './lammps-restart-baseline.mjs';
 import {buildLammpsProject as build} from '../web/structure/lammps-project.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
 
@@ -91,7 +92,7 @@ test('fractional output changes only the requested dump, both segments carry ima
     assert.match(checklist(p),/dimensionless fractions/);
 });
 
-test('WB07 by-type RDF projects retain both old trajectory modes byte-for-byte apart from the known log command',()=>{
+test('WB07 by-type RDF projects retain both trajectory modes apart from checked continuation additions',()=>{
     for(const [dumpCoords,golden] of [
         ['wrapped','74444f023973c8591dcee317b4946c82b8cf7c06d7c8336ef16913e66b25a531'],
         ['unwrapped','1ab65045ae05fa5a10c826af0da339ac04692b83ca0a1be93ecc3c13b481a4a5']
@@ -99,7 +100,9 @@ test('WB07 by-type RDF projects retain both old trajectory modes byte-for-byte a
         const p=build(pairFrame(),{...units,...mix,...continuation,dump:1,dumpCoords,rdfEnabled:true,
             rdfEvery:1,rdfRepeat:2,rdfFrequency:2});
         const h=createHash('sha256');
-        for(const {name,text} of p.files)h.update(name+'\0'+(name==='CHECKLIST.txt'?
+        // Step 4, three atoms, final checkpoint, trajectory and RDF.
+        const files=beforeRestartChecks(p.files,'1e49a745c1355089887c13201aa54423d536439cfca8248a3b60079460bc465d');
+        for(const {name,text} of files)h.update(name+'\0'+(name==='CHECKLIST.txt'?
             text.replace('lmp -log log.continue.lammps -in in.continue.','lmp -in in.continue.'):text)+'\0');
         assert.equal(h.digest('hex'),golden);
     }
@@ -131,25 +134,25 @@ test('RDF continuation uses absolute steps and warns when only a header fits',()
     assert.ok(!hold.warnings.some(w=>w.code==='rdfShort'));
 });
 
-const exe=process.env.RDT_LMP_EXE;
+const solverEnabled=hasLammpsRunner();
 function simulate(p,verify,argsBySegment=()=>['-log','none']){
     const cwd=mkdtempSync(join(tmpdir(),'wb08-lmp-'));
     try{
         for(const {name,text} of p.files)writeFileSync(join(cwd,name),text);
         const jobs=p.files.filter(f=>f.name.startsWith('in.')).map(({name},i)=>{
-            const r=spawnSync(exe,[...argsBySegment(i),'-in',name],{cwd,encoding:'utf8',timeout:30000});
+            const r=runLammps([...argsBySegment(i),'-in',name],{cwd,encoding:'utf8',timeout:30000});
             assert.equal(r.status,0,[name,r.error,r.stdout,r.stderr].join('\n'));
             assert.match(r.stdout,/Loop time/);
             return r.stdout;
         });
         return verify(jobs,name=>readFileSync(join(cwd,name),'utf8'),readdirSync(cwd));
-    }finally{rmSync(cwd,{recursive:true,force:true});}
+    }finally{rmSync(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
 }
 function thermo(log){
     const rows=log.match(/Step\s+Temp\s+PotEng[^\n]*\n((?:[ \t]+\d+[ \t]+[^\n]+\n)+)/)?.[1];
     return rows.trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
 }
-test('actual solver: mixed versus explicit pair energies and coefficient retention in binary restart',{skip:!exe},()=>{
+test('actual solver: mixed versus explicit pair energies and coefficient retention in binary restart',{skip:!solverEnabled},()=>{
     const f=pairFrame(),pairs=refs.map(s=>s.split(' ').map(Number));
     const e=[1,.25,.49],s=[1,1.2,.9],dist=(i,j)=>Math.hypot(...f.atoms.find(a=>a.type===i).position.map((x,k)=>x-f.atoms.find(a=>a.type===j).position[k]));
     const formula=override=>pairs.reduce((v,[i,j])=>{
@@ -168,7 +171,7 @@ test('actual solver: mixed versus explicit pair energies and coefficient retenti
     });
 });
 
-test('actual solver and existing reader: tilted fractional trajectories preserve Cartesian images and units',{skip:!exe},()=>{
+test('actual solver and existing reader: tilted fractional trajectories preserve Cartesian images and units',{skip:!solverEnabled},()=>{
     for(const target of ['lj','metal']){
         const p=build(tiltedFrame(target),{...units,...scaled,units:target,
             neighborEnabled:true,neighborEvery:2,neighborCheck:false});
@@ -194,7 +197,7 @@ test('actual solver and existing reader: tilted fractional trajectories preserve
     }
 });
 
-test('actual solver: documented log names preserve first run and RDF detects independently incomplete continuation',{skip:!exe},()=>{
+test('actual solver: documented log names preserve first run and RDF detects independently incomplete continuation',{skip:!solverEnabled},()=>{
     for(const [steps,rdfRepeat] of [[14,10],[10,10],[3,1]]){
         const p=build(pairFrame(),{...mdOpts,...optsRdf,steps,rdfRepeat});
         simulate(p,([first,next],read,files)=>{

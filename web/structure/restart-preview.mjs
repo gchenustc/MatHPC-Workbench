@@ -3,6 +3,7 @@
 import {restartChecks} from './case-evidence.mjs';
 import {caseName,inputSummary} from './case-ledger.mjs';
 import {parseCp2kInputTree} from './cp2k-input.mjs';
+import {readVaspRestart,restartDependencies,validKspacing} from './vasp-restart.mjs';
 
 const engines=['LAMMPS','CP2K','VASP'];
 const integer=n=>Number.isSafeInteger(n) && n>=0;
@@ -52,14 +53,17 @@ export function cp2kRestartStep(text) {
 
 // Compare literal values only; includes, conditional execution and repeated
 // keys are left to the user. Never expose arbitrary input text in a script.
-export function restartParameters(text) {
+export function restartInputEvidence(text,engine) {
+    const vasp=engine==='VASP'||!engine?readVaspRestart(text):undefined;
+    if(engine==='VASP'&&!vasp)return {params:{},vaspState:'invalid'};
     const info=inputSummary(text);
-    if(info.unfinished || info.includes || info.repeated.length)return {};
-    return info.params;
+    const safe=info.unfinished || info.includes || info.repeated.length ? {} : info.params;
+    return vasp ? {params:{...safe,...vasp.tags},vaspState:vasp.simple?'ready':'compound'} : {params:safe};
 }
+export const restartParameters=(text,engine)=>restartInputEvidence(text,engine).params;
 
 export function restartPlan({folder,name,engine,run={},entries=[],truncated=false,checkpoint,
-        source,step,confirmed=false,destination='',target='',declared,params={}}) {
+        source,step,confirmed=false,destination='',target='',declared,params={},vaspState='unread',remote=false}) {
     const problems=[],files=restartFiles(engine,entries,name);
     const saved=files.checkpoints.find(f=>f.name===checkpoint);
     const original=files.inputs.find(f=>f.name===source);
@@ -94,18 +98,36 @@ export function restartPlan({folder,name,engine,run={},entries=[],truncated=fals
     else if(occupied(entries).has(key(destination)) || key(name)===key(destination))problems.push('exists');
     if(truncated)problems.push('truncated');
     const path=safe ? folder.replace(/\/+$/,'')+'/'+destination : undefined;
-    const missing=[];
+    const missing=[],manual=[],notes=[],oversized=[];
     const has=filename=>entries.some(f=>normal(f) && f.name===filename);
     if(engine==='VASP') {
         if(!original)missing.push('INCAR');
         if(!has('POTCAR'))missing.push('POTCAR');
-        if(!has('KPOINTS') && !(Number.isFinite(Number(params.KSPACING)) && Number(params.KSPACING)>0))missing.push('KPOINTS / KSPACING');
-        if(/^[123]$/.test(params.ISTART) && !has('WAVECAR'))missing.push('WAVECAR');
-        if(/^(?:1|11)$/.test(params.ICHARG) && !has('CHGCAR'))missing.push('CHGCAR');
+        const named=filename=>entries.some(e=>e.name===filename);
+        if(!has('KPOINTS') && (named('KPOINTS') || !validKspacing(params.KSPACING)))missing.push('KPOINTS / KSPACING');
+        const deps=restartDependencies(params,named);
+        if(!deps || vaspState==='invalid')problems.push('incar');
+        else {
+            missing.push(...deps.required.filter(n=>!has(n)));
+            manual.push(...deps.manual);
+            notes.push(...deps.notes);
+            if(vaspState==='compound'&&!manual.includes('literal'))manual.push('literal');
+            else if(vaspState==='unread'&&original)manual.push('unread');
+            if(vaspState==='ready'&&run.mode==='relaxation'&&
+                (!/^[123]$/.test(params.IBRION)||!/^\d{1,9}$/.test(params.NSW)||Number(params.NSW)<=0))manual.push('relax');
+            if(remote){
+                // Mirror the copy limits in RestartCase.java. An unrelated large
+                // output in the same folder does not prevent creating a copy.
+                const copies=['INCAR','CONTCAR','POTCAR','KPOINTS',...deps.required];
+                for(const n of copies)if(entries.some(e=>normal(e)&&e.name===n&&e.size>(n==='INCAR'?262144:16777216)))oversized.push(n);
+                if(oversized.length)manual.push('size');
+                if(vaspState==='ready'&&params.ISTART==null&&has('WAVECAR'))notes.push('implicitWave');
+            }
+        }
     } else if(engine==='LAMMPS' && !original)missing.push('in.* / *.in / *.lmp');
     if(missing.length)problems.push('input');
     return {engine,observed,verified,interval,remaining,problems,missing,path,destination:safe ? destination : undefined,checkpoint:saved?.name,
-        source:original?.name,params,mode:run.mode,declared};
+        source:original?.name,params,mode:run.mode,declared,manual,notes,oversized};
 }
 
 // Intentionally non-executable. Names are shown in the file mapping, never
@@ -131,6 +153,6 @@ export function restartDraft(plan,tr) {
         if(/^(?:md|relaxation)$/i.test(mode))changes.push('- NSW '+(params.NSW ?? '…'),'+ NSW '+count);
         script.push(tr('核对 INCAR、POTCAR 和 k 点设置','Check INCAR, POTCAR and k-point settings'),'vasp_std');
     }
-    if(problems.length || remaining==null || !plan.destination)script.length=0;
+    if(problems.length || plan.manual?.length || remaining==null || !plan.destination)script.length=0;
     return {changes,script:script.map(line=>'# '+line)};
 }

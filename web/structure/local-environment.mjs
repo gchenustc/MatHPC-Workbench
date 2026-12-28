@@ -1,3 +1,4 @@
+import {requireIdentityMode} from './trajectory-continuity.mjs';
 import {environments,neighborTable,siteOrder,boundaryAxes} from './local-order.mjs';
 import {trackMap,localStrain,strainFields,deformationMode} from './local-strain.mjs';
 
@@ -50,28 +51,37 @@ function aggregates(fields,step,index,mode){
     return totals;
 }
 
-export function createEnvironment(reference,settings,progress){
+export function checkEnvironmentFrame(reference,frame,axes,boundary){
+    requireIdentityMode(reference.explicitIds,frame);
+    if(frame.units!==reference.units || frame.units!=='angstrom' && frame.sourceUnits!==reference.sourceUnits)
+        invalid('参与比较的帧使用不同长度单位。');
+    if(boundaryAxes(frame,boundary).some((flag,i)=>flag!==axes[i]))invalid('参与比较的帧周期边界不一致。');
+}
+
+export function createEnvironment(reference,settings,progress,{kernel}={}){
     const config=cleanConfig(settings);
     const {cutoff,strainCutoff,boundary,compare,assumeOrder}=config;
     if(!(cutoff>0 && Number.isFinite(cutoff) && (!compare || strainCutoff>0 && Number.isFinite(strainCutoff))))
         invalid('近邻截断距离必须大于零。');
     const axes=boundaryAxes(reference,boundary),n=reference.atoms.length;
-    const base=neighborTable(reference,compare?Math.max(cutoff,strainCutoff):cutoff,axes,part(progress,0,.64));
-    const initial=siteOrder(n,base,cutoff,part(progress,.64,1));
+    const baseMetrics={},shared={kernel,metrics:baseMetrics};
+    const base=neighborTable(reference,compare?Math.max(cutoff,strainCutoff):cutoff,axes,part(progress,0,.64),120,shared);
+    const initial=siteOrder(n,base,cutoff,part(progress,.64,1),shared);
     progress?.(1);
     let previous;
-    return function evaluate(source,index,{details=true,advance=true,notify}={}){
+    return function evaluate(source,index,{details=true,advance=true,reset=false,notify,metrics}={}){
         const frame=source??reference,same=frame===reference;
         if(!same && !compare)invalid('单帧模式只分析当前结构。');
-        if(frame.units!==reference.units || frame.units!=='angstrom' && frame.sourceUnits!==reference.sourceUnits)
-            invalid('参与比较的帧使用不同长度单位。');
-        if(boundaryAxes(frame,boundary).some((flag,i)=>flag!==axes[i]))invalid('参与比较的帧周期边界不一致。');
+        checkEnvironmentFrame(reference,frame,axes,boundary);
         const match=same?Int32Array.from({length:n},(_,i)=>i):trackMap(reference,frame,assumeOrder);
-        const fields=same?{...initial}:siteOrder(n,neighborTable(frame,cutoff,axes,part(notify,0,.26)),cutoff,part(notify,.26,.52));
+        if(same && metrics)Object.assign(metrics,baseMetrics);
+        const ctx={kernel,metrics};
+        const fields=same?{...initial}:siteOrder(n,neighborTable(frame,cutoff,axes,part(notify,0,.26),120,ctx),
+            cutoff,part(notify,.26,.52),ctx);
         let mode='single',stepChanges=0;
         if(compare){
             mode=deformationMode(reference,frame,axes,config.mode);
-            Object.assign(fields,localStrain(reference,frame,axes,base,strainCutoff,match,mode,part(notify,.52,.99)));
+            Object.assign(fields,localStrain(reference,frame,axes,base,strainCutoff,match,mode,part(notify,.52,.99),ctx));
             fields.change=new Uint8Array(n);fields.refType=new Uint8Array(n);
             fields.refCn=new Uint16Array(n);fields.deltaQ6=new Float64Array(n);
             const tracked=new Uint8Array(n);
@@ -82,9 +92,9 @@ export function createEnvironment(reference,settings,progress){
                 fields.refCn[j]=initial.cn[i];
                 fields.change[j]=siteCode(initial.type[i],fields.type[j]);
                 fields.deltaQ6[j]=fields.q6[j]-initial.q6[i];
-                if(previous && previous[i]!==tracked[i])stepChanges++;
+                if(!reset && previous && previous[i]!==tracked[i])stepChanges++;
             }
-            if(!previous)stepChanges=NaN;
+            if(reset || !previous)stepChanges=NaN;
             if(advance)previous=tracked;
         }
         const stats=aggregates(fields,frame.step,index,mode);
@@ -123,7 +133,13 @@ export function localSiteTable(config,result){
     return rows.join('\n')+'\n';
 }
 export function localSeriesTable(config,result,rows){
-    const keys=config.compare?cols:common;
+    const split=rows.some(r=>r.breakBefore);
+    const keys=split?[...cols,'segment']:config.compare?cols:common;
     return [...metadata(config,result),'# Atom counts per template. Averages ignore invalid sites. ordered = sites with valid Q4/Q6. valid = sites with valid strain.',
-        '# '+keys.join('\t'),...rows.map(row=>keys.map(k=>k==='mode'?row[k]:Number.isInteger(row[k])?row[k]:family(row[k])).join('\t'))].join('\n')+'\n';
+        ...(split?['# segment = sampled run | blank line = run break | no adjacent comparison across runs | reference unchanged']:[]),
+        '# '+keys.join('\t'),...rows.map(row=>(row.breakBefore?'\n':'')+keys.map(k=>{
+            if(k==='mode')return row.mode;
+            if(k==='segment')return row.segment??1;
+            return Number.isInteger(row[k])?row[k]:family(row[k]);
+        }).join('\t'))].join('\n')+'\n';
 }

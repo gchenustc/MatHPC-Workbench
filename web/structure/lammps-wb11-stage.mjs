@@ -47,6 +47,32 @@ function drift(run){
     return {unit,rows:run.rows.length,firstStep:first.step,lastStep:previous.step,delta,maximum,
         perStep:delta/(previous.step-first.step),timeUnit,perTime:elapsed&&timeUnit&&Number.isFinite(delta/elapsed)?delta/elapsed:null};
 }
+const unitStyles = new Set(['real','metal','lj','si','cgs','electron','micro','nano']);
+function timesAgree(a,b,toleranceA=0,toleranceB=0){
+    // Use the coarser printed precision once, plus the timeline's floating-point margin.
+    const margin=8*Number.EPSILON*Math.max(Math.abs(a),Math.abs(b));
+    return Math.abs(a-b)<=Math.max(toleranceA,toleranceB)+margin;
+}
+function boundaryClock(nvt,nve,before,after){
+    const runs=[nvt,nve],rows=[before,after];
+    const indices=runs.map(run=>column(run,'time'));
+    const timeUnits=runs.map((run,i)=>run.columns[indices[i]]?.unit ?? null);
+    // Only a sampled Time column is evidence. Step and timestep cannot reconstruct the clock.
+    const sampledTimes=rows.map((row,i)=>{
+        const time=row?.values[indices[i]];
+        return Number.isFinite(time)?time:null;
+    });
+    const timeTolerances=rows.map((row,i)=>sampledTimes[i]!==null&&Number.isFinite(row.timeTolerance)&&row.timeTolerance>0
+        ?row.timeTolerance:0);
+    const units=nvt.units===nve.units&&unitStyles.has(nvt.units)?nvt.units:null;
+    let timeStatus;
+    if(!units||sampledTimes.some((t,i)=>t!==null&&!timeUnits[i])||
+        (timeUnits[0]&&timeUnits[1]&&timeUnits[0]!==timeUnits[1]))timeStatus='units';
+    else if(runs.some((run,i)=>indices[i]<0 && run.columns.some(c=>c.ambiguousTime)))timeStatus='ambiguous';
+    else if(sampledTimes.includes(null))timeStatus='unreported';
+    else timeStatus=timesAgree(...sampledTimes,...timeTolerances)?'same':'different';
+    return {units,timeStatus,sampledTimes,timeUnits,timeTolerances};
+}
 export function inspectStageTransitions(report){
     const out=[];
     const runs=report?.segments ?? [];
@@ -57,18 +83,19 @@ export function inspectStageTransitions(report){
         const sameStep=Number.isSafeInteger(before?.step)&&Number.isSafeInteger(after?.step)&&before.step===after.step;
         const completeBefore=nvt.complete&&!nvt.failed&&Number.isSafeInteger(nvt.rows[0]?.step)&&before?.step===nvt.rows[0].step+a.requestedSteps;
         const steps=!Number.isSafeInteger(before?.step)||!Number.isSafeInteger(after?.step) ? 'unreported' : sameStep ? 'same' : 'different';
+        const clock=boundaryClock(nvt,nve,before,after);
+        const boundaryStep=sameStep&&(clock.timeStatus==='same'||clock.timeStatus==='unreported')?before.step:null;
         const tempA=column(nvt,'temp'),tempB=column(nve,'temp');
         const ta=before?.values[tempA],tb=after?.values[tempB],unit=nvt.columns[tempA]?.unit;
-        const temperature=sameStep&&completeBefore&&unit&&nve.columns[tempB]?.unit===unit&&Number.isFinite(ta)&&Number.isFinite(tb)&&
+        const temperature=boundaryStep!==null&&completeBefore&&unit&&nve.columns[tempB]?.unit===unit&&Number.isFinite(ta)&&Number.isFinite(tb)&&
             Number.isFinite(tb-ta)?{before:ta,after:tb,delta:tb-ta,unit}:null;
-        out.push({before:nvt.id,after:nve.id,lines:[a.fixLine,a.runLine,b.fixLine,b.runLine],steps,boundaryStep:sameStep?before.step:null,
+        out.push({before:nvt.id,after:nve.id,lines:[a.fixLine,a.runLine,b.fixLine,b.runLine],steps,boundaryStep,...clock,
             sampledSteps:[before?.step??null,after?.step??null],completeBefore,temperature,
             drift:drift(nve),productionComplete:nve.complete&&!nve.failed&&Number.isSafeInteger(after?.step)&&
-                nve.rows.at(-1)?.step===after.step+b.requestedSteps,units:nvt.units===nve.units?nve.units:null});
+                nve.rows.at(-1)?.step===after.step+b.requestedSteps});
     }
     return out;
 }
-const velocityUnits = new Set(['real','metal','lj','si','cgs','electron','micro','nano']);
 // One complete restricted LAMMPS dump frame. No filename convention is trusted.
 export function readBoundaryVelocity(text){
     if(typeof text!=='string'||text.length>8*1024*1024)throw Error('velocityFormat');
@@ -77,7 +104,7 @@ export function readBoundaryVelocity(text){
     while(i<lines.length){
         const header=lines[i++];
         if(header==='ITEM: UNITS'){
-            if(units||!velocityUnits.has(lines[i]))throw Error('velocityUnits');
+            if(units||!unitStyles.has(lines[i]))throw Error('velocityUnits');
             units=lines[i++];
         }else if(header==='ITEM: TIMESTEP'){
             if(step!==null||!/^\d+$/.test(lines[i]??'')||!Number.isSafeInteger(+lines[i]))throw Error('velocityFrame');
@@ -113,11 +140,17 @@ export function readBoundaryVelocity(text){
 }
 const scalar=x=>typeof x==='string'&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(x)&&Number.isFinite(+x);
 export function compareBoundaryVelocity(pair,before,after){
-    if(!pair.completeBefore||pair.boundaryStep===null||before.step!==pair.boundaryStep||after.step!==pair.boundaryStep)return {status:'step'};
-    if(!pair.units||before.units!==after.units||pair.units!==before.units)return {status:'units'};
+    if(!pair.completeBefore||pair.steps!=='same')return {status:'step'};
+    if(pair.timeStatus==='units'||!pair.units||before.units!==after.units||pair.units!==before.units)return {status:'units'};
+    if(pair.timeStatus==='different'||pair.timeStatus==='ambiguous')return {status:'time'};
+    if(pair.boundaryStep===null||before.step!==pair.boundaryStep||after.step!==pair.boundaryStep)return {status:'step'};
     const bothTimes=Number.isFinite(before.time)&&Number.isFinite(after.time);
-    if(bothTimes && Math.abs(before.time-after.time)>8*Number.EPSILON*Math.max(Math.abs(before.time),Math.abs(after.time)))
-        return {status:'time'};
+    if(bothTimes&&!timesAgree(before.time,after.time))return {status:'time'};
+    // Every available dump time must fit both log readings, even if the other dump is untimed.
+    for(const frame of [before,after]){
+        if(Number.isFinite(frame.time)&&pair.sampledTimes.some((t,i)=>t!==null&&!timesAgree(t,frame.time,pair.timeTolerances[i])))
+            return {status:'time'};
+    }
     if(before.atoms.size!==after.atoms.size)return {status:'atoms'};
     let maximum=0,atom=null;
     for(const [id,a] of before.atoms){

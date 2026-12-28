@@ -51,11 +51,16 @@
 .input-start .is-engines [aria-pressed=true] small {color:inherit}
 .input-start :is(.is-source-box,.is-settings,.is-preview) {border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px}
 .input-start .is-source-box {margin-block:12px;padding-block:12px}
+.input-start .is-potential {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:9px}
+.input-start .is-potential-copy {font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .input-start .is-source {flex-wrap:wrap;gap:10px 14px}
 .input-start .is-info {flex:1 1 230px;overflow:hidden;font-size:14px}
 .input-start .is-info strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .input-start :is(.is-info p,.is-sub,.is-guide,.is-status,.is-error,.is-warnings,.is-estimates) {font-size:12px;color:var(--muted)}
 .input-start .is-error {color:var(--red,#b43436);font-weight:600}
+.input-start .is-source-box>.is-error:not(:empty) {margin-top:8px;padding:8px 12px;border-inline-start:3px solid currentColor;background:color-mix(in srgb,currentColor 6%,transparent);overflow-wrap:anywhere}
+.input-start .is-recover {display:flex;gap:8px;flex-wrap:wrap}
+.input-start .is-preview:has(.is-text[hidden]) {align-content:start}
 .input-start .is-status {color:var(--rdt-teal)}
 .input-start .is-pick,.input-header-buttons {flex-wrap:wrap;gap:6px}
 :root body .input-start [data-start-input=choose] {color:var(--green);border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:var(--soft)}
@@ -122,3 +127,13 @@
 @media(max-width:345px) {
     .input-start .is-fields {grid-template-columns:minmax(0,1fr)}
 }
+dialog.rs-space.rs-engine-check.rs-dialog {width:min(690px,96vw);height:auto;max-height:92dvh}
+.rs-engine-check .rs-main>* {min-width:0;flex:none;overflow-wrap:anywhere}
+.rs-engine-check .rs-main pre {white-space:pre-wrap;max-height:24vh;overflow:auto}
+.rs-engine-check [data-verdict] {padding:5px 0}
+.rs-engine-check [data-verdict] strong {min-width:6em}
+.rs-engine-check [data-verdict=ok] span {color:var(--rdt-teal);font-weight:700}
+.rs-engine-check [data-verdict]:not([data-verdict=ok],[data-verdict=none],[data-verdict=running]) span {color:var(--rdt-amber,var(--muted));font-weight:650}
+.rs-engine-check .rs-field {flex:1 1 190px;min-width:0}
+.rs-engine-check .rs-field input {min-width:0;width:100%}
+.rs-engine-check summary {cursor:pointer;font-weight:650}

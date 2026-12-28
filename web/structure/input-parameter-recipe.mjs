@@ -1,9 +1,10 @@
 // WB10 portable recipes are deliberately not engine inputs, snapshots, or ZIPs.
 // Only these fixed scalar fields can cross the file boundary. No engine setup,
 // paths, structure, run IDs, storage, caching, or network are accepted here.
+import {vaspVersions} from './vasp-versions.mjs';
 const format='mathpc-input-recipe',schema=1,limit=12288;
 const envelope=['format','schema','engine','target','values'];
-const vaspTargets=new Set(['5.4.4','6.0.0','6.2.0','6.3.0','6.4.0','6.4.1','6.4.3','6.5.0','6.6.0']);
+const vaspTargets=new Set(vaspVersions);
 const numberString=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 const fields={
     cp2k:{

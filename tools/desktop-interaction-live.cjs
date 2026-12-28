@@ -53,13 +53,18 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
         await hit('#homeLanguage');await wait('English shortcut','document.documentElement.lang==="en"');
         await hit('#homeLanguage');await wait('Chinese shortcut','document.documentElement.lang==="zh-CN"');
         await hit('#homeNewStructure');await wait('new structure from overview',get('.swb-new-structure[open]'));await key('Escape');
-        for(const [start,hub] of [['structure','Structure'],['results','Results'],['inputs','Inputs'],['plots','Plots']]){
+        for(const [start,hub,group] of [['structure','Structure','structure'],['results','Results','results'],['plots','Plots','visuals']]){
+            await hit('#home-tool-tab-'+group);
             await hit('[data-start="'+start+'-hub"]');await wait(start+' category',get('#local'+hub+'Hub[open]'));
             await key('Escape');
             await hit('[data-nav="home"]');
         }
+        await hit('#homeCalculationInputs');await wait('direct inputs',get('dialog.input-start[open] [data-start-input=cp2k][aria-pressed=true]'));
+        await key('Escape');await wait('inputs closed','!'+get('dialog.input-start[open]'));
+        await hit('[data-nav="local"]');await hit('#localInputsTools');await wait('inputs category',get('#localInputsHub[open]'));
+        await key('Escape');await hit('[data-nav="home"]');
         await hit('[data-start="features"]');await wait('feature catalog',get('[data-feature=structure]'));
-        await hit('[data-nav="home"]');
+        await hit('[data-nav="home"]');await hit('#home-tool-tab-jobs');
         await hit('[data-start="settings"]');await wait('server settings',get('#addSettings'));
         await hit('[data-nav="home"]');await hit('#first');await key('Tab');
         assert.equal(await cdp.eval('document.activeElement.id'),'closeSheet');
@@ -145,12 +150,12 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
     await key('Escape');await hit('#readerBack');
     await wait('back in directory',get('#filter')+'?.isConnected');
     await cdp.eval('filter="";renderFiles()');
-    await hit('[data-nav=terminal]');await wait('terminal opens once','termReady && !termConnecting');await settle();
-    const width=await cdp.eval('term.cols');
-    await hit('#railToggle');await wait('terminal widens on collapse','term.cols>'+width);
-    await hit('#railToggle');await wait('terminal resizes back','term.cols==='+width);
-    await hit('#termFull');await wait('full screen','termFullscreen && term.cols>'+width);
-    await key('Escape');await wait('restore normal layout','!termFullscreen && term.cols==='+width);
+    await hit('[data-nav=terminal]');await wait('terminal opens once','activeTerminal.ready && !activeTerminal.connecting');await settle();
+    const width=await cdp.eval('activeTerminal.screen.cols');
+    await hit('#railToggle');await wait('terminal widens on collapse','activeTerminal.screen.cols>'+width);
+    await hit('#railToggle');await wait('terminal resizes back','activeTerminal.screen.cols==='+width);
+    await hit('#termFull');await wait('full screen','termFullscreen && activeTerminal.screen.cols>'+width);
+    await key('Escape');await wait('restore normal layout','!termFullscreen && activeTerminal.screen.cols==='+width);
     await hit('.theme-toggle');await hit('.theme-toggle');
     assert.equal(f.calls.filter(row=>row.action==='ptyOpen').length,1);
     console.log('PASS file filtering, multi-select, icon sizes, reader and editor search, rail and fullscreen fit with a single PTY');

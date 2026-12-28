@@ -1,6 +1,7 @@
 'use strict';
 // Real route from the main Feature catalog in the isolated renderer fixture.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const q=JSON.stringify,node=s=>'document.querySelector('+q(s)+')',rs=id=>'[data-rs="'+id+'"]';
     const exec=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
     const visible=s=>wait('visible '+s,'!!'+node(s)+'?.getClientRects().length');
@@ -85,7 +86,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         await wait('tooltip closed','!'+node(tooltip));
     }
     async function lesson(id,dest){
-        await tap(rs('vg-lessons'));await set(rs('ig-select'),id);await tap(rs('ig-locate'));
+        await tap(rs('vg-other'));await tap(rs('vg-lessons'));await set(rs('ig-select'),id);await tap(rs('ig-locate'));
         assert.equal(await cdp.eval('document.activeElement?.dataset.rs'),dest);
     }
     async function save(expected){
@@ -137,22 +138,22 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             const charge=await read('vg-summary','textContent');
             assert.match(charge,/PARCHG\.0004\.ALLK/);assert.match(charge,en?/Supply a converged copy/:/自备源固定几何/);
             await fit();
-            await tap(rs('vg-advanced'));await set(rs('vg-extra'),'NBMOD = -3');await invalid('vg-extra',/NBMOD/);
+            await tap(rs('vg-other'));await tap(rs('vg-advanced'));await set(rs('vg-extra'),'NBMOD = -3');await invalid('vg-extra',/NBMOD/);
             await set(rs('vg-extra'),'');await save(/converged legacy WAVECAR.*\n.*Match the converged/s);
-            await set(rs('vg-job'),'dos');assert.doesNotMatch(await read('vg-preview'),/^(?:LPARD|IBAND|LSEPB|LEPSILON)\b/m);
-            await tap(rs('vg-properties'));
+            await chooseTask('vasp','dos');assert.doesNotMatch(await read('vg-preview'),/^(?:LPARD|IBAND|LSEPB|LEPSILON)\b/m);
+            await tap(rs('vg-electronic'));await tap(rs('vg-properties'));
             assert.equal(await cdp.eval('!!'+node(rs('vg-partialCharge'))+'?.getClientRects().length'),false);
             await lessonUnavailable();
-            await set(rs('vg-job'),'static');
+            await chooseTask('vasp','static');
             assert.match(await read('vg-preview'),/^IBAND\s+= 4 5$/m);
-            await tap(rs('vg-properties'));await tap(rs('vg-partialCharge'));assert.equal(await read('vg-preview'),baseline);
+            await tap(rs('vg-electronic'));await tap(rs('vg-properties'));await tap(rs('vg-partialCharge'));assert.equal(await read('vg-preview'),baseline);
             await lesson('LEPSILON','vg-dfpt');
             await hover('vg-dfpt',/5\.4\.4.*LOPTICS/,en);
             await tap(rs('vg-dfpt'));await invalid('vg-bulkGap',/LEPSILON/);
             await tap(rs('vg-bulkGap'));
             assert.match(await read('vg-preview'),/^LEPSILON\s+= \.TRUE\.\nLRPA\s+= \.FALSE\./m);
             await tap(rs('vg-optics'));await invalid('vg-optics',/LEPSILON.*LOPTICS/);await tap(rs('vg-optics'));
-            await tap(rs('vg-advanced'));await set(rs('vg-extra'),'METAGGA = SCAN');await invalid('vg-extra',/METAGGA/);
+            await tap(rs('vg-other'));await tap(rs('vg-advanced'));await set(rs('vg-extra'),'METAGGA = SCAN');await invalid('vg-extra',/METAGGA/);
             await set(rs('vg-extra'),'GGA = PE');
             await tap(rs('vg-outputs'));
             const out=await read('vg-summary','textContent');
@@ -161,8 +162,8 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             await fit();
             if(en)assert.doesNotMatch(await cdp.eval(node(dialog)+'.innerText'),/[\u4e00-\u9fff]/);
             await save(/ion-clamped static dielectric.*Born effective charge/);
-            await set(rs('vg-job'),'nvt');assert.doesNotMatch(await read('vg-preview'),/^(?:LPARD|LSEPB|LEPSILON|LRPA)\b/m);
-            await set(rs('vg-job'),'static');assert.match(await read('vg-preview'),/^LEPSILON\s+= \.TRUE\./m);
+            await chooseTask('vasp','nvt');assert.doesNotMatch(await read('vg-preview'),/^(?:LPARD|LSEPB|LEPSILON|LRPA)\b/m);
+            await chooseTask('vasp','static');assert.match(await read('vg-preview'),/^LEPSILON\s+= \.TRUE\./m);
             await tap(rs('vg-reset'));assert.equal(await read('vg-preview'),baseline);
             await key('Escape','Escape',27);await wait('VASP closed','!'+node(dialog));
             try{await wait('launcher refocused',node(launcher)+'===document.activeElement');}
@@ -179,7 +180,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         console.log('PASS WB09 VASP '+locale+' @ 390px: real catalog route; PARCHG/DFPT preview/summary/lessons; errors, focus/hover, task reset; ZIP parsed against exact five previews');
     }
     async function lessonUnavailable(){
-        await tap(rs('vg-lessons'));await set(rs('ig-select'),'LEPSILON');await tap(rs('ig-locate'));
+        await tap(rs('vg-other'));await tap(rs('vg-lessons'));await set(rs('ig-select'),'LEPSILON');await tap(rs('ig-locate'));
         assert.match(await read('vg-lesson-note','textContent'),/Static SCF|静态自洽/);
     }
     assert.deepEqual(await cdp.eval('fixture.wb09VaspPicks'),['files','files']);

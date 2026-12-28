@@ -54,9 +54,14 @@ module.exports=async ctx=>{
         db.connectedId=sid;serverId=sid;path='/flow';jobsPage();
     },sid);
     const tap=k=>press('flow-'+k);
+    // Exercise the retained implementation directly. No job or file button is exposed.
+    const openPlan=async()=>{
+        assert.equal(await exec(()=>!!document.getElementById('jobFlow')),false);
+        await exec(()=>openWorkflow(serverId,path,document.getElementById('scheduler').value).then(()=>true));
+    };
     const state=k=>exec(id=>document.querySelector('[data-rs=flow-step-'+id+']').closest('.fw-item').dataset.state,k);
     try{
-        await click('#jobFlow');await seen('.sc-flow');
+        await openPlan();await seen('.sc-flow');
         await field('flow-need-dos',true);assert.equal(await exec(()=>document.querySelector('[data-rs=flow-preview]').disabled),true);
         await field('flow-need-dos',false);await field('flow-gate','scf');
         await field('flow-tick-relax',true);await fit('.sc-flow');await screenshot('flow-plan-zh','.sc-flow',true);
@@ -160,7 +165,7 @@ module.exports=async ctx=>{
         await wait('old dependency query held','!!runQA.releaseCheck');
         await press('close','.sc-flow');await no('.sc-flow');
         await exec(()=>{runQA.holdCheck=false;});
-        await lang('en');await click('#jobFlow');await seen('.sc-flow');
+        await lang('en');await openPlan();await seen('.sc-flow');
         assert.equal(await state('relax'),'unchecked');await tap('refresh');
         await wait('refreshed','!document.querySelector("[data-rs=flow-refresh]").disabled');
         await exec(()=>runQA.releaseCheck());await settle();
@@ -184,7 +189,7 @@ module.exports=async ctx=>{
             window.confirm=message=>{runQA.discards.push(message);return false;};
             runQA.identity={directory:'/flow/other',submittedAt:r.at};
         },sid);
-        await click('#jobFlow');await seen('.sc-flow');
+        await openPlan();await seen('.sc-flow');
         assert.equal(await state('relax'),'uncertain');
         const recordViews=()=>exec(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mathpc.flow.1:')).map(k=>[k,localStorage[k]])));
         const originals=await recordViews();
@@ -215,7 +220,7 @@ module.exports=async ctx=>{
         await tap('verify');await wait('receipt held','!!runQA.releaseReceipt');
         assert.equal(await exec(()=>document.querySelector('.fw-projects').inert),true);
         await press('close','.sc-flow');await no('.sc-flow');
-        await click('#jobFlow');await seen('.sc-flow');await field('flow-saved','/flow/other');
+        await openPlan();await seen('.sc-flow');await field('flow-saved','/flow/other');
         await exec(()=>{runQA.delayReceipt=false;runQA.releaseReceipt();});await settle();
         assert.deepEqual(await loaded(),other);
         assert.equal(await exec(()=>document.querySelector('[data-rs=flow-associate]').disabled),true);

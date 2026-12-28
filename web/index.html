@@ -131,12 +131,20 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/materials.css">
 <link rel="stylesheet" href="structure/input-assistant.css">
 <link rel="stylesheet" href="structure/input-start.css">
+<link rel="stylesheet" href="structure/output-audit.css">
 <link rel="stylesheet" href="structure/energy-calculator.css">
+<link rel="stylesheet" href="structure/potential-workbench.css">
 <link rel="stylesheet" href="structure/spectra.css">
 <link rel="stylesheet" href="structure/analysis-groups.css">
 <link rel="stylesheet" href="interface/refinement.css">
 <link rel="stylesheet" href="interface/directory-search.css">
 <link rel="stylesheet" href="interface/workspace-tools.css">
+<link rel="stylesheet" href="interface/reading.css">
+<link rel="stylesheet" href="interface/theme.css" data-workbench-theme>
+<link rel="stylesheet" href="interface/theme-pages.css" data-workbench-theme>
+<link rel="stylesheet" href="structure/theme-workbench.css" data-workbench-theme>
+<link rel="stylesheet" href="structure/theme-science.css" data-workbench-theme>
+<script src="interface/reading.js"></script>
 <script src="interface/symbols.js"></script>
 <script src="interface/quick-access.js"></script>
 <script src="interface/crystal.js"></script>
@@ -149,11 +157,9 @@ body.term-fs main{margin-left:0;padding:0}
 <script src="interface/file-continuity.js"></script>
 <script src="interface/directory-search.js"></script>
 <script src="interface/scheduler.js"></script>
-<main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
+<main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script src="interface/terminal.js"></script><script>
 'use strict';
 // Theme: follow the OS by default, but let the user pin light/dark in the sidebar.
-// NOTE: `term` is declared much later, so this must not touch it here (a `let` in its
-// temporal dead zone throws even for `typeof`). The terminal re-reads the theme on open.
 // 'light' | 'dark' | 'auto'. "auto" follows the OS and is the default until the user picks.
 let themePreference = 'auto';
 const uiScales = [75, 85, 100, 110, 125, 150];
@@ -168,12 +174,12 @@ let darkMode = window.matchMedia && window.matchMedia('(prefers-color-scheme: da
 function applyTheme() {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
     try { localStorage.setItem('rdt-theme', themePreference); } catch (e) {}
-    // Deliberately does NOT touch `term`: it is declared with `let` far below, and even
-    // `typeof` throws while a `let` is in its temporal dead zone. The terminal picks up
-    // the current theme when it is created / reconfigured instead.
 }
 function refreshTermTheme() {
-    try { if (term) term.options.theme = termTheme(); } catch (e) {}
+    for (const tab of terminalTabs) {
+        tab.screen.options.theme=termTheme();
+        tab.floating?.update();
+    }
 }
 function systemPrefersDark() {
     return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -349,7 +355,7 @@ async function performRpc(action, data = {}, signal) {
         return value;
     }
     const send = (act, payload) => fetch('/rpc', {
-        method: 'POST', signal,
+        method: 'POST', signal, keepalive:act==='ptyClose',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({id: String(++sequence), action: act, json: JSON.stringify(payload)})
     }).then(r => r.json());
@@ -406,7 +412,7 @@ window.rdtUpdateReady=async freeze=>{
         return true;
     }
     const busy=()=>page!=='settings'||!!document.querySelector('#modal .sheet,dialog[open],#editArea')||
-        busyCount>0||activeUpdateRpcs>0||!!downloadProgressState||!!pending.size||!!transferRequests.size||termConnecting||termReady||
+        busyCount>0||activeUpdateRpcs>0||!!downloadProgressState||!!pending.size||!!transferRequests.size||terminalTabs.some(tab=>tab.session)||
         [...liveTransfers.values()].some(t=>['queued','running'].includes(t.status));
     if(busy())return false;
     const safe=async()=>{
@@ -724,9 +730,10 @@ function cancelPageRead() {
     pageRead?.abort();
     pageRead = null;
 }
-async function readForPage(read) {
+async function readForPage(read, controller = new AbortController()) {
+    if (controller.signal.aborted) return;
     cancelPageRead();
-    const controller = pageRead = new AbortController();
+    pageRead = controller;
     try {
         const value = await read(controller.signal);
         if (!controller.signal.aborted) return value;
@@ -797,7 +804,16 @@ function openInputGenerator(engine,active=()=>true,feature) {
     });
 }
 
+function openPotential(section='home',initialTask) {
+    const from=page;
+    return task(async()=>{
+        const {openPotentialWorkbench}=await import('/structure/potential-workbench.mjs');
+        if(page===from)openPotentialWorkbench({doc:document,page:section,initialTask,saveChart:graphic=>saveLocalFigure('potential',graphic),saveText:saveLocalDat});
+    });
+}
+
 function openLocalFeature(row) {
+    if(row.potentialPage)return openPotential(row.potentialPage,row.potentialTask);
     if(row.inputEngine){
         const from=page;
         return openInputGenerator(row.inputEngine,()=>page===from,row);
@@ -825,6 +841,9 @@ async function renderFeatureCatalog() {
         const actions={
             ...(window.rdtNative?.pickLocal ? {localFiles:openLocal,localFolder:openLocal} : {}),
             inputGenerator:openLocal,
+            potentialWorkbench:taskId=>{if(current())return openPotential('home',taskId);},
+            potentialResults:()=>{if(current())openPotential('results');},
+            potentialJobs:()=>{if(current())return openPotential('jobs');},
             stitch:()=>task(async()=>{
                 const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
                 if(current())showTrajectoryStitch(document,{save:downloadStructureBlob});
@@ -836,6 +855,7 @@ async function renderFeatureCatalog() {
             multiwfnExamples:()=>openMultiwfnExamples(current),
             structureHub:()=>{if(current())openLocalDestination('structure-hub');},
             resultsHub:()=>{if(current())openLocalDestination('results-hub');},
+            outputChecks:()=>{if(current())openLocalDestination('output-checks');},
             wb11ResultAudit:()=>{if(current())openLocalDestination('wb11-result-audit');},
             wb11CaseBatch:()=>{if(current())openLocalDestination('wb11-case-batch');},
             inputsHub:()=>{if(current())openLocalDestination('inputs-hub');},
@@ -1088,6 +1108,7 @@ function home() {
     window.rdtDesk.connectHome({ready,start(kind) {
         if (kind==='settings'||kind==='features') {navigateAppPage(kind);return;}
         if(kind==='inputs-hub')return openInputGenerator('cp2k',()=>page==='home');
+        if(kind==='potential-hub')return openPotential();
         openLocalDestination(kind);
     },language:async()=>{
         try { await window.rdtLocale.setLanguage(document.documentElement.lang==='en' ? 'zh-CN' : 'en'); }
@@ -1314,7 +1335,7 @@ function restoreDirectory(server,folder,items){
     sort=saved.sort;descending=saved.descending;hidden=saved.hidden;
     for(const name of saved.selected)selectedPaths.add(name);
 }
-async function loadDir(id, p, remember = true, nocache = false) {
+async function loadDir(id, p, remember = true, nocache = false, controller) {
     let old = {
         server: serverId,
         path,
@@ -1324,7 +1345,7 @@ async function loadDir(id, p, remember = true, nocache = false) {
         server: id,
         path: p,
         nocache: !!nocache
-    }, signal));
+    }, signal), controller);
     if (!result) return false;
     db.connectedId = id;
     if (result.file) {
@@ -1423,11 +1444,12 @@ function renderFiles() {
     }
     if(!$('#fileList')&&!restoreFileView)restoreDirectory(serverId,path,entries);
     const saved=favorite();
-    $('#app').innerHTML = title(esc(sname(serverId)), '远程文件', '<div class="muted" id="fileSystemCapacity" data-glyph="disk" role="status" title="容量属于当前目录所在的文件系统，可包含其他用户的数据。"></div>') + `
+    $('#app').innerHTML = title(esc(sname(serverId)), '远程文件', '<div class="muted" id="fileSystemCapacity" data-glyph="disk" role="status"></div>') + `
       <div class="rdt-address">
         <button id="home" data-glyph="house" aria-label="主目录" title="回到账号主目录"></button>
         <button id="up" data-glyph="up" aria-label="上一级目录" title="上一级目录"></button>
         <div class="crumb" id="crumb"></div>
+        <button id="copyDirPath" data-glyph="copy" aria-label="复制当前目录路径" title="复制当前目录路径"></button>
         <button id="jump" data-glyph="jump" title="输入路径直达" aria-label="输入路径直达"></button>
         <button id="refresh" data-glyph="refresh" title="刷新目录（跳过缓存）" aria-label="刷新目录（跳过缓存）"></button>
         <button class="star" id="currentStar" data-glyph="${saved?'saved':'star'}" aria-pressed="${!!saved}" title="收藏当前目录" aria-label="收藏当前目录"></button>
@@ -1440,7 +1462,7 @@ function renderFiles() {
           <button id="dualFiles" data-glyph="compare" title="双栏文件与同步"><span>双栏同步</span></button>
         </div>
         <div class="fgrp">
-          <button id="openInTerm" data-glyph="terminal" title="在当前目录打开终端"><span>终端</span></button>
+          <button id="openInTerm" data-glyph="terminal" aria-label="在当前目录打开终端"><span>终端</span></button>
           <button id="favOpen" data-glyph="star" title="打开收藏夹"><span>收藏</span></button>
           <button id="switchServer" data-glyph="switch" title="切换服务器"><span>换机</span></button>
         </div>
@@ -1476,19 +1498,15 @@ function renderFiles() {
     $('#up').onclick = () => openDir(serverId, parent(path));
     $('#refresh').onclick = () => task(() => loadDir(serverId, path, false, true));
     $('#jump').onclick = () => jump();
+    $('#copyDirPath').onclick = () => copyPathText(path);
     // Jump to the terminal positioned in the directory being browsed.
-    $('#openInTerm').onclick = () => task(async () => {
-        const target=path || '/', owner=serverId;
-        const connection=termReady && termServerId===owner ? null : termConnect(owner,target);
-        page = 'terminal';
-        render();
-        if (connection) await connection;
-        else await termGotoDir(owner,target);
-    });
+    window.rdtReading.bind($('#openInTerm'),()=>rdtLocale.text('当前终端确认在同一服务器的这个目录时，直接返回。否则新开终端，保留原会话。'));
+    $('#openInTerm').onclick = () => task(()=>terminalFromFiles(serverId,path||'/'));
     $('#multi').onclick=()=>{
         multiMode=!multiMode;selectedPaths.clear();showSelectedOnly=false;drawFiles();
         $('#multi').setAttribute('aria-pressed',String(multiMode));
     };
+    window.rdtReading.bind($('#fileSystemCapacity'),()=>rdtLocale.text('容量属于当前目录所在的文件系统，可包含其他用户的数据。'));
     $('#fileList').fileScope={server:serverId,folder:path,items:entries};
     $('#upload').onclick = () => pickAndUpload();
     $('#makeDir').onclick = () => {
@@ -1565,9 +1583,6 @@ function renderFiles() {
     events.className='rs-open-timeline';events.dataset.glyph='history';events.textContent='算例时间线';
     events.onclick=()=>openCaseTimeline(serverId,path);
     $('#logs').append(events);
-    const pipeline=document.createElement('button');
-    pipeline.className='rs-open-flow';pipeline.dataset.glyph='layers';pipeline.textContent='计算流程';
-    pipeline.onclick=()=>openWorkflow(serverId,path);$('#logs').append(pipeline);
     const materials=document.createElement('button');
     materials.className='rs-open-materials';materials.dataset.glyph='chart';materials.textContent='材料分析';
     materials.onclick=()=>task(()=>openMaterialsDirectory(serverId,path));$('#logs').append(materials);
@@ -1661,7 +1676,8 @@ function drawFiles() {
         r.className = 'file row';
         r.dataset.fileName=e.name;
         const saved=e.dir && favorite(p),action=e.dir?'收藏目录':'文件操作';
-        r.innerHTML = `<div class="symbol" aria-hidden="true" data-glyph="${rdtDesk.fileIcon(e.name,e.dir,e.link)}"></div><button class="open"><div class="fileName" data-rdt-verbatim>${esc(middleName(e.name))}</div><div class="meta"><span>${e.dir?'文件夹':size(e.size)}</span><span data-rdt-verbatim>${date(e.modified)}</span></div></button><button class="star" data-glyph="${e.dir?(saved?'saved':'star'):'dots'}" aria-label="${action}" title="${action}"></button>`;
+        r.innerHTML = `<div class="symbol" aria-hidden="true" data-glyph="${rdtDesk.fileIcon(e.name,e.dir,e.link)}"></div><button class="open"><div class="fileName" data-rdt-verbatim>${esc(middleName(e.name))}</div><div class="meta"><span>${e.dir?'文件夹':size(e.size)}</span><span data-rdt-verbatim>${date(e.modified)}</span></div></button><button class="copy-entry-path plain small" data-glyph="copy" title="复制路径" aria-label="复制路径"></button><button class="star" data-glyph="${e.dir?(saved?'saved':'star'):'dots'}" aria-label="${action}" title="${action}"></button>`;
+        r.querySelector('.copy-entry-path').onclick=()=>copyPathText(p);
         if(e.dir)r.querySelector('.star').setAttribute('aria-pressed',String(!!saved));
         const openEntry=()=>e.dir || e.link ? openDir(serverId, p) : openFile(serverId, p);
         const openButton=r.querySelector('.open');
@@ -1819,6 +1835,7 @@ function fileMenu(p) {
     sheet(`<p class="path" data-rdt-verbatim>${esc(p)}</p>
       <div class="rdt-file-commands">
         <section><h3>查看与分析</h3>
+          <button id="copyMenuPath" data-glyph="copy">复制路径</button>
           <button id="previewFile" data-glyph="eye">打开预览</button><button id="cp2kFile" data-glyph="chart">CP2K 计算分析</button>
           <button id="cp2kGeometry" data-glyph="cube">打开 CP2K 结构工作台</button>
           <button id="compareFile" data-glyph="compare">对比文件</button>
@@ -1832,6 +1849,7 @@ function fileMenu(p) {
           <button id="deleteFile" data-glyph="trash" class="danger">删除文件</button>
         </section>
       </div>`);
+    $('#copyMenuPath').onclick=()=>copyPathText(p);
     $('#sheetTitle').textContent = basename(p);
     $('#sheetTitle').dataset.rdtVerbatim = '';
     const lammpsButton=document.createElement('button');
@@ -2144,16 +2162,17 @@ function structureWorker({read, prefixDigest, progress, indexing, module = '/str
         const pending = jobs.get(data.id);
         if (!pending) return;
         jobs.delete(data.id);
-        if (data.error) pending.reject(Object.assign(new Error(data.error), {cellLayout: data.cellLayout,dumpColumns:data.dumpColumns}));
+        if (data.error) pending.reject(Object.assign(new Error(data.error), {cellLayout:data.cellLayout,
+            dumpColumns:data.dumpColumns,english:data.english,reason:data.reason}));
         else pending.resolve(data.value);
     };
     worker.onerror = () => stop(new Error('结构解析进程无法启动或已退出'));
-    return {stop, request(action, values, onProgress) {
+    return {stop, request(action, values, onProgress, transfer=[]) {
         if (stopped) return Promise.reject(stopped);
         const id = ++serial;
         return new Promise((resolve, reject) => {
             jobs.set(id, {resolve, reject, onProgress});
-            try { worker.postMessage({id, action, ...values}); }
+            try { worker.postMessage({id, action, ...values},transfer); }
             catch (e) { jobs.delete(id); reject(e); }
         });
     }};
@@ -2206,9 +2225,6 @@ function askStructureExportName(session, proposal, allowReplace=false) {
             if (!name || name === '.' || name === '..' || /[\\/\x00-\x1f\x7f]/.test(name)) {
                 field.setCustomValidity('请输入不包含路径分隔符的有效文件名。');
                 field.reportValidity();
-            } else if (allowReplace && name===basename(session.path)) {
-                field.setCustomValidity('不能覆盖打开的源文件，请选择另一个文件名。');
-                field.reportValidity();
             } else finish(name);
         };
         field.oninput = () => field.setCustomValidity('');
@@ -2217,7 +2233,7 @@ function askStructureExportName(session, proposal, allowReplace=false) {
         field.select();
     });
 }
-function confirmStructureOverwrite(session, targetPath) {
+function confirmStructureOverwrite(session, targetPath, source=false) {
     if (structureSession!==session || session.abort.signal.aborted) return Promise.resolve(false);
     return new Promise(resolve=>{
         const dialog=document.createElement('dialog');
@@ -2225,6 +2241,11 @@ function confirmStructureOverwrite(session, targetPath) {
         dialog.setAttribute('aria-labelledby','structureOverwriteTitle');
         dialog.innerHTML='<form><h2 id="structureOverwriteTitle">覆盖已有结构文件？</h2><p>以下文件将替换为当前帧，原内容不会保留。</p><code data-rdt-verbatim></code><div class="toolbar"><button type="button" autofocus>取消</button><button type="submit" class="primary">覆盖保存</button></div></form>';
         dialog.querySelector('code').textContent=targetPath;
+        if (source) {
+            dialog.querySelector('h2').textContent='确认替换正在查看的源文件？';
+            dialog.querySelector('p').textContent='只会写入当前帧。原文件的其他轨迹帧和附加信息将丢失。需要保留时，请取消并换一个文件名。';
+            dialog.querySelector('[type=submit]').textContent='确认替换源文件';
+        }
         const finish=confirmed=>{
             if (session.cancelExportName===cancel) session.cancelExportName=null;
             dialog.remove();resolve(confirmed);
@@ -2314,7 +2335,7 @@ async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=
     return downloadStructureBlob(name,blob || new Blob([text],{type:'image/svg+xml;charset=utf-8'}));
 }
 function saveStructureAnalysis(session, kind, text) {
-    const extension=kind==='energy-forces-xyz'?'.extxyz':kind==='energy-settings'?'.json':'.dat';
+    const extension=['energy-forces-xyz','energy-trajectory-xyz'].includes(kind)?'.extxyz':kind==='energy-settings'?'.json':'.dat';
     return saveAnalysisDat(session,structureFileStem(session.path) + '-' + kind + extension,text);
 }
 async function saveAnalysisDat(session, name, text) {
@@ -2462,12 +2483,15 @@ async function saveStructureFile(session, data) {
     if (destination === 'remote') {
         const name = await askStructureExportName(session, proposal, allowReplace);
         if (name == null || structureSession !== session) return {cancelled: true};
-        const signal=session.abort.signal, target={server:srv,source,name};
+        const signal=session.abort.signal, target={server:srv,source,name,format:data.format};
         let approval;
         if (allowReplace) {
             const existing=await rpc('structureExportProbe',target,signal);
             if (structureSession!==session || signal.aborted) return {cancelled:true};
             if (typeof existing?.exists!=='boolean' || existing.path!==source.slice(0,source.lastIndexOf('/')+1)+name)
+                throw Error('无法核对远程保存目标，请重试。');
+            const sameSource=existing.path===source;
+            if (sameSource && (!existing.exists || !existing.sameSource))
                 throw Error('无法核对远程保存目标，请重试。');
             if (existing.exists) {
                 if (!structureReplacementName(data.format,name))
@@ -2477,6 +2501,11 @@ async function saveStructureFile(session, data) {
                 if (!await confirmStructureOverwrite(session,existing.path) || structureSession!==session || signal.aborted)
                     return {cancelled:true};
                 approval={replaceConfirmed:true,expected:existing.expected};
+                if (sameSource) {
+                    if (!await confirmStructureOverwrite(session,existing.path,true) || structureSession!==session || signal.aborted)
+                        return {cancelled:true};
+                    approval.sourceConfirmed=true;
+                }
             }
         }
         const result = await rpc('structureExport', {...target,text,...approval},signal);
@@ -2534,6 +2563,7 @@ function workspaceCaseApi(server,folder){
         save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic)};
     return api;
 }
+// Retain the saved-plan implementation without exposing a remote submission entry.
 async function openWorkflow(server,folder,scheduler){
     if(!server||isLocalWorkspace(server))return;
     try{
@@ -2661,8 +2691,26 @@ async function openCase(server,folder) {
 async function openComparisonStructure(session,where,requestSignal,notify,explicitFormat,{dumpMappings,liveDump=false}={}) {
     const signal = AbortSignal.any([session.abort.signal,requestSignal]);
     const file = typeof where === 'string' ? null : where;
-    const target = file?.name || (where.startsWith('/') ? where : parent(session.path).replace(/\/$/,'')+'/'+where);
-    const format = explicitFormat || structureFormat(target);
+    const requested = file ? file.name : where.startsWith('/') ? where : join(parent(session.path),where);
+    let target = requested, format = explicitFormat || structureFormat(requested), reference;
+    if (!format && (isCp2kInput(requested) || /\.restart\.bak-\d+$/i.test(requested))) {
+        if (file) {
+            if (file.size > 64*1024*1024) throw Error('单结构文本对比上限为 64 MiB。');
+            const {loadCp2kModelWithSource}=await import('/structure/cp2k-input.mjs');
+            const input='/'+file.name;
+            const model=await loadCp2kModelWithSource(input, path=>{
+                if (path!==input) throw Error(rdtLocale.text('请从工作区打开带有配套文件的 CP2K 输入。'));
+                return file.text();
+            });
+            if (!model.atoms.length && model.coordinate) throw Error(rdtLocale.text('请从工作区打开带有配套文件的 CP2K 输入。'));
+            if (!model.atoms.length) throw Error(rdtLocale.text('此文件没有可用坐标。可以在 CP2K 分析中关联独立坐标文件，或继续文本预览。'));
+            format='cp2k-input';
+            reference={cp2k:{input,model,initial:true}};
+        } else {
+            ({path:target,format,reference}=await cp2kStructurePlan(session.server,requested,{},signal));
+        }
+        signal.throwIfAborted();
+    }
     if (!format) throw Error('请选择支持的结构或轨迹文件。');
     const payload = {server:session.server,path:target,...(liveDump && {lammpsLive:true})};
     const streaming = canStreamStructure(format);
@@ -2677,7 +2725,7 @@ async function openComparisonStructure(session,where,requestSignal,notify,explic
     }
     signal.addEventListener('abort',release,{once:true});
     try {
-        const reply = file ? {size:file.size} : await rpc(streaming ? 'structureStat' : 'structureRead',payload,signal);
+        const reply = format==='cp2k-input' && reference ? {} : file ? {size:file.size} : await rpc(streaming ? 'structureStat' : 'structureRead',payload,signal);
         if (!file && streaming) owner.sourceToken = reply.source;
         signal.throwIfAborted();
         if (file && !streaming && file.size > 64*1024*1024) throw Error('单结构文本对比上限为 64 MiB。');
@@ -2687,8 +2735,8 @@ async function openComparisonStructure(session,where,requestSignal,notify,explic
         parser = structureWorker({read:reader,progress:value => { progress=value; notify?.(info,progress); },
             indexing:value => { info=value; notify?.(info,progress); }});
         const result = streaming ? await parser.request('openStream',{format,size:reply.size,mtime:reply.mtime,
-            requireTerminatedDump:liveDump,recoverDumpPrefix:liveDump,dumpMappings,cacheKey:!file ? JSON.stringify([format,session.server,target]) : undefined})
-            : await parser.request('open',{format,text:file ? await file.text() : reply.text});
+            reference,requireTerminatedDump:liveDump,recoverDumpPrefix:liveDump,dumpMappings,cacheKey:!file ? JSON.stringify([format,session.server,target]) : undefined})
+            : await parser.request('open',{format,reference,text:file && !reference ? await file.text() : reply.text});
         signal.throwIfAborted();
         info ||= result;
         notify?.(info,progress);
@@ -2696,6 +2744,7 @@ async function openComparisonStructure(session,where,requestSignal,notify,explic
             fingerprint:[reply.size,reply.mtime].join(':'),
             getLammpsSegments:()=>parser.request('lammpsSegments',{}),
             matchLammpsRecord:(segmentId,record)=>parser.request('lammpsMatch',{segmentId,record}),
+            readClocks:(start,length) => parser.request('clockRange',{start,length}),
             stepAt:index => parser.request('stepAt',{index}),nearestStep:step => parser.request('nearestStep',{step}),
             findStep:step=>info?.indexedSteps ? parser.request('findStep',{step:String(step)}) : Promise.resolve(-1),
             candidates:steps=>parser.request('stepCandidates',{steps})};
@@ -2891,6 +2940,8 @@ async function openStructure(id, p, format, reference, focus, preferredMappings,
         if (!isLocalWorkspace(id)) db.connectedId = id;
         rememberRecent(id,p,false);
         source.getFrame = index => parser.request('frame', {index});
+        source.readClocks = (start,length) => parser.request('clockRange',{start,length});
+        if (format==='xyz' || format==='extxyz') source.getNetworkSegments=()=>parser.request('networkSegments',{});
         source.stepAt = index => parser.request('stepAt',{index});
         source.nearestStep = step => parser.request('nearestStep',{step});
         const dopingTask=(kind,action,request,onProgress,jobSignal)=>trackStructureTask(session,kind,async report=>{
@@ -2913,15 +2964,15 @@ async function openStructure(id, p, format, reference, focus, preferredMappings,
                 const link=session.lammpsLink;
                 let lammpsClock;
                 if (link && ['auto','log'].includes(settings.timeBasis)) {
-                    const first=await source.getFrame(settings.start);
-                    if (settings.timeBasis==='log' || !Number.isFinite(first.time) || !first.sourceUnits) {
-                        lammpsClock=await lammpsLogClock(session,link,jobSignal);
+                    const first=settings.timeBasis==='auto' ? await source.getFrame(settings.start) : null;
+                    if (!first || !Number.isFinite(first.time) || !first.sourceUnits) {
+                        lammpsClock=await lammpsLogClock(session,link,jobSignal,source,settings);
                     }
                 }
                 jobSignal.throwIfAborted();
                 return await parser.request('msd',{settings,lammpsSettings,lammpsClock},progress=>{
                     report(progress.done,progress.total);onProgress?.(progress);
-                });
+                },lammpsClock ? [lammpsClock.samples.buffer] : []);
             } finally {if (msdAbort===controller) msdAbort=undefined;}
         });
         source.cancelMsd = () => {msdAbort?.abort();return parser.request('cancelMsd');};
@@ -2933,11 +2984,11 @@ async function openStructure(id, p, format, reference, focus, preferredMappings,
                 const jobSignal=AbortSignal.any([signal,controller.signal]);
                 try {
                     const lammpsClock=settings.timeBasis==='log' && session.lammpsLink ?
-                        await lammpsLogClock(session,session.lammpsLink,jobSignal) : null;
+                        await lammpsLogClock(session,session.lammpsLink,jobSignal,source,settings) : null;
                     jobSignal.throwIfAborted();
                     return await parser.request('lammpsProperties',{settings,lammpsClock},progress=>{
                         report(progress.done,progress.total);onProgress?.(progress);
-                    });
+                    },lammpsClock ? [lammpsClock.samples.buffer] : []);
                 } finally {if (propertyAbort===controller) propertyAbort=undefined;}
             });
             source.cancelLammpsProperties=()=>{propertyAbort?.abort();return parser.request('cancelLammpsProperties');};
@@ -2948,6 +2999,24 @@ async function openStructure(id, p, format, reference, focus, preferredMappings,
         source.computePaths = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'原子轨迹线',report =>
             parser.request('paths',{settings,lammpsSettings},progress => { report(progress.done,progress.total); onProgress?.(progress); }));
         source.cancelPaths = () => parser.request('cancelPaths');
+        let scanTicket=0;
+        const trackScan=(kind,action,cancelAction)=>(settings,lammpsSettings,onProgress,scanSignal)=>
+            trackStructureTask(session,kind,async report=>{
+                const jobSignal=AbortSignal.any([signal,scanSignal]);
+                jobSignal.throwIfAborted();
+                const ticket=++scanTicket;
+                const cancel=()=>parser.request(cancelAction,{ticket}).catch(()=>{});
+                jobSignal.addEventListener('abort',cancel,{once:true});
+                try {
+                    const value=await parser.request(action,{settings,lammpsSettings,ticket},progress=>{
+                        if(!jobSignal.aborted){report(progress.done,progress.total);onProgress?.(progress);}
+                    });
+                    jobSignal.throwIfAborted();
+                    return value;
+                } finally {jobSignal.removeEventListener('abort',cancel);}
+            });
+        source.computeSolventShell=trackScan('溶剂壳层交换与驻留','solventShell','cancelSolventShell');
+        source.computeTrajectoryEvents=trackScan('轨迹事件与局部几何','trajectoryEvents','cancelTrajectoryEvents');
         let propertyJob;
         source.computeParticleProperties=async(frame,settings,lammpsSettings)=>{
             const job=propertyJob=new AbortController();
@@ -2957,7 +3026,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings,
                 if (!['force','moment'].includes(settings.property) || data.values.some(Number.isFinite)) return data;
                 if (settings.property==='force' && frame.atoms.some(atom=>atom.force) ||
                     settings.property==='moment' && frame.atoms.some(atom=>atom.moment!==undefined)) return data;
-                return await verifiedVaspAtomProperty(session,frame,settings,job.signal);
+                return await verifiedVaspAtomProperty(session,frame,settings,job.signal,(latestIndex || source).xdatcarSampling);
             } finally {if (propertyJob===job) propertyJob=undefined;}
         };
         source.cancelParticleProperties=()=>{
@@ -3188,30 +3257,9 @@ async function cp2kStructurePlan(server,input,options={},signal) {
         if (result.kind!=='cell' || result.runs.length!==1) throw Error('请选择与本段轨迹对应的单段 CP2K 晶胞表。');
         reference.cells=result.runs[0].rows;
     }
-    const coordinates=options.coordinates || model.coordinate;
-    const declared=cp2kAbsolute(base,coordinates);
-    if (model.atoms.length) reference.expected=model.atoms.map(atom=>atom.element);
-    if (options.trajectory && declared && !reference.expected) {
-        const fmt=structureFormat(declared) || ({XYZ:'xyz',PDB:'pdb',CIF:'cif'})[model.format];
-        if (['xyz','pdb'].includes(fmt) && declared===options.trajectory) reference.expectedFromFirst=true;
-        else if (fmt) {
-            const initial=await parseStructure(await text(declared),fmt).getFrame(0);
-            reference.expected=initial.atoms.map(atom=>atom.element);
-        }
-    }
-    if (options.trajectory) {
-        const pdb=options.focus?.format==='cp2k-pdb' || structureFormat(options.trajectory)==='pdb';
-        return {path:options.trajectory,format:pdb ? 'cp2k-pdb' : 'xyz',reference:{cp2k:reference},focus:options.focus};
-    }
-    if (coordinates && (options.coordinates || !model.atoms.length)) {
-        const format=structureFormat(declared) || ({XYZ:'xyz',PDB:'pdb',CIF:'cif'})[model.format];
-        if (!format) throw Error('坐标文件格式需为 XYZ、PDB 或 CIF。');
-        if (options.coordinates && model.atoms.length) reference.trustOrder=false;
-        else if (format!=='cif' && !model.replicated) reference.trustOrder=true;
-        return {path:declared,format,reference:{cp2k:reference}};
-    }
-    if (!model.atoms.length) throw Error('此文件没有可用坐标。可以在 CP2K 分析中关联独立坐标文件，或继续文本预览。');
-    return {path:input,format:'cp2k-input',reference:{cp2k:reference}};
+    const {cp2kCoordinatePlan}=await import('/structure/cp2k-coordinate-source.mjs');
+    return cp2kCoordinatePlan(reference,options,{resolve:name=>cp2kAbsolute(base,name),detect:structureFormat,
+        read:text,parse:parseStructure});
 }
 async function openCp2kStructureFromFiles(server,input,options={},plan) {
     const remote={
@@ -3325,12 +3373,30 @@ async function chooseLammpsColumns(columns,mappings,signal) {
         mode.focus();
     });
 }
+function showOutputChecks(engine,session,active=()=>structureSession===session) {
+    return task(async()=>{
+        const {openOutputAudit}=await import('/structure/output-audit-view.mjs');
+        if(!active()||session?.abort.signal.aborted)return;
+        const controller=new AbortController();
+        const signal=session?AbortSignal.any([session.abort.signal,controller.signal]):controller.signal;
+        const panel=openOutputAudit(document,{engine,name:session?basename(session.path):'',
+            readActive:session?async()=>{
+                const {readCheckText}=await import('/structure/analysis-check-source.mjs');
+                if(!active()||signal.aborted)throw new DOMException('Closed','AbortError');
+                return readCheckText({rpc,server:session.server,path:session.path,signal,
+                    english:document.documentElement.lang.startsWith('en')});
+            }:undefined,
+            save:(name,text)=>active()&&!signal.aborted?saveLocalDat(name,text):{cancelled:true}});
+        panel.addEventListener('close',()=>controller.abort(),{once:true});
+        session?.abort.signal.addEventListener('abort',()=>panel.close(),{once:true,signal:controller.signal});
+    });
+}
 async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous,force=false,savedStamp) {
     const {readLammpsLog}=await import('/structure/lammps-source.mjs');
     return readLammpsLog({rpc,server,path,signal,previous,progress,force,savedStamp});
 }
-async function lammpsLogClock(session,link,signal) {
-    const [{readLammpsPreference},{lammpsThermoRunKey,mappedLammpsThermoReport}]=await Promise.all([
+async function lammpsLogClock(session,link,signal,source,{start,end}) {
+    const [{readLammpsPreference,packLammpsClock},{lammpsThermoRunKey,mappedLammpsThermoReport}]=await Promise.all([
         import('/structure/lammps-session.mjs'),import('/structure/lammps-thermo.mjs')]);
     const state=readLammpsPreference(localStorage,'analysis',session.server,link.path);
     const association=new Map(state?.associations || []).get(link.runKey);
@@ -3341,9 +3407,12 @@ async function lammpsLogClock(session,link,signal) {
     session.lammpsLogSnapshot={path:link.path,snapshot};
     const report=mappedLammpsThermoReport(snapshot.report,new Map(state.mappings || []));
     const segment=report.segments.find(item=>lammpsThermoRunKey(item)===link.runKey);
-    if (!segment) return null;
+    if (!segment?.units) return null;
+    const [first,last]=await Promise.all([source.stepAt(start),source.stepAt(end)]);
+    signal.throwIfAborted();
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return null;
     return {runKey:link.dumpRun,units:segment.units,trajectoryUnits:association.trajectoryUnits,
-        rows:segment.rows.map(({step,time,timeTolerance})=>({step,time,timeTolerance}))};
+        samples:packLammpsClock(segment.rows,first,last)};
 }
 async function readLammpsAssociation(session,{preferred,columns,signal:request,progress}) {
     const signal=AbortSignal.any([session.abort.signal,request]);
@@ -3400,7 +3469,7 @@ async function openLammpsAnalysis(server,file,focus) {
         const stateChanged=Boolean(saved && !result.matchesSaved);
         const caseLink=await attachCase(session,'LAMMPS');
         caseLink.remember({type:'output',size:snapshot.size,mtime:snapshot.mtime});
-        const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
+        const view=mountLammpsAnalysis(app,{onAudit:()=>showOutputChecks('lammps',session),text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
             caseLink,caseVersion:()=>({size:snapshot.size,mtime:snapshot.mtime,signature:snapshot.signature}),
             onSaveChart:graphic=>saveAnalysisGraphic(session,graphic),
             state:stateChanged ? null : saved,stateChanged,initialFocus:stateChanged && (waitingFocus || focus)?.kind!=='case-record' ? undefined : waitingFocus || focus,
@@ -3545,7 +3614,7 @@ async function openCp2kOutput(server,path,focus) {
         }
         let closeNextBuilder;
         const caseLink=await attachCase(session,'CP2K');
-        const panel=mountCp2kOutput(app,{path,read,openAdvanced,sessionKey:JSON.stringify([server,path]),
+        const panel=mountCp2kOutput(app,{path,read,openAdvanced,onAudit:()=>showOutputChecks('cp2k',session),sessionKey:JSON.stringify([server,path]),
             caseLink,initialFocus:waitingFocus || focus,
             readInitialCell:async name=>{
                 const {model}=await lookupCp2kModel(server,resolvePath(name),signal);
@@ -3617,7 +3686,7 @@ async function linkedTrajectory(session,target,controller) {
         return source;
     } finally {clearTimeout(timer);controller.signal.removeEventListener('abort',stop);}
 }
-async function verifiedVaspAtomProperty(session,frame,settings,request) {
+async function verifiedVaspAtomProperty(session,frame,settings,request,sampling) {
     if (!frame.cell || frame.units!=='angstrom') throw Error('文件中没有逐原子属性。匹配 OUTCAR 需要有效的 Å 晶胞和坐标。');
     const signal=AbortSignal.any([session.abort.signal,request]);
     const suffix=/^(?:XDATCAR|POSCAR|CONTCAR)([._-].+)$/i.exec(basename(session.path))?.[1] || '';
@@ -3632,7 +3701,7 @@ async function verifiedVaspAtomProperty(session,frame,settings,request) {
         await dataset.scan();
         signal.throwIfAborted();
         const candidates=Number.isSafeInteger(frame.step) ?
-            await dataset.request('linkCandidates',{step:frame.step}) : await dataset.request('propertyCandidates',{});
+            await dataset.request('linkCandidates',{step:frame.step,sampling}) : await dataset.request('propertyCandidates',{});
         const checked=new Map();
         const match=await findVerifiedLink(candidates,frame,async row=>{
             const {frame:geometry}=await dataset.request('geometry',{index:row.id});
@@ -3647,7 +3716,7 @@ async function verifiedVaspAtomProperty(session,frame,settings,request) {
         throw Error('未能从 OUTCAR 取得对应属性。'+error.message);
     } finally {dataset?.close();}
 }
-async function followOutcarToTrajectory(session,request,row,run,atom,name) {
+async function followOutcarToTrajectory(session,request,row,run,atom,name,singleRun) {
     const path=(name || 'XDATCAR').startsWith('/') ? name : join(parent(session.path),name || 'XDATCAR');
     if (structureFormat(path)!=='xdatcar') throw Error('请选择 XDATCAR 轨迹。');
     const job=new AbortController();
@@ -3655,7 +3724,8 @@ async function followOutcarToTrajectory(session,request,row,run,atom,name) {
         const [{trajectoryStepCandidates,findVerifiedLink},based,source]=await Promise.all([
             import('/structure/vasp-frame-link.mjs'),request('geometry',{index:row.id}),linkedTrajectory(session,path,job)
         ]);
-        const candidates=await source.candidates(trajectoryStepCandidates(row.step,run.settings.NBLOCK));
+        const sampling=singleRun ? source.info().xdatcarSampling : undefined;
+        const candidates=await source.candidates(trajectoryStepCandidates(row.step,run.settings.NBLOCK,run,sampling));
         const match=await findVerifiedLink(candidates,based.frame,item=>source.frame(item.index),session.abort.signal);
         return await openStructureFromFiles(session.server,path,'xdatcar',{kind:'frame',path:session.path,ordinal:match.index,
             step:match.step,ionic:row.step,atom:atom || based.maximum});
@@ -3666,11 +3736,11 @@ async function followTrajectoryToOutcar(session,panel,request,target) {
     const job=new AbortController();
     try {
         panel.notice('正在核对轨迹与 OUTCAR 的晶胞和坐标…');
-        const [{findVerifiedLink},source,candidates]=await Promise.all([
-            import('/structure/vasp-frame-link.mjs'),linkedTrajectory(session,target.path,job),
-            request('linkCandidates',{step:target.step})
+        const [{findVerifiedLink},source]=await Promise.all([
+            import('/structure/vasp-frame-link.mjs'),linkedTrajectory(session,target.path,job)
         ]);
-        const frame=await source.frame(target.ordinal);
+        const [frame,candidates]=await Promise.all([source.frame(target.ordinal),
+            request('linkCandidates',{step:target.step,sampling:source.info().xdatcarSampling})]);
         if (frame.step!==target.step) throw Error('轨迹帧编号已变化，请从结构工作台重新选择。');
         const match=await findVerifiedLink(candidates,frame,async item=>(await request('geometry',{index:item.id})).frame,session.abort.signal);
         panel.focusFrame(match,target.atom,target.step);
@@ -3877,7 +3947,7 @@ async function openVaspOutput(id,p,focus) {
             clearTimeout(timer);
             if (active() && panel.following()) timer=setTimeout(async()=>{await scan();follow();},8000);
         }
-        panel=mountVaspOutput(app,{path:p,sessionKey:JSON.stringify([id,p]),close:leaveStructure,
+        panel=mountVaspOutput(app,{path:p,onAudit:()=>showOutputChecks('vasp',session),sessionKey:JSON.stringify([id,p]),close:leaveStructure,
             caseLink:await attachCase(session,'VASP'),caseVersion:dataset.version,
             reload:()=>void scan(true),follow,request,
             exportData:(kind,text)=>saveStructureAnalysis(session,kind,text),
@@ -3898,7 +3968,7 @@ async function openVaspOutput(id,p,focus) {
                 return {grid,structure,structureSource:initial?'POSCAR':structure?'CONTCAR':undefined};
             },
             findCases:()=>recentComparisonCases(session),browseCases:(path,signal)=>browseComparisonCases(session,path,signal),
-            openLinked:(row,run,atom,name)=>followOutcarToTrajectory(session,request,row,run,atom,name)});
+            openLinked:(...args)=>followOutcarToTrajectory(session,request,...args)});
         session.stop=()=>{clearTimeout(timer);dataset.close();};
         session.activeToken=dataset.token;
         session.unmount=panel.dispose;
@@ -4125,6 +4195,13 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true,samp
         return parser.request('symmetry',{frame:current,tolerance});
     };
     session.stop=()=>parser?.stop();
+    // A transient model has no directory. Only a file explicitly supplied
+    // by the picker may be compared. A path string would invoke a server read.
+    const openComparisonFile=async(file,signal,notify)=>{
+        session.abort.signal.throwIfAborted();
+        if(!(file instanceof File))throw Error(rdtLocale.text('请选择要对比的本机文件。'));
+        return openComparisonStructure(session,file,signal,notify);
+    };
     const activeArchive=()=>structureSession===session && page==='structure' && !session.abort.signal.aborted;
     const saveZip=(name,bytes,kind)=>saveStructureZip(name,bytes,kind,activeArchive);
     // An unsaved frame is not a calculation folder. Expose only local ZIP
@@ -4136,7 +4213,7 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true,samp
         return saveZip(name,batchArchive(files),kind);
     };
     try{
-        session.unmount=mountWorkbench(host,{path:p,source:{format:sample?'xyz':'poscar',count:1,trajectory:false,getFrame,identifySymmetry,units:'angstrom',
+        session.unmount=mountWorkbench(host,{path:p,source:{format:sample?'xyz':'poscar',count:1,trajectory:false,getFrame,identifySymmetry,openComparisonFile,units:'angstrom',
             researchApi:{archive}},cp2k:{saveArchive:(name,files)=>archive(name,files,'cp2k')},
             initialFocus:sample?{kind:'catalog',featureId:'multiwfn'}:undefined,
             multiwfn:sample?{
@@ -4184,12 +4261,14 @@ async function renderLocal(pickNow,feature) {
         if (page!=='local' || stamp!==localRender) return;
         mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,pickNow,feature,rpc,size,join,summary:openCaseSummary,
             timeline:openCaseTimeline,campaign:openCampaign,spectra:openMaterialsDirectory,
+            openOutputAudit:()=>showOutputChecks(undefined,null,()=>page==='local'&&stamp===localRender),
             stitch:()=>task(async()=>{
                 const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
                 if(page!=='local' || stamp!==localRender)return;
                 showTrajectoryStitch(document,{save:downloadStructureBlob});
             }),
             openInputs:engine=>openInputGenerator(engine,()=>page==='local' && stamp===localRender),
+            openPotential,
             neb:()=>openVaspNebBuilder(()=>page==='local' && stamp===localRender),
             thermal:()=>openVaspThermalView(()=>page==='local' && stamp===localRender),
             artifactHandoff:()=>openArtifactHandoff(()=>page==='local' && stamp===localRender),
@@ -4531,7 +4610,7 @@ function renderReader() {
         charts.dataset.glyph='chart';charts.onclick=overview;$('#analysisBtn').after(charts);
     }
     $('#warningsBtn').onclick = warningView;
-    $('#copyPath').onclick = () => { navigator.clipboard.writeText(r.path).then(()=>toast('路径已复制')).catch(()=>toast('无法复制')); };
+    $('#copyPath').onclick = () => copyPathText(r.path);
     $('#readerBack').onclick = () => {
         stopFollow();
         openDir(serverId, parent(r.path), false);
@@ -5156,7 +5235,7 @@ function transfersPage() {
     if (tab === 'active') {
         if (!running.length && !prepared.length && !paused.length) {
             body.innerHTML = `<div class="card rdt-quiet"><i data-glyph="transfers" aria-hidden="true"></i>
-                <h2>传输队列为空</h2><p class="muted">当前没有进行中的传输。在文件页上传或下载时，进度会实时显示在这里。</p>
+                <h2>传输队列为空</h2><p class="muted">上传或下载后，可在这里查看进度。</p>
                 <button data-glyph="files" id="trGoFiles">打开远程文件</button></div>`;
             $('#trGoFiles').onclick=()=>$('#sidebar [data-nav="files"]').click();
             renderTransferReceipts(body);
@@ -5214,7 +5293,8 @@ function transfersPage() {
     body.innerHTML = `<div class="card"><div class="row between"><div><h3>默认下载位置</h3>
         <p class="${dir ? 'path' : 'muted'}">${esc(dir || '未指定（默认保存到系统「下载」文件夹）')}</p></div>
         <button class="small" id="trOpenDir" data-glyph="folderOpen">打开</button></div>
-        <p class="muted">${esc(hint)}</p></div><div class="row between"><h2>${tab === 'download' ? '下载' : '上传'}记录</h2>
+        </div><div class="row between"><div class="rd-reading-line"><h2>${tab === 'download' ? '下载' : '上传'}记录</h2>
+            ${window.rdtReading.markup('重名处理',hint)}</div>
         <button class="plain small" id="trClear" data-glyph="trash">清空记录</button></div><div id="trList"></div>`;
 
     if ($('#trOpenDir')) $('#trOpenDir').onclick = () => task(async () => {
@@ -5437,7 +5517,7 @@ function jobsPage() {
         <div class="rdt-job-forms">
           <section class="card rdt-job-source">
             <h2 data-glyph="server">作业查询</h2>
-            <p class="muted" id="jobQueryHint">${db.servers.length?'队列显示调度状态，不代表计算收敛。点「详情 / 操作」核对本次输出。':'尚未添加服务器。先点「添加服务器」，再查询作业或统计核时。'}</p>
+            <p class="rd-caution" id="jobQueryHint">${db.servers.length?'队列显示调度状态，不代表计算收敛。点「详情 / 操作」核对本次输出。':'尚未添加服务器。先点「添加服务器」，再查询作业或统计核时。'}</p>
             <div class="rdt-job-inputs">
               <div><label for="jobServer">服务器</label><select id="jobServer"></select></div>
               <div><label for="scheduler">调度系统</label><select id="scheduler"><option value="slurm">Slurm</option><option value="pbs">PBS</option></select></div>
@@ -5445,10 +5525,10 @@ function jobsPage() {
             <div class="toolbar">
               <button class="primary" id="loadJobs" data-glyph="jobs">查询当前作业</button>
               <button id="historyJobs" data-glyph="history">查询历史作业</button>
-              <button id="jobFlow" data-glyph="layers">计算流程</button>
+              <button id="jobArray" data-glyph="layers" title="Slurm 作业数组与失败项补跑">作业数组</button>
               <button id="jobRestarts" data-glyph="history">续算记录</button>
             </div>
-            <p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p>
+            <div class="rd-reading-line">${window.rdtReading.markup('历史范围','Slurm 查询最近 7 天。PBS 尝试 qstat -x，范围取决于调度器版本和权限。')}</div>
           </section>
           <section class="card rdt-job-usage">
             <h2 data-glyph="clock">核时统计</h2>
@@ -5461,7 +5541,8 @@ function jobsPage() {
               <input type="date" id="usageStart" aria-label="开始日期"><span class="muted">至</span>
               <input type="date" id="usageEnd" aria-label="结束日期"><button id="usageCustom" data-glyph="chart">统计</button>
             </div>
-            <p class="muted">核时取调度器的 CPUTime；只统计作业本身（不含 .batch 等步骤），避免重复计算。</p>
+            <div class="rd-reading-line"><strong class="rd-key">核时 = 分配核数 × 运行小时数</strong>
+                ${window.rdtReading.markup('统计口径','优先采用调度器的 CPUTime。缺少该值时按分配核数与运行时间折算。只统计作业本身，排除 .batch 等步骤。',true)}</div>
           </section>
         </div>
         <div id="usageResult" role="status"></div>
@@ -5471,15 +5552,22 @@ function jobsPage() {
     if(!db.servers.length){
         $('#jobAdd').onclick=()=>editServer();
         $('#jobServer').append(new Option('请先添加服务器',''));
-        for(const b of document.querySelectorAll('.rdt-job-forms button')){
+        for(const b of document.querySelectorAll('.rdt-job-forms button:not([data-rd-help])')){
             b.disabled=true;b.setAttribute('aria-describedby','jobQueryHint');
         }
     }
-    $('#jobFlow').onclick=()=>{
-        const id=$('#jobServer').value;
-        const start=id===serverId&&path?path:db.servers.find(s=>s.id===id)?.start;
-        openWorkflow(id,start?.startsWith('/')?start:'',$('#scheduler').value);
-    };
+    $('#jobArray').disabled=false;
+    $('#jobArray').removeAttribute('aria-describedby');
+    $('#jobArray').onclick=()=>task(async()=>{
+        const select=$('#jobServer'),server=select.value,isSlurm=$('#scheduler').value==='slurm';
+        const [{showArray},{batchArchive}]=await Promise.all([import('/structure/slurm-array-view.mjs'),import('/structure/batch.mjs')]);
+        if(!select.isConnected||select.value!==server)return;
+        showArray(document,{server:server&&isSlurm?select.selectedOptions[0]?.textContent:'',
+            history:server&&isSlurm?async()=>{
+                const result=await rpc('jobHistory',{server,scheduler:'slurm'});
+                return rdtScheduler.parse(result.text,'slurm',10).rows.map(a=>[a[0],a[2],a[3]]);
+            }:null,archive:(name,files,active)=>saveStructureZip(name,batchArchive(files),'campaign',active)});
+    });
     $('#jobRestarts').onclick=()=>task(async()=>{
         const select=$('#jobServer'),server=select.value;
         const active=()=>select.isConnected&&server===select.value;
@@ -6024,11 +6112,11 @@ function settings() {
         toast(ok?'已请求系统显示测试通知':'当前未启用 Windows 托盘，请使用桌面版并检查系统通知设置。');
     });
     $('#backupExport').onclick=()=>{
-        sheet('<div class="stack"><p class="muted">普通备份不含密码和私钥，可直接保存。加密备份会把已保存的凭据一起打包，必须设置口令才能导出；口令遗忘后无法恢复。</p><button id="plainBackup">导出（不含凭据）</button><button id="secureBackup">加密导出（含凭据）</button></div>');
+        sheet('<div class="stack"><p class="rd-caution">加密备份包含已保存的凭据。忘记口令将无法恢复。</p><button id="plainBackup">导出（不含凭据）</button><button id="secureBackup">加密导出（含凭据）</button></div>');
         $('#sheetTitle').textContent='导出备份';
         $('#plainBackup').onclick=()=>{closeSheet();task(async()=>{const r=await rpc('exportBackup',{secrets:false});toast('已导出到 '+r.path);})};
         $('#secureBackup').onclick=()=>{
-            sheet('<div class="form"><label>设置备份口令</label><input type="password" id="backupPass" autocomplete="new-password" placeholder="至少 8 位"><label>再输一次</label><input type="password" id="backupPass2" autocomplete="new-password"><p class="muted">口令只用于这次加密，不会保存在本机。忘记口令将无法恢复该备份。</p><div class="toolbar"><button id="backupPassCancel">取消</button><button id="backupPassGo" class="primary">加密导出</button></div></div>');
+            sheet('<div class="form"><label>设置备份口令</label><input type="password" id="backupPass" autocomplete="new-password" placeholder="至少 8 位"><label>再输一次</label><input type="password" id="backupPass2" autocomplete="new-password"><p class="rd-caution">口令只用于这次加密，不会保存在本机。忘记口令将无法恢复该备份。</p><div class="toolbar"><button id="backupPassCancel">取消</button><button id="backupPassGo" class="primary">加密导出</button></div></div>');
             $('#sheetTitle').textContent='加密导出';
             $('#backupPassCancel').onclick=closeSheet;
             $('#backupPassGo').onclick=()=>task(async()=>{
@@ -6103,6 +6191,7 @@ function settings() {
     $('#notify').onclick = () => task(() => rpc('notifications'));
     $('#disconnect').onclick = () => task(async () => {
         db = await rpc('disconnect');
+        disconnectTerminals();
         resetFileSystemCapacity();
         toast('已断开连接');
     });
@@ -6171,7 +6260,7 @@ function editServer(s = {}) {
         $('#saveServer').disabled = true;
         try {
             db = await rpc('saveServer', data);
-            if(s.id)directoryViews.clear();
+            if(s.id){directoryViews.clear();disconnectTerminals(s.id);}
             resetFileSystemCapacity();
             closeSheet();
             page = 'home';
@@ -6187,6 +6276,7 @@ function editServer(s = {}) {
             db = await rpc('deleteServer', {
                 id: s.id
             });
+            disconnectTerminals(s.id);
             resetFileSystemCapacity();
             directoryViews.clear();
             if (serverId === s.id) {
@@ -6257,27 +6347,6 @@ async function scienceView(extended){
 }
 
 
-// ===== MatHPC Workbench: real terminal (xterm.js + remote PTY) =====
-// One xterm instance is kept alive across page switches; only its DOM element is
-// re-attached, so scrollback and the running shell survive navigation.
-let term = null;
-let termFit = null;
-let termPollTimer = null;
-let termServerId = '';
-let termResize;
-let termReady = false;
-let termGeneration = 0;
-let termConnecting = false;
-let termRead, termCwdRead;
-let termReadFailures=0,termDeferredUntil=0,termPausedByUser=false,termDirGeneration=0;
-let termQueue=Promise.resolve();
-
-function queueTerminal(run) {
-    const result=termQueue.then(run);
-    termQueue=result.catch(()=>{});
-    return result;
-}
-
 function termTheme() {
     return darkMode ? {
         background: '#101a2c', foreground: '#e1eafb', cursor: '#72e1ce',
@@ -6298,38 +6367,6 @@ function termTheme() {
     };
 }
 
-function termEnsure() {
-    if (term) return term;
-    term = new window.Terminal({
-        cursorBlink: true,
-        fontSize: 13.5,
-        fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace',
-        lineHeight: 1.25,
-        scrollback: 5000,
-        allowProposedApi: true,
-        theme: termTheme(),
-        convertEol: false
-    });
-    if (window.FitAddon && window.FitAddon.FitAddon) {
-        termFit = new window.FitAddon.FitAddon();
-        term.loadAddon(termFit);
-    }
-    term.onData(d => {
-        if (!termReady) return;
-        const generation=termGeneration, server=termServerId;
-        queueTerminal(async()=>{
-            if (generation!==termGeneration || !termReady) return;
-            await rpc('ptyInput',{server,data:d});
-            if (generation===termGeneration) await termTrackTyped(d,generation);
-        }).catch(()=>{if(generation===termGeneration && termReady)toast('终端输入发送失败，请检查连接。');});
-    });
-    // Keep the PTY's idea of the window size in sync with the rendered grid.
-    term.onResize(({cols, rows}) => {
-        if (termReady) rpc('ptyResize', {server: termServerId, cols, rows}).catch(() => {});
-    });
-    return term;
-}
-
 function termContextMenu(ev, t) {
     ev.preventDefault();
     ev.stopPropagation();
@@ -6340,7 +6377,7 @@ function termContextMenu(ev, t) {
     copy.disabled = !text;
     copy.onclick = () => { menu.hidden = true; termCopySelection(text); };
     const paste = menu.querySelector('[data-paste]');
-    paste.disabled = !termReady;
+    paste.disabled = !activeTerminal.ready;
     paste.onclick = () => { menu.hidden = true; termPaste(); t.focus(); };
     menu.style.left = Math.max(0, Math.min(ev.clientX, window.innerWidth - menu.offsetWidth - 6)) + 'px';
     menu.style.top = Math.max(0, Math.min(ev.clientY, window.innerHeight - menu.offsetHeight - 6)) + 'px';
@@ -6350,79 +6387,48 @@ document.addEventListener('pointerdown', ev => {
     if (menu && !menu.contains(ev.target)) menu.hidden = true;
 });
 
-async function termCopySelection(text = term?.getSelection()) {
-    if (!text) { toast('先选中要复制的内容'); return; }
+function copyPathText(text) {
+    return copyText(text,'路径已复制');
+}
+async function copyText(text,success) {
     try {
         if (window.rdtNative?.copyTerminal) {
             if (!await window.rdtNative.copyTerminal(text)) throw Error('clipboard');
         } else await navigator.clipboard.writeText(text);
-        toast('已复制');
+        toast(success);
     } catch (e) { toast('复制失败'); }
 }
+function termCopySelection(text=activeTerminal.screen.getSelection()) {
+    if (!text) { toast('先选中要复制的内容'); return; }
+    return copyText(text,'已复制');
+}
 async function termPaste() {
-    const generation=termGeneration;
+    const tab=activeTerminal,session=tab.session,selection=terminalSelection;
     try {
         const text = await navigator.clipboard.readText();
-        if (!text || !termReady || generation!==termGeneration) return;
-        term.paste(text);
+        if (!text || selection!==terminalSelection || !tab.visible || !tab.ready || tab.session!==session) return;
+        tab.screen.paste(text);
     } catch (e) { toast('无法读取剪贴板'); }
 }
 
-function termStartPolling() {
-    clearInterval(termPollTimer);
-    if (page!=='terminal' || !termReady) return;
-    termPollTimer=setInterval(termPull,60);
-    termPull();
-}
-
-function termStopPolling() { clearInterval(termPollTimer); termPollTimer = null; }
-
-function termPull() {
-    if (!termReady || !term || termRead || performance.now()<termDeferredUntil) return;
-    const generation=termGeneration;
-    termRead=rpc('ptyRead',{}).then(r=>{
-        if (generation!==termGeneration) return;
-        termReadFailures=0;
-        if (r.data) term.write(r.data);
-        if (r.alive) termCwdTick();
-        else {
-            termReady=false;termShowState();
-            termStopPolling();
-            term.write('\r\n\x1b[33m['+rdtLocale.text('终端会话已结束，点击「重新连接」可重开')+']\x1b[0m\r\n');
-        }
-    }).catch(()=>{
-        if(generation!==termGeneration || !termReady)return;
-        if(++termReadFailures<3){termDeferredUntil=performance.now()+400*termReadFailures;return;}
-        termReady=false;termStopPolling();termShowState();
-        term.write('\r\n\x1b[33m['+rdtLocale.text('终端读取连续失败，请检查连接并重新连接。')+']\x1b[0m\r\n');
-    }).finally(()=>{termRead=null;});
-}
-
-function termShowState(){
-    const state=$('#termState');
-    if(!state)return;
-    state.dataset.status=termReady?'ready':termConnecting?'connecting':'idle';
-    state.textContent=termReady?'已连接':termConnecting?'正在连接…':'未连接';
-    const server=$('#termServer').value;
-    $('#termConnect').hidden=termReady || termConnecting || termReadFailures>=3;
-    $('#termConnect').disabled=!server;
-    $('#termReconnect').hidden=!termReady && !termConnecting && termReadFailures<3;
-    $('#termReconnect').disabled=termConnecting || !server;
-    $('#termClose').disabled=!termReady && !termConnecting;
-    $('#termToFiles').disabled=$('#termPasteBtn').disabled=!termReady;
-    if(!termReady){
-        $('#termCwd').value='';
-        $('#termCwdKind').hidden=true;
-    }
-}
-async function terminalPage() {
-    const selected=termReady || termConnecting ? termServerId : serverId;
+function terminalPage() {
+    const fallback=db.servers.some(s=>s.id===serverId)?serverId:db.servers[0]?.id||'';
+    if (!activeTerminal) activeTerminal=createTerminal(fallback);
+    if (!activeTerminal.server) activeTerminal.server=fallback;
+    const selected=activeTerminal.server;
     const opts = (db.servers || []).map(s => `<option data-rdt-verbatim value="${esc(s.id)}" ${s.id===selected?'selected':''}>${esc(s.name||s.host)}</option>`).join('');
     $('#app').innerHTML = title('SSH','终端',db.servers.length?'':'<button id="termAdd" data-glyph="plus">添加服务器</button>') + `
       <div id="termWrap">
         <div class="card term-bar" id="termBar">
+          <div class="rdt-term-tabbar">
+            <div id="termTabs" role="tablist" aria-label="终端标签"></div>
+            <button id="termSplit" data-glyph="panel" aria-pressed="false">双屏</button>
+            <button id="termTile" data-glyph="layers" hidden aria-pressed="false" title="平铺主窗口的终端标签">多屏</button>
+            <button id="termPop" data-glyph="external" title="移到独立窗口，可拖到另一块显示器">独立窗口</button>
+            <button id="termNew" data-glyph="plus" title="在当前所选服务器新建终端，最多 8 个标签" aria-label="新建终端">新建终端</button>
+          </div>
           <div class="rdt-term-session">
-            <select id="termServer" aria-label="服务器">${opts||'<option value="">请先添加服务器</option>'}</select>
+            <select id="termServer" aria-label="服务器" title="已连接时，选择其他服务器会打开新标签">${opts||'<option value="">请先添加服务器</option>'}</select>
             <span id="termState" role="status"></span>
             <button id="termConnect" data-glyph="link" class="primary">连接</button>
             <button id="termReconnect" data-glyph="refresh">重新连接</button>
@@ -6431,8 +6437,9 @@ async function terminalPage() {
           <div class="rdt-term-path">
             <label for="termCwd" class="muted" data-glyph="folder">当前目录</label>
             <input id="termCwd" readonly placeholder="(等待终端上报)" title="终端当前工作目录">
-            <span id="termCwdKind" class="muted" title="此路径由终端输入推测。进入目录失败或运行脚本时可能有误。" hidden>推测路径</span>
-            <button id="termToFiles" data-glyph="folderOpen" class="small" title="在文件页打开这个目录">在文件打开</button>
+            <span id="termCwdKind" class="rd-caution" hidden>推测路径</span>
+            <button id="termCopyCwd" data-glyph="copy" class="small" title="复制当前目录路径" aria-label="复制当前目录路径"></button>
+            <button id="termToFiles" data-glyph="folderOpen" class="small" title="在文件页打开这个目录">在文件页打开</button>
           </div>
         </div>
         <div class="card" id="termCard">
@@ -6448,74 +6455,47 @@ async function terminalPage() {
             <button id="termFitBtn" data-glyph="panel">适配窗口</button>
             <button id="termFull" data-glyph="full" aria-pressed="false">全屏</button>
           </div>
-          <div id="termHolder" class="term-holder"></div>
-          <small class="rdt-term-hint">Tab 补全 · ↑/↓ 历史 · Ctrl+C 中断 · Esc 退出全屏</small>
+          <div id="termHolder" role="tabpanel" class="term-holder"></div>
+          <small class="rdt-term-hint">${window.rdtReading.markup('终端快捷键','Tab 补全 · ↑/↓ 历史 · Ctrl+C 中断 · Esc 退出全屏')}</small>
         </div>
         <div id="termContext" hidden><button data-copy data-glyph="copy">复制选中文本</button><button data-paste data-glyph="paste">粘贴</button></div>
       </div>`;
+    window.rdtReading.bind($('#termCwdKind'),()=>rdtLocale.text('此路径由终端输入推测。进入目录失败或运行脚本时可能有误。'));
     if($('#termAdd'))$('#termAdd').onclick=()=>editServer();
-    termShowState();
-    $('#termConnect').onclick = () => termConnect($('#termServer').value);
-    $('#termServer').onchange = () => { if (termReady || termConnecting) termConnect($('#termServer').value); else termShowState(); };
-    $('#termReconnect').onclick = () => termConnect($('#termServer').value);
-    $('#termFitBtn').onclick = termDoFit;
-    $('#termFull').onclick = termToggleFull;
-    $('#termToFiles').onclick = termOpenInFiles;
-    $('#termZoomIn').onclick = () => termZoom(1);
-    $('#termZoomOut').onclick = () => termZoom(-1);
-    $('#termZoomReset').onclick = () => termZoom(0);
-    $('#termClear').onclick = () => { if (term) term.clear(); };
-    if ($('#termCopy')) $('#termCopy').onclick = () => termCopySelection();
-    if ($('#termPasteBtn')) $('#termPasteBtn').onclick = () => termPaste();
-    $('#termClose').onclick = () => {
-        const generation=++termGeneration;
-        termStopPolling();
-        termReady = false;
-        termPausedByUser=true;termLastCwd='';
-        termConnecting=false;termShowState();
-        task(()=>queueTerminal(async()=>{
-            await termRead;
-            await rpc('ptyClose',{});
-            if (generation!==termGeneration) return;
-            if ($('#termCwd')) $('#termCwd').value='';
-            if (term) term.write('\r\n\x1b[33m['+rdtLocale.text('已断开')+']\x1b[0m\r\n');
-        }));
+    $('#termConnect').onclick=$('#termReconnect').onclick=()=>activeTerminal.connect($('#termServer').value);
+    $('#termServer').onchange=()=>{
+        const selected=$('#termServer').value;
+        if (activeTerminal.session) newTerminal(selected);
+        else {activeTerminal.server=selected;activeTerminal.paint();}
     };
-    // Re-apply the theme: xterm paints its own canvas, so CSS variables alone are not enough.
-    if (term) { try { term.options.theme = termTheme(); } catch (e) {} }
-    // Re-attach the ONE existing terminal. open() creates the DOM on first use; afterwards
-    // we just move the existing element, which preserves scrollback and the live session.
-    const holder = $('#termHolder');
+    $('#termSplit').onclick=toggleTerminalSplit;
+    $('#termTile').onclick=toggleTerminalTiles;
+    $('#termPop').onclick=()=>activeTerminal.floating?dockTerminal(activeTerminal,true):floatTerminal(activeTerminal);
+    $('#termNew').onclick=()=>newTerminal($('#termServer').value);
+    $('#termCopyCwd').onclick=()=>copyPathText($('#termCwd').value);
+    $('#termFitBtn').onclick=termDoFit;
+    $('#termFull').onclick=termToggleFull;
+    $('#termToFiles').onclick=termOpenInFiles;
+    $('#termZoomIn').onclick=()=>termZoom(1);
+    $('#termZoomOut').onclick=()=>termZoom(-1);
+    $('#termZoomReset').onclick=()=>termZoom(0);
+    $('#termClear').onclick=()=>activeTerminal.screen.clear();
+    $('#termCopy').onclick=()=>termCopySelection();
+    $('#termPasteBtn').onclick=termPaste;
+    $('#termClose').onclick=()=>activeTerminal.disconnect('已断开');
+    const holder=$('#termHolder');
+    holder.addEventListener('contextmenu', ev => {
+        const pane=terminalPaneFor(ev.target);
+        if (terminalPanes && !pane) return;
+        if (pane) activateTerminalPane(pane);
+        termContextMenu(ev,activeTerminal.screen);
+    },true);
     termResize?.disconnect();
-    termResize=new ResizeObserver(()=>{if(holder.isConnected && page==='terminal')termDoFit();});
+    termResize=new ResizeObserver(()=>{if(holder.isConnected)termDoFit();});
     termResize.observe(holder);
-    const t = termEnsure();
-    // The holder exists before xterm mounts and is rebuilt on every page visit.
-    // Capture the menu event before xterm's own right-click handling can consume it.
-    holder.addEventListener('contextmenu', ev => termContextMenu(ev, t), true);
-    if (!t.element) {
-        try { t.open(holder); } catch (e) { console.error('terminal open failed', e); }
-    } else {
-        try { holder.appendChild(t.element); } catch (e) {}
-    }
-    termDoFit();
-    t.focus();
-    // Reflect the real font size and cwd in the rebuilt toolbar.
-    try { t.options.fontSize = termFontSize; } catch (e) {}
-    const zl = $('#termZoomReset');
-    if (zl) zl.textContent = Math.round((termFontSize / 13.5) * 100) + '%';
-    termRefreshCwd();
-    // The wrapper was just rebuilt, so re-apply whatever fullscreen state we are in.
-    if (typeof termFullscreen !== 'undefined' && termFullscreen) {
-        termApplyFull(true);
-        setTimeout(termDoFit, 60);
-    }
-    // Resume streaming. The PTY (and its cwd) stayed alive while we were away, so we must
-    // restart polling and drain whatever the remote produced in the meantime.
-    if (termReady) termStartPolling();
-    else if (!termPausedByUser && !termConnecting && $('#termServer').value) {
-        termConnect($('#termServer').value);
-    }
+    if (termFullscreen) termApplyFull(true);
+    mountTerminal(activeTerminal);
+    if (!activeTerminal.paused && !activeTerminal.session && selected) activeTerminal.connect(selected);
 }
 
 // Fullscreen for the terminal: the whole wrapper (toolbar + terminal) overlays the window.
@@ -6535,7 +6515,7 @@ function termApplyFull(on) {
 function termToggleFull() {
     termApplyFull(!termFullscreen);
     // Layout must settle before refitting, or cols/rows come from the old size.
-    setTimeout(() => { termDoFit(); if (term) term.focus(); }, 60);
+    setTimeout(() => { termDoFit(); if (activeTerminal?.visible) activeTerminal.screen.focus(); }, 60);
 }
 function termExitFull() {
     if (!termFullscreen) return;
@@ -6551,181 +6531,6 @@ document.addEventListener('keydown', e => {
     }
     if (e.key === 'Escape' && termFullscreen) { e.preventDefault(); termExitFull(); }
 });
-
-function termDoFit() {
-    try { if (termFit && term) termFit.fit(); } catch (e) {}
-}
-
-// Terminal font zoom. dir = +1 larger, -1 smaller, 0 = reset.
-let termFontSize = 13.5;
-function termZoom(dir) {
-    if (!term) return;
-    if (dir === 0) termFontSize = 13.5;
-    else termFontSize = Math.max(8, Math.min(32, termFontSize + dir * 1.5));
-    try { term.options.fontSize = termFontSize; } catch (e) {}
-    const lbl = $('#termZoomReset');
-    if (lbl) lbl.textContent = Math.round((termFontSize / 13.5) * 100) + '%';
-    // Font change alters cell metrics, so the grid must be refitted and resized.
-    setTimeout(() => {
-        termDoFit();
-        if (termReady && term) {
-            rpc('ptyResize', {server: termServerId, cols: term.cols, rows: term.rows}).catch(() => {});
-        }
-    }, 40);
-}
-
-/** Display the shell's working directory in the terminal toolbar. */
-async function termRefreshCwd() {
-    if (!termReady || termCwdRead) return;
-    const generation=termGeneration,revision=termDirGeneration;
-    termCwdRead=termDirectorySnapshot().then(r=>{
-        if(generation===termGeneration && revision===termDirGeneration && r)termPaintDir(r);
-    }).finally(()=>{termCwdRead=null;});
-    return termCwdRead;
-}
-
-// The poll runs ~16x/s; only ask for the cwd about once a second.
-let termCwdAt = 0;
-function termCwdTick() {
-    const now = Date.now();
-    if (now - termCwdAt < 900) return;
-    termCwdAt = now;
-    termRefreshCwd();
-}
-
-async function termConnect(srv, startDir) {
-    if (!srv) { toast('请先添加服务器'); return; }
-    const t = termEnsure();
-    const generation=++termGeneration;
-    termPausedByUser=false;termReadFailures=termDeferredUntil=0;
-    termStopPolling();
-    termReady = false;
-    termConnecting=true;termShowState();
-    termServerId=srv;
-    termTypeBuf=termLastCwd='';
-    if ($('#termCwd')) $('#termCwd').value='';
-    t.reset();
-    return queueTerminal(async()=>{
-        try {
-            await termRead;
-            if (generation!==termGeneration) return;
-            const r=await rpc('ptyOpen',{server:srv,directory:startDir || ''});
-            if (generation!==termGeneration) return;
-            if (r.data) t.write(r.data);
-            if (page==='terminal') termDoFit();
-            try {await rpc('ptyResize',{server:srv,cols:t.cols,rows:t.rows});} catch {}
-            if (generation!==termGeneration) return;
-            termReady=true;termShowState();
-            termStartPolling();
-            termRefreshCwd();
-            if (page==='terminal') t.focus();
-        } catch (e) {
-            if (generation===termGeneration) t.write('\r\n\x1b[31m'+rdtLocale.text('连接失败')+': '+String(e.message || e)+'\x1b[0m\r\n');
-        } finally {
-            if (generation===termGeneration) {termConnecting=false;termShowState();}
-        }
-    });
-}
-
-/**
- * Put the live terminal into `dir` without tearing the session down, so its history
- * stays visible. The backend is told as well so the "current directory" field and the
- * file browser jump stay correct.
- */
-async function termGotoDir(srv, dir) {
-    if (!termReady || !term || termServerId !== srv) return;   // a fresh connect will cd
-    const generation=termGeneration;
-    try {
-        await queueTerminal(async()=>{
-            if (generation!==termGeneration) return;
-            await rpc('ptyInput',{server:srv,data:'cd -- '+shellQuoteJs(dir)+'\n'});
-            if (generation!==termGeneration) return;
-            await termSuggestCwd(dir,generation);
-        });
-    } catch (e) { /* ignore: the caller may still reconnect */ }
-}
-function shellQuoteJs(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
-
-// Best-effort tracking of `cd` typed directly into the terminal, so the path field and
-// the "open in files" button follow the shell. Commands we cannot resolve (variables,
-// subshells, scripts) leave the field untouched rather than showing a wrong path.
-let termTypeBuf = '';
-let termLastCwd = '';
-async function termTrackTyped(chunk,generation=termGeneration) {
-    // Track only short, simple "cd" lines. Never keep arbitrary pasted
-    // commands, passwords, history navigation or escape/control sequences.
-    for(const ch of String(chunk || '')){
-        if(generation!==termGeneration)return;
-        if(ch==='\r' || ch==='\n'){
-            const line=termTypeBuf;
-            termTypeBuf='';
-            if(line)await termApplyCd(line.trim(),generation);
-        }else if(ch==='\x03' || ch==='\x15')termTypeBuf='';
-        else if(termTypeBuf===null)continue;
-        else if(ch==='\x7f' || ch==='\b')termTypeBuf=termTypeBuf.slice(0,-1);
-        else if(ch<' ' || termTypeBuf.length>=4096)termTypeBuf=null;
-        else{
-            termTypeBuf+=ch;
-            const trimmed=termTypeBuf.trimStart();
-            if(trimmed && trimmed!=='c' && !/^cd(?: |$)/.test(trimmed))termTypeBuf=null;
-        }
-    }
-}
-function termNormPath(p) {
-    const abs = p.startsWith('/');
-    const out = [];
-    for (const seg of p.split('/')) {
-        if (!seg || seg === '.') continue;
-        if (seg === '..') { if (out.length) out.pop(); continue; }
-        out.push(seg);
-    }
-    return (abs ? '/' : '') + out.join('/');
-}
-async function termApplyCd(line,generation=termGeneration){
-    const m=/^cd(?:\s+(.*))?$/.exec(line);
-    if(!m)return;
-    let arg=(m[1] || '').trim().replace(/^--\s+/,'');
-    const literal=/^'[^']+'$/.test(arg);
-    if(literal || /^"[^"]+"$/.test(arg))arg=arg.slice(1,-1);
-    if(!arg || arg.startsWith('-') || (!literal && /[~$`*?[\]{}&|;<>\\()'"]/.test(arg)) ||
-        (!arg.startsWith('/') && !termLastCwd))return termSuggestCwd('',generation);
-    await termSuggestCwd(termNormPath(arg.startsWith('/')?arg:termLastCwd+'/'+arg),generation);
-}
-function termPaintDir(result){
-    termLastCwd=result.cwd || '';
-    if($('#termCwd')){
-        $('#termCwd').value=termLastCwd;
-        $('#termCwdKind').hidden=!termLastCwd || result.reported!==false;
-    }
-}
-async function termSuggestCwd(dir,generation){
-    if(!termReady || generation!==termGeneration)return;
-    const server=termServerId,revision=++termDirGeneration;
-    try{
-        const reply=await rpc('ptySetCwd',{server,cwd:dir});
-        if(generation===termGeneration && revision===termDirGeneration && termReady && reply?.alive!==false &&
-           (!reply?.server || reply.server===server))termPaintDir(reply?.cwd==null?{cwd:dir,reported:false}:reply);
-    }catch{}
-}
-async function termDirectorySnapshot(){
-    if(!termReady)return;
-    const generation=termGeneration,server=termServerId;
-    try{
-        const r=await rpc('ptyCwd',{});
-        if(generation===termGeneration && termReady && typeof r?.cwd==='string' &&
-           (!r.server || r.server===server) && r.alive!==false)return r;
-    }catch{}
-}
-async function termCurrentDir(){return (await termDirectorySnapshot())?.cwd || '';}
-
-/** Terminal -> file browser: open the folder the terminal is currently sitting in. */
-async function termOpenInFiles() {
-    const revision=termDirGeneration,generation=termGeneration, owner=termServerId, origin=$('#termCwd');
-    const dir = await termCurrentDir();
-    if (revision!==termDirGeneration || generation!==termGeneration || !origin?.isConnected) return;
-    if (!dir) { toast('终端还没有上报当前目录'); return; }
-    await openDir(owner,dir,true);
-}
 
 // ===== Desktop upload override: use file picker + base64 =====
 const _origFileMenu = typeof fileMenu === 'function' ? fileMenu : null;

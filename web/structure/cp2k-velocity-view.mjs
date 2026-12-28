@@ -67,7 +67,7 @@ function escapeDetails(details,target) {
 // reply must not survive a frame change, a refresh or removal of its source.
 export function velocityEvidence(doc,lookup) {
   const node=tag=>doc.createElement(tag);
-  const root=node('section'), info=node('p'), details=node('details'), heading=node('summary'), raw=node('pre');
+  const root=node('section'), info=node('div'), details=node('details'), heading=node('summary'), raw=node('pre');
   const evidence=node('details'), evidenceTitle=node('summary'), ledger=node('dl'), energyDetails=node('details'),
     energyTitle=node('summary'), energyRaw=node('pre');
   const tr=(zh,en)=>(doc.defaultView.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ? en : zh;
@@ -158,12 +158,24 @@ export function velocityEvidence(doc,lookup) {
     active={source,ref,row,version:source.version};root.hidden=false;
     energyTicket++;energyDetails.open=false;energyRaw.textContent='';renderPair();
     const unit=row.velocityUnit;
-    info.textContent=[source.name,'原文行 '+ref.line,'字节偏移 '+ref.start,'步 '+row.step,
-      Number.isFinite(rawTime(row)) && rawTime(row)+' fs',
-      row.velocityMatch && (matchLabels[row.velocityMatch] ?? matchLabels.unknown),
-      unitLabels[row.velocityUnitSource] ?? unitLabels.unknown,unit!=='unknown' && unit,
-      '最大原子速率 '+row.maxSpeed,'RMS 原子速率 '+Number(row.rmsSpeed.toPrecision(9)),
-      ref.end-ref.start>65536 && '仅显示前 64 KiB'].filter(Boolean).join(' · ');
+    const label=(text,cls='')=>Object.assign(node('span'),{textContent:text,className:cls});
+    const where=node('div'),name=label(source.name,'rd-key');
+    name.dataset.rdtVerbatim='';name.dir='auto';
+    where.append(name,' · ',['原文行 '+ref.line,'字节偏移 '+ref.start,'步 '+row.step,
+      Number.isFinite(rawTime(row)) && rawTime(row)+' fs'].filter(Boolean).join(' · '));
+    const state=node('div');
+    if(row.velocityMatch)state.append(label(matchLabels[row.velocityMatch] ?? matchLabels.unknown),' · ');
+    state.append(label(unitLabels[row.velocityUnitSource] ?? unitLabels.unknown,
+      !unit || unit==='unknown' ? 'rd-caution' : ''));
+    if(unit&&unit!=='unknown')state.append(' · ',label(unit,'rd-key'));
+    const speeds=node('div');speeds.className='output-check-metrics';
+    for(const [text,value] of [['最大原子速率',row.maxSpeed],['RMS 原子速率',Number(row.rmsSpeed.toPrecision(9))]]){
+      const tile=node('div');tile.className='output-check-item';
+      tile.append(label(text),' ',label(value,'output-check-value'));speeds.append(tile);
+    }
+    if(ref.end-ref.start>65536)where.append(' · ',label('仅显示前 64 KiB','rd-caution'));
+    info.className='output-check-note cp2k-speed-reading';
+    info.replaceChildren(where,state,speeds);
     void show();
   }
   return {root,update,reveal,dispose:()=>{doc.defaultView.removeEventListener('rdt-language-change',renderPair);revision++;energyTicket++;}};
@@ -230,7 +242,13 @@ export function velocityCadencePanel(doc,{saveDat,locate}) {
     finally {if (active===snapshot) save.disabled=false;}
   });
   status.setAttribute('role','status');root.hidden=true;
-  head.append(el('strong','速度采样间隔核验'),save);
+  const cadenceTip=doc.defaultView.rdtReading?.hint('间隔判据',[
+    '仅核对段内相邻记录，不外推首尾。疑缺不等于丢帧。',
+    'Only adjacent records within the same segment are compared. No extrapolation at either end. A suspected gap does not prove frame loss.'
+  ]);
+  head.append(el('strong','速度采样间隔核验'));
+  if(cadenceTip)head.append(cadenceTip);
+  head.append(save);
   actions.append(back,page,next);
   details.append(title,scroll,actions);details.addEventListener('toggle',renderPage);
   escapeDetails(details,()=>title);
@@ -283,9 +301,10 @@ export function velocityCadencePanel(doc,{saveDat,locate}) {
       evidence.velocityUnit && evidence.velocityUnit!=='unknown' ? ' '+evidence.velocityUnit : '');
     const addLast=report.anomalies.filter(item=>item.reason==='addLast').length;
     const planMD=plan?.each?.filter(item=>item.kind==='MD').map(item=>item.steps).join(' / ');
-    for (const [label,value] of [['计划步距 (MD)',planMD || '—'],['实读主步距',report.observed],['完整帧数',rows.length],
-      ['异常间隔数',report.anomalies.length-addLast],['疑缺区间数',report.missingWindows],['疑缺点数',report.missingPoints]]) {
+    for (const [label,value,attention] of [['计划步距 (MD)',planMD || '—'],['实读主步距',report.observed],['完整帧数',rows.length],
+      ['异常间隔数',report.anomalies.length-addLast,true],['疑缺区间数',report.missingWindows,true],['疑缺点数',report.missingPoints,true]]) {
       const tile=el('div','','output-check-item');
+      if(attention&&value>0)tile.dataset.attention='true';
       tile.append(el('span',label,'output-check-note'),el('strong',value ?? '—','output-check-value'));metrics.append(tile);
     }
     result.className=report.reason==='ok' ? 'output-check-note' : 'output-check-warning';
@@ -302,7 +321,7 @@ export function velocityCadencePanel(doc,{saveDat,locate}) {
       pairs.append(el('span',matchLabels[code] ?? matchLabels.unknown),' '+count);
     }
     if (evidence.fileUnitConflict) warnings.append(el('p','全文件单位存在冲突，所选段单独核对。','output-check-warning'));
-    warnings.append(el('span','仅核对段内相邻记录，不外推首尾。疑缺不等于丢帧。'));
+    if(!cadenceTip||report.missingPoints)warnings.append(el('span','仅核对段内相邻记录，不外推首尾。疑缺不等于丢帧。'));
     details.hidden=!report.anomalies.length;
     if (details.hidden) details.open=false;
     else if (details.open) renderPage();

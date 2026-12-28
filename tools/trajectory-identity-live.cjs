@@ -18,7 +18,7 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
     (flag?'id element x y z\n3 O 4 0 0\n2 H 1 0 0\n1 O 0 0 0\n':'element x y z\nO 4 0 0\nH 1 0 0\nO 0 0 0\n')).join('');
    q.worker=structureWorker();const {request}=q.worker;
    const format='lammps-dump',info=await request('open',{format,text});
-   q.close=mountWorkbench(host,{path:'same-order.dump',initialFocus:'events',onClose(){},offline:true,
+   q.close=mountWorkbench(host,{path:'same-order.dump',initialFocus:{kind:'catalog',featureId:'events'},onClose(){},offline:true,
        source:{format,count:info.count,trajectory:true,
          getLammpsSegments:()=>request('lammpsSegments'),
          computePaths:(settings,lammpsSettings,progress)=>request('paths',{settings,lammpsSettings},progress),

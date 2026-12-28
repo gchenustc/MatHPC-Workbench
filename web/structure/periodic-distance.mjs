@@ -15,6 +15,14 @@ const MAX_ENUMERATED = 2048;
 // Keep this local to coordination, not general bond/geometry tolerances.
 export const coordinationLimit = radius => Math.min(Number.MAX_VALUE, radius * (1 + 8 * Number.EPSILON));
 
+// Grid keys use coordinates relative to the first site. With a large
+// common translation two decimal endpoints exactly one cutoff apart can
+// straddle *two* bucket boundaries before the exact solver sees them.
+// Pad the candidate search only. The measured radius never changes.
+export function coordinationSearchRadius(radius,magnitude) {
+  return Math.min(Number.MAX_VALUE,radius+Math.max(1e-10*radius,128*Number.EPSILON*magnitude));
+}
+
 // For example, 33.94465 * 1e14 lands exactly halfway between two integers.
 // Math.round chooses the upper one; try the lower only if it round-trips.
 function gridUnits(value,scale) {

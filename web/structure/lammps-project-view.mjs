@@ -1,6 +1,12 @@
 import {inputEnergy} from './input-energy.mjs';
+import {revealSetting} from './input-settings.mjs';
+import {bindTaskPicker,taskOptions} from './calculation-task-picker.mjs';
+import {lammpsTaskSections,lammpsTaskVariants} from './lammps-input-picker.mjs';
 import {parseBuildHelp} from './lammps-build-profile.mjs';
-import {mountWorkflow} from './lammps-workflow-view.mjs';
+import {drawFields,drawHelp,initializesVelocity,requiresOptIn,velocityOrigin} from './lammps-velocity.mjs';
+import {hasFrameVelocities,velocityClockConflict} from './potential-velocity.mjs';
+import {mountWorkflow,resumeNotes} from './lammps-workflow-view.mjs';
+import {workflowFromSingle} from './lammps-workflow-import.mjs';
 import {exchanges,isDynamics,kinds} from './lammps-workflow.mjs';
 import {workflowLessons} from './lammps-workflow-lessons.mjs';
 import {analyticPairs,interfacePairs,solidStyles,usesPPPM,pairPackage} from './lammps-potentials.mjs';
@@ -11,6 +17,7 @@ import * as guide from './input-guide.mjs';
 import * as lammps from './lammps-project.mjs';
 import {classifyInputTaskSystem,mountInputTaskWizard} from './input-task-wizard.mjs';
 import {mountInputPackageSummary} from './input-package-summary.mjs';
+import {mountParameterPolicy} from './input-parameter-policy.mjs';
 import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
 
 // LAMMPS units and fix n(h): damping times are times, not step counts.
@@ -218,7 +225,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     const ui=researchUI(doc),{win,tr,dialog,el,btn,ref,row,input,select,field}=ui;
     const name=String(source).split(/[\\/]/).pop();
     const initialUnits=initialInput?.units??(Object.hasOwn(scales,frame.sourceUnits)?frame.sourceUnits:'metal');
-    const anyVelocities=frame.atoms.some(atom=>atom.velocity!=null);
+    const anyVelocities=hasFrameVelocities(frame),velocitySource=velocityOrigin(frame);
     const defaults={...writer.lammpsDefaults(initialInput?.job??'minimize',initialUnits),...initialInput};
     const {panel,main,actions,signal}=dialog('sc-lammps','','');
     const form=el('section','rs-card sc-box sc-form'),preview=el('section','rs-card sc-box sc-code');
@@ -238,6 +245,10 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     const button=(key,title,action,cls='plain')=>label(btn('','lg-'+key,action,cls),title);
     const note=title=>label(el('p','rs-sub'),title);
     const section=(...items)=>{const root=el('div','sc-box');root.append(...items);return root;};
+    const fold=(key,title,...items)=>{
+        const root=el('details','sc-box ig-task-fold');root.dataset.taskFold=key;
+        root.append(label(el('summary'),title),...items);return root;
+    };
     const val=k=>controls[k].value;
     const measure=(title,unit)=>()=>title()+' ('+unit(scales[units])+')';
     function version(){
@@ -273,13 +284,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     function toggle(key,title){
         return entry(key,title,input('checkbox','lg-'+key,{checked:defaults[key]}));
     }
-    const jobNames={
-        minimize:copy('能量最小化','Minimization'),nve:copy('分子动力学 · NVE','Dynamics · NVE'),
-        nvt:copy('恒温 · NVT','Thermostat · NVT'),npt:copy('等温等压 · NPT','Isothermal–isobaric · NPT'),
-        run0:copy('单点检查 · run 0','Single point · run 0')
-    };
-    const job=menu('job',copy('计算任务','Calculation'),writer.lammpsJobs.map(k=>[k,jobNames[k]||k]));
+    const jobNames=new Map(taskOptions(lammpsTaskSections,lammpsTaskVariants).map(([id,zh,en])=>[id,copy(zh,en)]));
+    const job=menu('job',copy('计算任务','Calculation'),writer.lammpsJobs.map(k=>[k,jobNames.get(k)||k]));
     controls.job.autofocus=true;
+    const jobPicker=bindTaskPicker(ui,controls.job,{prefix:'lammps',title:['LAMMPS 计算任务','LAMMPS calculations'],
+        sections:lammpsTaskSections,variants:lammpsTaskVariants});
     const unitField=menu('units',copy('单位制','Units'),[
         ['metal','metal · ps, bar'],['real','real · fs, atm'],['lj',copy('lj · 约化','lj · reduced')]
     ],initialUnits);
@@ -290,11 +299,22 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         if(restoreUnits!==null)unitBox.append(el('p','',(restoreUnits?
             tr('已恢复该单位制的参数。','Restored settings for this style. '):
             tr('已载入该单位制的起始参数。','Loaded starting values for this style. '))+
-            tr('不自动换算。请核对质量、速度和势文件。','No automatic conversion. Check masses, velocities and potential files.')));
-        if(anyVelocities)unitBox.append(el('p','',
-            tr('源速度单位制','Source velocity style')+' · '+(frame.sourceUnits||tr('未知','unknown'))+
-            tr('，目标速度单位 ','. Target velocity unit ')+scales[units].velocity));
+            tr('质量和势参数不换算。','Masses and potential parameters are not rescaled.')));
+        if(frame.unreadVelocity||frame.velocityUnitSource==='conflict'||velocityClockConflict(frame))
+            unitBox.append(el('p','is-error',tr('源速度不完整或单位冲突，请核对文件。','Incomplete or conflicting source velocities. Check the file.')));
+        else if(anyVelocities)unitBox.append(velocityNote);
     });
+    const velocityNote=el('p','');
+    function updateVelocityNote(md,mode){
+        const origin=frame.cp2kVelocityUnit||frame.velocityUnit||frame.sourceUnits||tr('未知','unknown');
+        const unit=({'angstrom/fs':'Å/fs','angstrom/ps':'Å/ps','direct/step':'Direct/step'})[origin]||origin;
+        const action=!md?'':initializesVelocity(mode,anyVelocities,velocitySource)?
+            tr('重新赋速','Reinitialize'):units==='lj'?tr('请核对约化标度','Check reduced units'):
+            mode==='convert'?tr('换算并沿用','Convert and use'):tr('保留原速度','Keep input velocities');
+        const source=requiresOptIn(velocitySource)?velocitySource.toUpperCase()+' ':'';
+        velocityNote.textContent=[tr('源速度','Source velocity')+' · '+source+unit,
+            tr('目标','Target')+' · '+scales[units].velocity,action].filter(Boolean).join('  /  ');
+    }
     const axes=['x','y','z'];
     const boundaries=axes.map((axis,i)=>menu(axis,axis.toUpperCase(),[
         ['p',copy('p · 周期','p · Periodic')],['f',copy('f · 固定','f · Fixed')],
@@ -345,10 +365,10 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         row(...boundaries),typeList,
         literal('masses',measure(copy('按类型填质量','Masses by type'),u=>u.mass),'',100000),row(massHint),
         note(copy('留空时使用结构已有的质量。若缺少质量，请按类型编号顺序空格分隔填写；采用参考值前须核对同位素和力场。','Leave blank to use existing masses. Supply missing values in type order, separated by spaces. Check isotopes and force-field masses before using hints.')),
-        heading(copy('目标程序','Target executable'),copy('编译包不代表已加载外部插件。','A compiled package does not prove an external plugin has loaded.')),
+        fold('version',copy('版本与模块','Build settings'),
         row(literal('version',copy('发行日期','Release date'),'22Jul2025',32),literal('packages',copy('可用编译包','Installed packages'),'MANYBODY MOLECULE',4096)),
         note(copy('按目标程序 lmp -help 填日期和包名。留空代表未核实，确认无编译包才填 none。目标为 30Sep2026 或更新时，主算和续算日志会记录单位制与维数，轨迹首帧会标注单位制。',
-            'Use the date and packages from lmp -help. Leave unverified fields blank. Enter none only for a known empty package list. For targets from 30Sep2026, both logs record units and dimensions and the first dump frame identifies the unit system.')),buildBox);
+            'Use the date and packages from lmp -help. Leave unverified fields blank. Enter none only for a known empty package list. For targets from 30Sep2026, both logs record units and dimensions and the first dump frame identifies the unit system.')),buildBox));
     const pairs=lammps.lammpsPairs;
     const standard=copy('参考 22Jul2025 Update 4 · 内置命令，请对照目标构建。','Reference: 22Jul2025 Update 4 · built-in commands. Check the target build.');
     const pairTip=()=>val('pair')+' · '+(usesPPPM(val('pair'))?
@@ -500,25 +520,27 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         row(menu('minStyle',copy('最小化算法','Minimizer'),[
             ['cg',copy('cg · 共轭梯度','cg · conjugate gradient')],['sd',copy('sd · 最速下降','sd · steepest descent')],
             ['fire','FIRE'],['quickmin','quickmin']]),number('minDt',measure(copy('最小化步长','Minimizer timestep'),u=>u.time))),
-        row(toggle('limitMove',copy('限制最大位移','Limit displacement')),number('minDmax',measure(()=> 'dmax',u=>u.length))),
         row(number('etol',copy('相对能量容差','Relative energy tolerance')),number('ftol',measure(copy('力容差','Force tolerance'),u=>u.force))),
-        row(number('maxiter',copy('最大迭代数','Iteration limit'),true),number('maxeval',copy('最大力计算次数','Force evaluation limit'),true)),box);
+        row(number('maxiter',copy('最大迭代数','Iteration limit'),true),number('maxeval',copy('最大力计算次数','Force evaluation limit'),true)),
+        fold('box',copy('优化细节','Minimizer settings'),
+            row(toggle('limitMove',copy('限制最大位移','Limit displacement')),number('minDmax',measure(()=> 'dmax',u=>u.length))),box));
     const langevinSettings=section(
         number('langevinDamp',measure(copy('热浴阻尼时间','Bath damping time'),u=>u.time)),
         row(number('langevinSeed',copy('热浴种子','Bath seed'),true),
             number('langevinContinueSeed',copy('续算热浴种子','Next bath seed'),true)),
         note(copy('NVE 在此只负责积分，体系与热浴交换能量。随机状态不保存在重启文件中。','NVE integrates; energy is exchanged with the bath. RNG state is not saved in a restart.')));
-    const pressureSettings=section(
+    const pressureControl=section(
         menu('pressureMode',copy('法向控压','Normal pressure control'),[
             ['iso',copy('iso · 三轴耦合','iso · coupled axes')],
             ['aniso',copy('aniso · 独立盒长，同一目标','aniso · independent lengths, one target')],
             ['xyz',copy('x / y / z · 分轴目标','x / y / z · separate targets')]]),
         toggle('pressureRamp',copy('线性改变目标压力','Ramp the target pressure')),
+        number('pdamp',measure(()=> 'Pdamp',u=>u.time)));
+    const pressureSettings=section(
         row(number('pressure',measure(()=> (val('pressureMode')==='xyz'?'X · ':'')+(controls.pressureRamp.checked?tr('起始压力','Start pressure'):tr('目标压力','Target pressure')),u=>u.pressure)),
             number('endPressure',measure(()=> (val('pressureMode')==='xyz'?'X · ':'')+tr('终点压力','End pressure'),u=>u.pressure))),
         ...['Y','Z'].map(axis=>row(number('pressure'+axis,measure(()=>axis+' · '+(controls.pressureRamp.checked?tr('起始压力','Start pressure'):tr('目标压力','Target pressure')),u=>u.pressure)),
-            number('endPressure'+axis,measure(()=>axis+' · '+tr('终点压力','End pressure'),u=>u.pressure)))),
-        number('pdamp',measure(()=> 'Pdamp',u=>u.time)));
+            number('endPressure'+axis,measure(()=>axis+' · '+tr('终点压力','End pressure'),u=>u.pressure)))));
     const shakeSettings=section(
         row(number('shakeTolerance',copy('键约束容差','Bond constraint tolerance')),
             number('shakeIterations',copy('约束最大迭代数','Constraint iteration limit'),true)),
@@ -542,23 +564,33 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         note(copy('输出预段累计时间和当前 dt；随后恢复固定时步。与 NVT 预段互斥。','Record elapsed time and dt, then restore fixed dt. Cannot be combined with NVT equilibration.')));
     const adapt=section(marked(heading(copy('自适应时步预处理','Adaptive-timestep preprocessing'),standard),'adaptive-heading'),
         toggle('adaptiveEnabled',copy('在固定步生产前运行自适应预段','Use an adaptive stage before fixed-step production')),adaptSettings);
-    const dynamics=section(
-        heading(copy('积分与系综','Integration & ensemble'),copy('基础积分样式。等压模板要求三个控压方向均为周期边界。','Core integration styles. Isotropic NPT requires all three axes to be periodic.')),
-        row(number('dt',measure(copy('时间步长','Time step'),u=>u.time)),number('steps',copy('积分步数','Steps'),true)),
-        menu('velocity',copy('初始速度','Initial velocities'),[['auto',copy('自动：无速度时生成，已有时保留','Auto: create if absent, otherwise keep')],['keep',copy('保留已有速度','Keep existing')],['create',copy('重新生成速度','Create new')]]),
+    const drawFieldsPanel=fold('draw',copy('分布与动量','Distribution & momentum'),
+        ...drawFields.map(([key,name,items])=>items?
+            menu(key,copy(...name),items.map(([id,pair])=>[id,copy(...pair)])):toggle(key,copy(...name))),
+        note(copy(...drawHelp)));
+    const initialMotion=fold('initial',copy('初始速度','Initial velocities'),
+        menu('velocity',copy('初始速度','Initial velocities'),[['auto',requiresOptIn(velocitySource)?copy('自动 · 重新赋速','Auto · reinitialize'):copy('自动：无速度时生成，已有时保留','Auto: create if absent, otherwise keep')],['keep',copy('保留已有速度','Keep existing')],
+            ...(anyVelocities?[['convert',copy('换算并沿用','Convert and use')]]:[]),['create',copy('重新生成速度','Create new')]]),
+        number('seed',copy('随机种子','Random seed'),true),drawFieldsPanel);
+    const bathControl=fold('bath',()=>val('job')==='npt'?tr('温压控制','Thermostat and barostat'):tr('温度控制','Thermostat'),
         toggle('langevin',copy('NVE 积分叠加 Langevin 热浴','Add a Langevin bath to NVE integration')),
-        row(number('temperature',measure(copy('初始温度','Initial temperature'),u=>u.temp)),number('endTemperature',measure(copy('目标温度','Target temperature'),u=>u.temp))),
-        row(number('seed',copy('随机种子','Random seed'),true),number('tdamp',measure(()=> 'Tdamp',u=>u.time))),
-        langevinSettings,pressureSettings,shake,equil,adapt);
+        number('tdamp',measure(()=> 'Tdamp',u=>u.time)),langevinSettings,pressureControl);
+    const constraints=fold('constraints',copy('约束','Constraints'),shake);
+    const preparation=fold('prepare',copy('预处理','Preparation'),equil,adapt);
+    const dynamics=section(
+        row(number('dt',measure(copy('时间步长','Time step'),u=>u.time)),number('steps',copy('积分步数','Steps'),true)),
+        row(number('temperature',measure(()=>val('job')==='nve'&&!controls.langevin.checked?tr('初速温度','Velocity temperature'):tr('起始温度','Start temperature'),u=>u.temp)),
+            number('endTemperature',measure(copy('终止温度','End temperature'),u=>u.temp))),
+        pressureSettings,initialMotion,bathControl,constraints,preparation);
     const damping=marked(el('p','rs-sub'),'damping');
     const retime=button('retime',copy('应用阻尼起点','Use damping estimates'),()=>{
         const dt=controls.dt.valueAsNumber;
         if(!(dt>0&&Number.isFinite(dt*1000)))return;
-        controls.tdamp.value=nice(100*dt);
-        if(val('job')==='npt')controls.pdamp.value=nice(1000*dt);
+        if(policy.write('tdamp',nice(100*dt),'damping'))controls.tdamp.value=nice(100*dt);
+        if(val('job')==='npt'&&policy.write('pdamp',nice(1000*dt),'damping'))controls.pdamp.value=nice(1000*dt);
         edit();
     });
-    dynamics.append(damping,row(retime));
+    bathControl.append(damping,row(retime));
     const single=note(copy('run 0 计算当前构型的能量与力，不推进时间。','run 0 evaluates the current configuration without advancing time.'));
     const checkpoints=note(copy('轨迹间隔设为正整数后可选坐标、速度和力。轨迹或重启间隔为 0 时关闭对应输出。启用重启后，ZIP 另含续算脚本。','Set a positive trajectory interval to choose coordinates, velocities and forces. Set trajectory or restart to 0 to disable it. Enabling restart adds a continuation script to the ZIP.'));
     const thermoOptions=el('div','ig-output-group');
@@ -618,17 +650,18 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             'Write x, y, z and total correlation with the segment’s initial velocities. Values are unnormalized, without COM subtraction or integration.')));
     const vacf=section(vacfHeading,toggle('vacfEnabled',copy('输出运行时 VACF','Write runtime VACF')),vacfSettings);
     for(const key of ['boxRelax','densityEnabled','msdEnabled','vacfEnabled'])controls[key].setAttribute('data-lmp-field',key);
+    const advancedRun=fold('analysis',copy('分析输出','Analysis outputs'),density,heat,rdf,msd,vacf);
     const simpleRun=section(single,minimize,dynamics,
         heading(copy('输出间隔（步）','Output intervals (steps)'),copy('使用基础 thermo、dump 与 restart 命令。','Uses built-in thermo, dump and restart commands.')),
-        row(number('thermo',copy('热力学','Thermo'),true),number('dump',copy('轨迹','Trajectory'),true),number('restart',copy('重启','Restart'),true)),checkpoints,
-        thermoOptions,dumpOptions,density,heat,rdf,msd,vacf);
+        row(number('thermo',copy('热力学','Thermo'),true),number('dump',copy('轨迹','Trajectory'),true),number('restart',copy('重启','Restart'),true)),
+        fold('columns',copy('输出内容','Output fields'),checkpoints,thermoOptions,dumpOptions),advancedRun);
     const run=section(simpleRun);
     const learn=section();
     const pages=[
         ['structure',copy('结构与版本','Structure & version'),structure],
         ['force',copy('力场','Force field'),force],
         ['run',()=>workflowMode?tr('阶段与输出','Stages & output'):tr('计算与输出','Run & output'),run],
-        ['learn',copy('参数教学','Parameter guide'),learn]
+        ['learn',copy('其他','More'),learn]
     ];
     const profile={
         engine:'lammps',
@@ -676,15 +709,21 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     const fileField=field('',file);label(fileField.firstElementChild,copy('预览文件','Preview file'));
     const meta=marked(el('span','rs-sub'),'meta'),warnings=marked(el('ul','sc-tips'),'warnings');
     const plan=marked(el('section','ig-output-summary'),'output-plan');
+    let resumeExpanded=false;
     const delivery=marked(el('p','rs-note'),'delivery');delivery.setAttribute('role','status');
     const save=button('save',copy('保存项目 ZIP','Save project ZIP'),send,'primary');
     actions.prepend(inputEnergy({doc,owner:panel,getFrame:()=>frame,save:analysisSave,getUnitStyle:()=>units}),save);
-    const reset=button('reset',copy('重置参数','Reset settings'),()=>{
+    const reset=button('reset',()=>workflowMode?tr('重置流程','Reset workflow'):tr('重置参数','Reset settings'),()=>{
+        // The two editors share the source frame, force field and boundaries.
+        // Resetting a workflow must not replace the hidden single-job draft.
+        if(workflowMode){composer.reset();edit();return;}
         restoreUnits=null;
+        controls.velocityPotim.value='';
         const start=writer.lammpsDefaults(val('job'),units);
         for(const [key,value] of Object.entries(start)){
             const node=controls[key];
-            if(node&&!['units','job','version','packages'].includes(key)){
+            if(node&&!['units','job','version','packages'].includes(key)&&!policy.locked(key)){
+                policy.mark(key,value,'default');
                 if(node.type==='checkbox')node.checked=value;
                 else node.value=value;
             }
@@ -692,7 +731,6 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         axes.forEach((a,i)=>controls[a].value=frame.pbc?.[i]===false?'f':'p');
         for(const pair of pairs)pairProfiles.delete(units+'|'+pair);
         activePair=start.pair;
-        if(workflowMode)composer.reset();
         refreshLabels();
         edit();
     });
@@ -705,10 +743,28 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     modes.append(singleMode,flowMode);
     const modeRow=el('div','lw-mode-row');
     modeRow.append(modes,unitField);
-    composer=mountWorkflow({ui,units:()=>units,scales:()=>scales[units],selectedCount:selected.length,onEdit:edit,
+    composer=mountWorkflow({ui,anyVelocities,velocitySource,units:()=>units,scales:()=>scales[units],selectedCount:selected.length,onEdit:edit,
         onReveal:()=>tabs.select(2),onPreview:previewStage});
+    const transfer=button('to-workflow',copy('用本项创建组合','Start workflow from this job'),previewTransfer);
+    const review=marked(el('div','lw-stack lw-transfer'),'transfer');
+    review.hidden=true;review.tabIndex=-1;review.id=status.id+'-workflow';
+    transfer.setAttribute('aria-controls',review.id);
+    transfer.setAttribute('aria-expanded','false');
+    review.setAttribute('role','group');
+    review.addEventListener('keydown',event=>{
+        if(event.key==='Escape'){
+            event.stopPropagation();event.preventDefault();closeTransfer(true);
+        }
+    });
+    simpleRun.prepend(row(transfer),review);
     run.append(composer.root);
-    form.prepend(modeRow,unitBox,job,wizardSlot,recipeSlot);
+    // A VASP source clock belongs to this frame, never to a reusable recipe.
+    const sourceClock=entry('velocityPotim',copy('原始 POTIM (fs)','Source POTIM (fs)'),
+        input('number','lg-velocityPotim',{value:'',min:0,step:'any'}));
+    labels.push(()=>{controls.velocityPotim.placeholder=tr('源文件步长','Original time step');});
+    const taskRow=el('div','calc-task-row');taskRow.append(job,jobPicker.detail);
+    form.prepend(modeRow,unitBox,taskRow);
+    learn.prepend(wizardSlot,recipeSlot);
     function switchMode(on){
         if(on===workflowMode)return;
         workflowMode=on;selectedFile='in.workbench';
@@ -716,8 +772,58 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         refreshLabels();edit();tabs.select(2);form.scrollTop=0;
         if(main.scrollTop)main.scrollTop=0;
     }
-    function previewStage(index,focus){
+    function closeTransfer(refocus=false){
+        review.hidden=true;review.replaceChildren();
+        transfer.setAttribute('aria-expanded','false');
+        if(refocus)transfer.focus();
+    }
+    function previewTransfer(){
+        if(!review.hidden)return closeTransfer(true);
+        if(workflowMode||!project)return;
+        const source=project;
+        const actions=el('div','lw-actions');
+        const caption=el('strong');
+        caption.id=review.id+'-title';review.setAttribute('aria-labelledby',caption.id);
+        review.append(caption);
+        try{
+            const {workflow,notices}=workflowFromSingle(settings(),frame);
+            const [s]=workflow.stages;
+            const before=composer.value.stages.length;
+            caption.textContent=tr('第 1 段','Stage 1')+' · '+tr(...kinds[s.kind])+
+                (isDynamics(s.kind)?' · '+s.steps+tr(' 步',' steps')+' · '+nice(s.steps*s.dt)+' '+scales[units].time:'');
+            review.append(el('p','lw-note',tr('将替换 '+units+' 的 '+before+' 段组合草稿，可撤销。单项参数保留，力场与边界共用。',
+                'Replaces the '+units+' workflow ('+before+' stages). You can undo this. The single job stays intact. Both modes share the force field and boundaries.')));
+            if(notices.length){
+                const list=el('ul','lw-note');
+                for(const note of notices)list.append(el('li','',tr(note.zh,note.en)));
+                review.append(list);
+            }
+            actions.append(btn(tr('确认创建','Create workflow'),'lg-confirm-transfer',()=>{
+                if(project!==source||review.hidden||workflowMode)return;
+                composer.replaceWorkflow(workflow);
+                switchMode(true);
+                composer.root.querySelector('[data-rs="lw-stage-0"]')?.focus();
+            },'primary'));
+        }catch(error){
+            caption.textContent=tr('暂不能转为组合','Cannot start this workflow');
+            review.append(el('p','lw-note',display(error)));
+            const key=error.field;
+            if(Object.hasOwn(controls,key))actions.append(btn(tr('前往设置','Go to setting'),'lg-transfer-locate',()=>{
+                closeTransfer();locate(key);
+            },'plain'));
+        }
+        actions.append(btn(tr('取消','Cancel'),'lg-cancel-transfer',()=>closeTransfer(true),'plain'));
+        review.append(actions);review.hidden=false;transfer.setAttribute('aria-expanded','true');
+        review.focus();review.scrollIntoView({block:'nearest'});
+    }
+    function previewStage(index,focus,resume=false){
         const s=flowSchedule?.stages[index];if(!s||!project)return;
+        if(resume){
+            if(!s.resume)return;
+            file.value=s.resume;showFile();
+            if(focus){output.focus();output.setSelectionRange(0,0);}
+            return;
+        }
         file.value='in.workbench';showFile();
         const start=output.value.indexOf('# '+s.prefix+'\n');
         if(start<0)return;
@@ -731,8 +837,10 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     }
     form.append(...pages.map(p=>p[2]),row(reset,jump));
     const fileRow=row(fileField,meta),remedy=marked(el('div','lw-problems'),'remedy');
-    preview.append(fileRow,composer.problemList,remedy,output,plan,warnings,delivery,
-        note(copy('仅保存到本机。ZIP 包含分开的控制脚本与结构数据，不会修改原结构或提交作业。','Local ZIP only. Control scripts and structure data stay separate. No structure edits or job submission.')));
+    preview.append(fileRow,composer.problemList,remedy,output,plan,warnings,delivery);
+    const saveScope=copy('仅保存到本机。ZIP 包含分开的控制脚本与结构数据，不会修改原结构或提交作业。','Local ZIP only. Control scripts and structure data stay separate. No structure edits or job submission.');
+    if(win.rdtReading)win.rdtReading.bind(save,saveScope);
+    else preview.append(note(saveScope));
     main.append(form,preview);
     const snapshot=guide.mountInputSnapshot?.({parent:preview,engine:'lammps',signal,english:()=>ui.english});
     const inventory=mountInputPackageSummary({parent:preview,engine:'lammps',signal,english:()=>ui.english});
@@ -767,8 +875,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             const entries=Object.entries(changes||{});
             if(!entries.length||entries.some(([key,value])=>!recipeKeys.includes(key)||
                 (key==='thermo'?!(Number.isSafeInteger(value)&&value>0):typeof value!=='boolean')))return false;
+            if(!policy.guard(changes))return false;
             try{writer.buildLammpsProject(frame,{...settings(),...changes});}catch{return false;}
             for(const [key,value] of entries){
+                if(policy.locked(key))continue;
+                policy.mark(key,value,'recipe');
                 if(key==='thermo')controls.thermo.value=String(value);
                 else controls[key].checked=value;
             }
@@ -776,6 +887,33 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             return true;
         }
     });
+    const measureName=(zh,en,key)=>()=>tr(zh,en)+' ('+scales[units][key]+')';
+    const pressureName=(axis,end=false)=>()=>{
+        const dir=val('pressureMode')==='xyz'?axis+' · ':'';
+        const desc=end?tr('末压','End P'):controls.pressureRamp.checked?tr('初压','Start P'):tr('压力','Pressure');
+        return dir+desc+' ('+scales[units].pressure+')';
+    };
+    const policy=mountParameterPolicy({parent:preview,engine:'lammps',english:()=>ui.english,signal,controls,
+        fields:{dt:measureName('时间步长','Time step','time'),steps:['积分步数','Steps'],
+            temperature:measureName('初温','Start T','temp'),endTemperature:measureName('末温','End T','temp'),
+            tdamp:measureName('温浴','Tdamp','time'),pdamp:measureName('压浴','Pdamp','time'),
+            seed:['赋速种子','Velocity seed'],langevinDamp:measureName('热浴阻尼','Bath time','time'),
+            langevinSeed:['热浴种子','Bath seed'],langevinContinueSeed:['续算热浴种子','Restart bath seed'],
+            pressure:pressureName('X'),pressureY:pressureName('Y'),pressureZ:pressureName('Z'),
+            endPressure:pressureName('X',true),endPressureY:pressureName('Y',true),endPressureZ:pressureName('Z',true),
+            ftol:measureName('力容差','Force tolerance','force'),
+            thermo:['热力学间隔','Thermo stride'],dump:['轨迹间隔','Dump stride'],restart:['重启间隔','Restart stride']},
+        scope:key=>perUnit.includes(key)?units:'',
+        initial:key=>Object.hasOwn(initialInput??{},key)&&(!perUnit.includes(key)||units===initialUnits),
+        visible:key=>{
+            if(workflowMode||fields[key].hidden)return false;
+            if(key==='thermo')return true;
+            if(key==='ftol')return val('job')==='minimize';
+            if(key==='pdamp'||/^(?:pressure|endPressure)[YZ]?$/.test(key))return val('job')==='npt';
+            if(key.startsWith('langevin'))return !langevinSettings.hidden;
+            return ['nvt','nve','npt'].includes(val('job'));
+        }});
+    output.after(policy.panel);
     signal.addEventListener('abort',()=>snapshot?.dispose(),{once:true});
     const title=panel.querySelector('h2');
     title.parentElement.append(diagnostic);
@@ -797,10 +935,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
                 shakeEnabled:'shake',dumpCoords:'coords',equilibrateEnabled:'kind',adaptiveEnabled:'kind'})[key]||key;
             composer.go({stage:composer.index,key:focusKey});return;
         }
-        const target=fields[key]?.hidden?controls.job:controls[key];
+        const target=key==='job'||fields[key]?.hidden?jobPicker.button:controls[key];
         if(!target)return;
         tabs.reveal(target);
-        const visible=target.closest('[hidden]')?controls.job:target;
+        revealSetting(target);
+        const visible=target.closest('[hidden]')?jobPicker.button:target;
         visible.focus();visible.scrollIntoView({block:'nearest'});
     }
     function describeTypes(groups){
@@ -846,11 +985,23 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     }
     function nice(x){return String(Number(x.toPrecision(8)));}
     function layout(){
+        jobPicker.sync();
         panel.classList.toggle('lw-active',workflowMode);
         const job=val('job'),pair=val('pair'),isLJ=pair.startsWith('lj/'),md=['nve','nvt','npt'].includes(job);
         const npt=job==='npt',thermostat=npt||job==='nvt',harmonic=val('bond')==='harmonic';
         const bath=job==='nve'&&controls.langevin.checked,xyz=val('pressureMode')==='xyz',ramp=controls.pressureRamp.checked;
-        const create=val('velocity')==='create'||val('velocity')==='auto'&&!anyVelocities;
+        const create=initializesVelocity(val('velocity'),anyVelocities,velocitySource);
+        const dynamic=workflowMode?composer.value.stages.some(s=>isDynamics(s.kind)):md;
+        const velocity=workflowMode?composer.value.velocity:val('velocity');
+        if(anyVelocities)updateVelocityNote(dynamic,velocity);
+        sourceClock.hidden=frame.velocityUnit!=='direct/step'||!dynamic||velocity!=='convert';
+        if(!sourceClock.hidden){
+            // The original step belongs to the frame. Move the same control
+            // with the active mode, without replacing it while the user types.
+            const anchor=workflowMode?composer.velocityField:fields.velocity;
+            if(anchor&&anchor.nextElementSibling!==sourceClock)anchor.after(sourceClock);
+        }
+        drawFieldsPanel.hidden=!create;
         for(const [key,visible] of Object.entries({
             bondK:harmonic,bondR0:harmonic,endTemperature:thermostat||bath,tdamp:thermostat,
             dump:md,restart:md,seed:create,temperature:thermostat||bath||create,
@@ -861,7 +1012,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         sharedLJ.hidden=val('ljMode')!=='shared';typeLJ.hidden=!sharedLJ.hidden;
         singleMode.setAttribute('aria-pressed',String(!workflowMode));
         flowMode.setAttribute('aria-pressed',String(workflowMode));
-        fields.job.hidden=wizardSlot.hidden=recipeSlot.hidden=simpleRun.hidden=workflowMode;
+        taskRow.hidden=fields.job.hidden=wizardSlot.hidden=recipeSlot.hidden=simpleRun.hidden=workflowMode;
         composer.root.hidden=!workflowMode;
         analytic.hidden=!analyticPairs.includes(pair);
         hybrid.hidden=pair!=='hybrid';
@@ -878,7 +1029,10 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         equilSettings.hidden=!controls.equilibrateEnabled.checked;
         adaptSettings.hidden=!controls.adaptiveEnabled.checked;heatSettings.hidden=!controls.heatEnabled.checked;
         fields.dumpStress.hidden=job!=='nve'&&job!=='nvt';
-        pressureSettings.hidden=!npt;langevinSettings.hidden=!bath;
+        advancedRun.hidden=!md;
+        constraints.hidden=shake.hidden;
+        preparation.hidden=equil.hidden && adapt.hidden;
+        pressureControl.hidden=pressureSettings.hidden=!npt;langevinSettings.hidden=!bath;
         density.hidden=job!=='nve'&&job!=='nvt';densitySettings.hidden=!controls.densityEnabled.checked;
         boxSettings.hidden=!controls.boxRelax.checked;
         fields.boxTargetY.hidden=fields.boxTargetZ.hidden=val('boxMode')!=='axes';
@@ -902,7 +1056,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         v.job=task;
         if(buildProfile)v.buildProfile=buildProfile;
         if(workflowMode){
-            v.workflow=composer.value;
+            v.workflow=composer.outputValue();
             v.selectedIndices=selected;
             for(const key of lammps.singleJobModules)v[key]=false;
             return v;
@@ -971,8 +1125,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         const runtime=group('runtime','预计运行输出 · 不打包','Expected after running · not bundled',
             hint('未实际运行。','No simulation was run.'),
             code((logFiles?.[0]||'log.lammps')+' · '+sampling),code('thermo_style custom '+s.thermoColumns.join(' ')),
-            hint('日志表头示例，实际列名可能不同。可用多步日志绘制热力学曲线。',
-                'Sample log header below; labels may vary. Use multi-step logs for thermo curves.'),code(header));
+            win.rdtReading?.hint(tr('表头示例','Sample header'),
+                tr('实际列名可能不同。可用多步日志绘制热力学曲线。','Column names may vary. Use multi-step logs to plot thermodynamic curves.'))
+                ?? hint('日志表头示例，实际列名可能不同。','Sample log header. Labels may vary.'),code(header));
         if(s.thermoColumns.includes('xy'))runtime.append(
             hint('斜盒的 lx、ly、lz 不一定等于晶格矢量的模长，需结合倾斜量。','For tilted boxes, use tilt factors with lx, ly and lz to determine lattice lengths.'));
         if(s.dump){
@@ -992,14 +1147,23 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
                 '首帧 ITEM: UNITS '+s.dumpFrameUnits+' 标明笛卡尔坐标、盒矢量、速度和力的单位制。',
                 'The first frame uses ITEM: UNITS '+s.dumpFrameUnits+' for Cartesian coordinates, box vectors, velocities and forces.'));
         }else if(!dynamics.hidden)runtime.append(hint('轨迹已关闭，不生成 dump。','Trajectory disabled. No dump will be written.'));
-        if(s.restart)runtime.append(code(s.restartFiles[0]+' · '+interval(s.restart)),
-            code(s.restartFiles.slice(1).join(' · ')),
-            code(logFiles?.[1]||'log.continue.lammps'),
-            hint('请用下方命令续算。显式指定日志名，以免覆盖主算 log.lammps。',
-                'Use this continuation command with a separate log name so it does not overwrite the first segment’s log.lammps.'),
-            code('lmp -log '+(logFiles?.[1]||'log.continue.lammps')+' -in in.continue'),
-            hint('达到间隔才写周期重启文件。完成后用 restart.final 和 in.continue 续算，才会有续算输出。重启文件不是轨迹。',
-                'Periodic restarts require reaching a scheduled step. Continuation outputs require running in.continue with restart.final. Restarts are not trajectories.'));
+        if(s.restart){
+            const {title,notes}=resumeNotes(tr,s,units),time=scales[units].time;
+            const checks=marked(el('details','lw-fold'),'resume-checks'),body=el('div','lw-stack');
+            checks.open=resumeExpanded;
+            checks.append(el('summary','',title),body);
+            body.append(code('restart.final · '+tr('第 '+s.resumeStep+' 步','Step '+s.resumeStep)+' · '+
+                nice(s.resumeTime)+' '+time+' · Δt '+nice(s.resumeDt)+' '+time),
+                ...notes.map(note=>el('p','ig-output-note',note)));
+            if(s.resumeFileProbe)body.append(code(s.resumeFiles.join(' · ')));
+            body.append(hint('周期重启文件按间隔写出，不逐个查重。重启文件不能用作轨迹。',
+                'Periodic restart files follow the interval and are not individually checked. Use a dump for trajectories.'));
+            runtime.append(code(s.restartFiles[0]+' · '+interval(s.restart)),
+                code(s.restartFiles.slice(1).join(' · ')),
+                hint('主算完成后从 restart.final 续算。日志先于检查打开，每次请换新日志名。',
+                    'Resume from restart.final after the main run. Logs open before checks. Use a new log name each time.'),
+                code('lmp -log '+(logFiles?.[1]||'log.continue.lammps')+' -in in.continue'),checks);
+        }
         if(s.shake)runtime.append(code('SHAKE · '+s.shake.clusters+tr(' 组',' clusters')+' · '+s.shake.length+' '+s.shake.lengthUnit));
         if(s.slab)runtime.append(code('PPPM slab '+s.slab.factor),
             hint('两侧初始间隔：'+s.slab.margins.map(nice).join(' / ')+' '+s.slab.lengthUnit+'。必须验证真空与网格收敛。',
@@ -1079,10 +1243,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         return (ui.english?error?.en:error?.zh)||ui.text(error?.message||error?.code||String(error));
     }
     function invalidate(){
+        closeTransfer();transfer.disabled=true;
         snapshot?.update(null);
-        inventory.update(null);
+        inventory.update(null);policy.budget(null);
         flowIssue=flowSchedule=undefined;
-        composer.showIssues([]);
+        composer.setSchedule(null);composer.showIssues([]);
         if(project?.style!==hints?.style&&hints){project=undefined;describeTypes(hints.groups);}
         project=undefined;save.disabled=file.disabled=jump.disabled=true;
         remedy.replaceChildren();remedy.hidden=true;
@@ -1092,6 +1257,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             controls[invalid].removeAttribute('aria-describedby');
         }
         invalid=undefined;goto.hidden=true;
+        resumeExpanded=plan.querySelector('[data-rs="lg-resume-checks"]')?.open??resumeExpanded;
         plan.replaceChildren();plan.hidden=true;
         file.replaceChildren();warnings.replaceChildren();warnings.hidden=true;showFile();
         setNote(status,'');setNote(delivery,'');diagnostic.hidden=true;
@@ -1118,10 +1284,12 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             });
             warnings.hidden=!entries.length;
             flowSchedule=result.outputSchedule?.workflow;
+            composer.setSchedule(flowSchedule,result.warnings);
             project=result;file.disabled=jump.disabled=false;
+            transfer.disabled=workflowMode;
             if(hints&&project.style!==hints.style)describeTypes(hints.groups);
             snapshot?.update(result.files);
-            updateInventory(result);
+            updateInventory(result);policy.budget(result,frame.atoms.length);
             showFile();
             if(typeof api?.archive!=='function'){
                 setNote(status,tr('当前入口只能预览，未启用本机 ZIP 保存。','Preview only. Local ZIP saving is unavailable here.'),true);
@@ -1168,7 +1336,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     }
     function edit(){
         for(const update of equivalents)update();
-        clearTimeout(timer);invalidate();layout();if(!workflowMode){wizard.refresh();recipe.refresh();}
+        clearTimeout(timer);invalidate();layout();policy.refresh();if(!workflowMode){wizard.refresh();recipe.refresh();}
         if(frame.atoms.length<2500)return render();
         setNote(status,tr('正在更新预览…','Updating preview…'));diagnostic.hidden=false;
         timer=setTimeout(()=>{setNote(status,'');diagnostic.hidden=true;render();},200);
@@ -1193,7 +1361,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             if(key==='units')changeUnits();
             if(['pair','potential','elements'].includes(key))controls.modelReady.checked=false;
             if(key==='pair')changePair();
-            if(['units','pair','pressureMode','pressureRamp','boxMode'].includes(key))refreshLabels();
+            if(['units','job','langevin','pair','pressureMode','pressureRamp','boxMode'].includes(key))refreshLabels();
             edit();
         });
     }

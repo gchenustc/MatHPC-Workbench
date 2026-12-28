@@ -36,6 +36,16 @@ test('large plots batch curve strokes and retain gaps and narrow extrema', async
     assert.ok(strokes[0].some(point=>point.y<34),'short positive spike survives pixel reduction');
     assert.ok(strokes[0].some(point=>point.y>232),'short negative spike survives pixel reduction');
     assert.ok(strokes[0].length<2500,'only the pixel envelope is drawn');
+    const arcs=[];
+    context.arc=(x,y,r)=>arcs.push({x,y,r});
+    const plotEvents=points=>paintOutcarPlot(canvas,{rows:points,axis:{label:'Step',value:row=>row.step},
+        curves:[{pointsOnly:true,color:'probe',value:row=>row.y}]});
+    plotEvents([{step:1,y:375},{step:2,y:400},{step:3},{step:4,y:525}]);
+    assert.deepEqual(arcs.map(point=>point.r),[5,5,5]);
+    assert.ok(strokes.at(-1).every(point=>point.kind==='start'),'adjacent rescale events have no connecting line');
+    arcs.length=0;
+    plotEvents(rows.map(row=>row.step%2 ? {step:row.step} : row));
+    assert.ok(arcs.length<1800 && arcs.some(point=>point.y>232),'long runs retain the event envelope including a one-step extreme');
 });
 
 const header = (mode=0,nsw=4) => [
@@ -118,8 +128,8 @@ test('incremental scan releases completed steps, keeps static and restarted MD r
 
 test('a clipped OUTCAR restarted at the same ionic step cannot reuse force, pressure or SCF data',async()=>{
     const {parseOutcar,readOutcarScf,matchOszicar}=await parser();
-    const initial=header(2)+step(1,{md:false}).replace(' LOOP+: cpu time 1.0\n','')
-        .replace(' volume of cell',' aborting loop because EDIFF is reached\n volume of cell');
+    const initial=header(2)+' EDIFF = 1e-6\n'+step(1,{md:false}).replace(' LOOP+: cpu time 1.0\n','')
+        .replace(' volume of cell',' total energy-change (2. order) : 1e-8 ( -2e-8 )\n aborting loop because EDIFF is reached\n volume of cell');
     const restarted=['--- Iteration 1( 1) ---',' free energy TOTEN = -2.4 eV',
         ' FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)',' free energy TOTEN = -2.5 eV',
         ' energy without entropy = -2.5 energy(sigma->0) = -2.5',' LOOP+: cpu time 1.0',''].join('\n');
@@ -151,10 +161,17 @@ test('ISIF=1 ignores tensor columns, and matching OSZICAR fills only verified mi
     assert.equal(outcome.patches[0].data.temperature,284);
     assert.equal(outcome.patches[1].data,undefined);
     assert.equal(output.records[1].companion.conflict,true);
+    const {studyModel}=await import('../web/structure/log-study.mjs');
+    const study=()=>studyModel({engine:'VASP',run:output.runs[0],rows:output.records,fields:['temperature']},(_,en)=>en);
+    const paired=study().read('temperature');
+    assert.deepEqual([...paired.y],[284,NaN]);
+    assert.deepEqual([...paired.oszicarLines],[2,0]);
     const mismatch=matchOszicar(output,'1 T= 5 F= -101 E0= -100.8\r1 T= 3 F= -101 E0= -100.8\r');
     assert.equal(mismatch.patches.length,2);
     assert.equal(output.records[0].supplement,undefined);
     assert.equal(output.records[1].companion,undefined);
+    assert.ok(!study().channels.some(c=>c.id==='temperature'));
+    assert.deepEqual([...paired.y],[284,NaN]);
     const reparsed=matchOszicar(output,'1 T= 285 F= -101 E0= -100.8\r2 T= 286 F= -102 E0= -101.8\r');
     assert.equal(reparsed.patches[0].data.temperature,285);
     assert.equal(reparsed.verified,2);
@@ -325,4 +342,99 @@ if (process.env.RDT_VASP_PUBLIC_FIXTURES) test('public VASP 5.4.4, noncollinear 
     assert.equal(magnet.output.records[0].tables.mx.count,96);
     const soc=await open('pymatgen/tests/files/io/vasp/outputs/OUTCAR.NiO_SOC.gz');
     assert.deepEqual(Object.keys(soc.output.records[0].tables),['force','mx','my','mz']);
+});
+
+test('complete MD block numbering separates nearly identical steps in both directions',async()=>{
+    const {parseOutcar,outcarBatch}=await parser();
+    const {indexedXdatcarSampling,usesIonicNumbers}=await import('../web/structure/vasp-md-evidence.mjs');
+    const {trajectoryStepCandidates,ionicStepCandidates,findVerifiedLink}=await import('../web/structure/vasp-frame-link.mjs');
+    const {openVaspStream}=await import('../web/structure/vasp-stream.mjs');
+    const {parseStructure}=await import('../web/structure/index.mjs');
+    const block=' NBLOCK = 2; KBLOCK = 1   inner block; outer block\n';
+    const text=header()+block+[1,2,3,4].map(n=>step(n)).join('')+timing;
+    const parsed=await parseOutcar(source(text));
+    const [run]=outcarBatch(parsed).runs;
+    assert.equal(run.settings.KBLOCK,1);
+    const head='link\n1\n4 0 0\n0 5 0\n0 0 6\nO H\n1 1\n';
+    const entry=n=>'Direct configuration= '+n+'\n'+(n*.0001)+' 0 0\n0.25 0.2 0.16666667\n';
+    const xd=head+entry(2)+entry(4);
+    const trajectory=parseStructure(xd,'xdatcar');
+    const cached=await openVaspStream(source(xd));
+    const fromCache=await openVaspStream({...source(xd),cached:cached.scan});
+    const expected={count:2,stride:2};
+    for(const s of [trajectory,cached,fromCache])assert.deepEqual(indexedXdatcarSampling(s),expected);
+    assert.ok(usesIonicNumbers(run,expected));
+    const get=n=>trajectory.getFrame(n/2-1);
+    await assert.rejects(findVerifiedLink(ionicStepCandidates(2,2),get(2),get),/多个/);
+    await assert.rejects(findVerifiedLink(trajectoryStepCandidates(4,2),get(4),get),/多个/);
+    for(const n of [2,4]){
+        assert.equal(await findVerifiedLink(ionicStepCandidates(n,2,run,expected),get(n),get),n);
+        assert.equal(await findVerifiedLink(trajectoryStepCandidates(n,2,run,expected),get(n),get),n);
+    }
+    assert.deepEqual(trajectoryStepCandidates(3,2,run,expected),[]);
+    assert.deepEqual(ionicStepCandidates(3,2,run,expected),[]);
+    assert.deepEqual(ionicStepCandidates(6,2,run,expected),[]);
+    const other=get(2);
+    other.atoms[0].position[0]+=.1;
+    await assert.rejects(findVerifiedLink(ionicStepCandidates(2,2,run,expected),other,get),/未匹配/);
+    const extended=xd+entry(6);
+    const appended=await openVaspStream({...source(extended),resume:cached.scan});
+    assert.deepEqual(indexedXdatcarSampling(appended),{count:3,stride:2});
+    assert.equal(usesIonicNumbers(run,indexedXdatcarSampling(appended)),false);
+    for(const labels of [[1,2],[2],[2,6],[2,4,2],[2,2],[4,2],[0,2,4]]){
+        const candidate=parseStructure(head+labels.map(entry).join(''),'xdatcar');
+        assert.equal(indexedXdatcarSampling(candidate),undefined,labels.join(','));
+    }
+    for(const patch of [{indexing:true},{indexError:'truncated'},{warnings:['incomplete']}]){
+        assert.equal(indexedXdatcarSampling({...trajectory,...patch}),undefined);
+    }
+    for(const patch of [{finished:false},{partial:true},{failed:true},{missingSteps:1},{count:3},{kind:'static'},
+        {conflictingHeader:true},{settings:{...run.settings,KBLOCK:3}},{settings:{...run.settings,NBLOCK:1}}]){
+        assert.equal(usesIonicNumbers({...run,...patch},expected),false,JSON.stringify(patch));
+    }
+    const wrongHeader=outcarBatch(await parseOutcar(source(text.replace(block,block+' NBLOCK = 1; NBLOCK = 2\n')))).runs[0];
+    assert.ok(wrongHeader.conflictingMdHeader);
+    assert.equal(usesIonicNumbers(wrongHeader,expected),false);
+    const offset=outcarBatch(await parseOutcar(source(header()+block+[2,3,4,5].map(n=>step(n)).join('')+timing))).runs[0];
+    assert.equal(offset.missingSteps,0);
+    assert.ok(offset.irregularSteps);
+    assert.equal(usesIonicNumbers(offset,expected),false);
+    const clipped=outcarBatch(await parseOutcar(source(header()+block+step(1)+step(4)+timing))).runs[0];
+    assert.deepEqual(ionicStepCandidates(2,2,clipped,expected),[2,4]);
+    assert.deepEqual(trajectoryStepCandidates(4,2,clipped,expected),[4,2]);
+});
+
+test('rescale targets are sparse and use the original whole run even after a range selection',async()=>{
+    const {parseOutcar,outcarBatch}=await parser();
+    const {rescaleSchedule,constantReferenceK,rescaleEvent,rescaleDat}=await import('../web/structure/vasp-md-evidence.mjs');
+    const {outcarDat,getAxis}=await import('../web/structure/vasp-output-series.mjs');
+    const input=header().replace('TEEND = 300.0','TEEND = 600.0')+' NBLOCK = 2; KBLOCK = 1; SMASS = -1\n';
+    const text=input+step(1,{temperature:375})+step(2,{temperature:375.02})+step(3,{temperature:null})+step(4,{temperature:524.97})+timing;
+    const {runs:[run],records:rows}=outcarBatch(await parseOutcar(source(text)));
+    const plan=rescaleSchedule(run);
+    assert.ok(plan);
+    assert.deepEqual([0,1,2,3,4,5,1.5,NaN].map(i=>plan.target(i)),[undefined,375,undefined,525,undefined,undefined,undefined,undefined]);
+    assert.equal(constantReferenceK(run),undefined);
+    assert.equal(rescaleEvent(plan,rows,2),undefined);
+    assert.deepEqual(rescaleEvent(plan,rows,0),{step:1,planned:2,target:375,actual:375,source:'OUTCAR'});
+    assert.equal(rescaleDat(plan,rows).split('\n')[2],'3\t525\t\t\t4');
+    rows[2].supplement={temperature:525.1};
+    assert.equal(rescaleDat(plan,rows).split('\n')[2],'3\t525\t525.1\tOSZICAR\t4');
+    rows[0].supplement={temperature:555};
+    assert.equal(rescaleDat(plan,rows).split('\n')[1],'1\t375\t375\tOUTCAR\t2');
+    assert.throws(()=>rescaleDat(plan,rows.slice(1)),/变化/);
+    assert.equal(outcarDat(rows.slice(1),getAxis(run,'step',1),
+        [{key:'temperatureRescale',unit:'K',value:row=>plan.target(row.step)}]),
+        'ionic_step\testimated_rescale_target_K\n2\t\n3\t525\n4\t\n');
+    const withSettings=changes=>({...run,settings:{...run.settings,...changes}});
+    for(const changes of [{SMASS:-3},{SMASS:-2},{SMASS:0},{MDALGO:2},{ISIF:3},{TEBEG:NaN},{TEEND:-1},{KBLOCK:undefined},{KBLOCK:0}])
+        assert.equal(rescaleSchedule(withSettings(changes)),undefined,JSON.stringify(changes));
+    for (const changes of [{version:'6.5.0'},{partial:true},{failed:true},{finished:false},{count:3},{conflictingMdHeader:true}])
+        assert.equal(rescaleSchedule({...run,...changes}),undefined);
+    for(const SMASS of [-1,-2,-3])assert.equal(constantReferenceK(withSettings({SMASS,TEEND:300})),undefined);
+    assert.equal(constantReferenceK(withSettings({SMASS:0,TEEND:300})),300);
+    const cooling=rescaleSchedule(withSettings({TEBEG:600,TEEND:300,NBLOCK:1}));
+    assert.deepEqual(rows.map(row=>cooling.target(row.step)),[525,450,375,300]);
+    const uniform=rescaleSchedule(withSettings({TEEND:300,NBLOCK:4}));
+    assert.deepEqual(rows.map(row=>uniform.target(row.step)),[300,undefined,undefined,undefined]);
 });

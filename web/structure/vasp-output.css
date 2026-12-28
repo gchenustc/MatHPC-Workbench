@@ -2,6 +2,7 @@
   --vout-border: var(--line,#cad7e5);
   --vout-grid: var(--line,#d8e2ed);
   --vout-panel: var(--rdt-surface,var(--card,#fff));
+  --vout-event: #167a60;
   --vout-accent: var(--accent,#245caa);
   display: grid;
   gap: 12px;
@@ -9,6 +10,7 @@
   color: var(--ink,#1b2a40);
   container:vasp-analysis / inline-size;
 }
+:root[data-theme=dark] .vout { --vout-event: #6ae7b7; }
 .vout [hidden] { display: none !important; }
 .vout :is(h1,h2,p,dl) { margin: 0; }
 .vout h1 { font-size: clamp(1.3rem,2.5vw,1.7rem); }
@@ -252,4 +254,26 @@
     #app .vout .vout-columns .vout-chart-head .vout-field { flex-wrap:nowrap; }
     #app .vout .vout-columns .vout-chart-head select { width:auto; min-width:0; }
   }
+}
+
+
+.vout .vout-scale-dialog { width:min(660px,94vw); box-sizing:border-box; }
+.vout-scale-info { display:flex; gap:5px 14px; flex-wrap:wrap; font-size:.82rem; font-variant-numeric:tabular-nums; }
+.vout-scale-info span:first-child { font-weight:700; color:var(--vout-accent); }
+.vout-scale-dialog table { width:100%; table-layout:fixed; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.vout-scale-dialog :is(th,td) { padding:6px 3px; text-align:center; font-size:.84rem; border-bottom:1px solid var(--vout-border); overflow-wrap:anywhere; }
+.vout-scale-dialog th { color:var(--ink); background:var(--record-bg,var(--card)); }
+.vout-scale-dialog td:nth-child(2) { font-weight:650; color:var(--vout-accent); }
+.vout-scale-dialog small { display:block; color:var(--muted); }
+.vout-scale-dialog td button { min-width:min(46px,100%); max-width:100%; padding:4px; font-variant-numeric:tabular-nums; }
+.vout-scale-dialog button[aria-current] { border-color:var(--vout-accent); font-weight:700; }
+.vout-scale-dialog details { font-size:.85rem; }
+.vout-scale-dialog summary { cursor:pointer; font-weight:600; }
+.vout-scale-dialog details > :is(p,code) { display:block; margin-top:6px; overflow-wrap:anywhere; }
+.vout-scale-dialog .vout-actions { align-items:center; }
+.vout-scale-dialog .vout-actions button:last-child { margin-inline-start:auto; }
+.vout-scale-dialog [role=status]:empty { display:none; }
+@media(max-width:480px){
+  .vout .vout-scale-dialog { padding:12px 10px; }
+  .vout-scale-dialog :is(th,td) { font-size:.77rem; }
 }

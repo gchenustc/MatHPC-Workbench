@@ -1,0 +1,185 @@
+ GLOBAL| Run type                                                             MD
+ CELL| Vector a [angstrom]:       5.000     0.000     0.000   |a| =     5.000000
+ CELL| Vector b [angstrom]:       0.000     5.000     0.000   |b| =     5.000000
+ CELL| Vector c [angstrom]:       0.000     0.000     5.000   |c| =     5.000000
+ CELL| Periodicity                                                           XYZ
+                             - Atoms:                                          3
+                        max_scf:                                              90
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 P_Mix/Diag. 0.40E+00    0.1     0.37134853        -1.3349547664 -1.33E+00
+     2 P_Mix/Diag. 0.40E+00    0.1     0.22305992        -1.4371581397 -1.02E-01
+     3 P_Mix/Diag. 0.40E+00    0.1     0.13432209        -1.5015265176 -6.44E-02
+     4 P_Mix/Diag. 0.40E+00    0.1     0.08106116        -1.5416544578 -4.01E-02
+     5 DIIS/Diag.  0.62E-02    0.1     0.05385830        -1.5664512738 -2.48E-02
+     6 DIIS/Diag.  0.13E-02    0.1     0.00031414        -1.6052729106 -3.88E-02
+     7 DIIS/Diag.  0.90E-03    0.1     0.00180097        -1.6052726515  2.59E-07
+     8 DIIS/Diag.  0.25E-02    0.1     0.00370439        -1.6052662870  6.36E-06
+     9 DIIS/Diag.  0.74E-02    0.1     0.00559231        -1.6052156979  5.06E-05
+    10 DIIS/Diag.  0.12E-03    0.1     0.00021364        -1.6052734055 -5.77E-05
+    11 DIIS/Diag.  0.27E-04    0.1     0.00002217        -1.6052734301 -2.46E-08
+    12 DIIS/Diag.  0.18E-05    0.1     0.00000073        -1.6052734309 -8.85E-10
+
+  *** SCF run converged in    12 steps ***
+
+
+
+
+
+  Ideal and single determinant S**2 :                    0.750000       0.751369
+
+                     Mulliken Population Analysis
+
+ #  Atom  Element  Kind  Atomic population (alpha,beta) Net charge  Spin moment
+       1     H        1         0.549663     0.455319    -0.004982     0.094344
+       2     H        1         0.549663     0.455319    -0.004982     0.094344
+       3     H        1         0.900674     0.089362     0.009963     0.811312
+ # Total charge and spin        2.000000     1.000000    -0.000000     1.000000
+
+
+                           Hirshfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population       Spin moment  Net charge
+      1       H      1       1.000    0.484   0.415            0.069      0.101
+      2       H      1       1.000    0.484   0.415            0.069      0.101
+      3       H      1       1.000    0.865   0.099            0.766      0.037
+
+  Total Charge                                                            0.240
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.605273430945233
+
+ MD_INI| MD initialization
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 P_Mix/Diag. 0.40E+00    0.0     0.00020812        -1.6054230070 -1.61E+00
+     2 P_Mix/Diag. 0.40E+00    0.1     0.00012702        -1.6054230588 -5.18E-08
+     3 DIIS/Diag.  0.84E-05    0.1     0.00008244        -1.6054230908 -3.20E-08
+     4 DIIS/Diag.  0.82E-05    0.1     0.00001257        -1.6054231413 -5.05E-08
+     5 DIIS/Diag.  0.19E-04    0.1     0.00001122        -1.6054231407  5.70E-10
+     6 DIIS/Diag.  0.10E-04    0.1     0.00001253        -1.6054231412 -5.17E-10
+     7 DIIS/Diag.  0.28E-06    0.1     0.00000031        -1.6054231414 -1.94E-10
+
+  *** SCF run converged in     7 steps ***
+
+
+
+
+
+  Ideal and single determinant S**2 :                    0.750000       0.751366
+
+                     Mulliken Population Analysis
+
+ #  Atom  Element  Kind  Atomic population (alpha,beta) Net charge  Spin moment
+       1     H        1         0.549636     0.455476    -0.005112     0.094160
+       2     H        1         0.549719     0.455408    -0.005127     0.094311
+       3     H        1         0.900645     0.089116     0.010239     0.811529
+ # Total charge and spin        2.000000     1.000000    -0.000000     1.000000
+
+
+                           Hirshfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population       Spin moment  Net charge
+      1       H      1       1.000    0.484   0.415            0.069      0.101
+      2       H      1       1.000    0.484   0.415            0.069      0.101
+      3       H      1       1.000    0.865   0.099            0.766      0.036
+
+  Total Charge                                                            0.239
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.605423141409198
+
+ MD_VEL| Centre of mass motion (COM)
+ MD_VEL| VCOM [a.u.]             -0.0000001430     0.0000106297     0.0000000015
+
+ MD| ***************************************************************************
+ MD| Step number                                                               1
+ MD| Time [fs]                                                          0.100000
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 P_Mix/Diag. 0.40E+00    0.0     0.00009900        -1.6056486802 -1.61E+00
+     2 P_Mix/Diag. 0.40E+00    0.1     0.00006999        -1.6056486892 -8.94E-09
+     3 DIIS/Diag.  0.38E-05    0.1     0.00005721        -1.6056486947 -5.58E-09
+     4 DIIS/Diag.  0.30E-05    0.1     0.00000331        -1.6056487036 -8.90E-09
+
+  *** SCF run converged in     4 steps ***
+
+
+
+
+
+  Ideal and single determinant S**2 :                    0.750000       0.751361
+
+                     Mulliken Population Analysis
+
+ #  Atom  Element  Kind  Atomic population (alpha,beta) Net charge  Spin moment
+       1     H        1         0.549604     0.455698    -0.005302     0.093906
+       2     H        1         0.549769     0.455563    -0.005332     0.094206
+       3     H        1         0.900627     0.088739     0.010634     0.811888
+ # Total charge and spin        2.000000     1.000000     0.000000     1.000000
+
+
+                           Hirshfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population       Spin moment  Net charge
+      1       H      1       1.000    0.484   0.415            0.069      0.101
+      2       H      1       1.000    0.484   0.415            0.069      0.101
+      3       H      1       1.000    0.865   0.098            0.766      0.037
+
+  Total Charge                                                            0.239
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.605648703582533
+
+ MD_VEL| Centre of mass motion (COM)
+ MD_VEL| VCOM [a.u.]             -0.0000006038     0.0000213087     0.0000000063
+
+ MD| ***************************************************************************
+ MD| Step number                                                               2
+ MD| Time [fs]                                                          0.200000
+ SCF WAVEFUNCTION OPTIMIZATION
+
+  Step     Update method      Time    Convergence         Total energy    Change
+  ------------------------------------------------------------------------------
+     1 P_Mix/Diag. 0.40E+00    0.0     0.00005225        -1.6059497192 -1.61E+00
+     2 P_Mix/Diag. 0.40E+00    0.1     0.00003927        -1.6059497226 -3.37E-09
+     3 DIIS/Diag.  0.27E-05    0.1     0.00003446        -1.6059497247 -2.11E-09
+     4 DIIS/Diag.  0.22E-05    0.1     0.00000101        -1.6059497281 -3.41E-09
+
+  *** SCF run converged in     4 steps ***
+
+
+
+
+
+  Ideal and single determinant S**2 :                    0.750000       0.751354
+
+                     Mulliken Population Analysis
+
+ #  Atom  Element  Kind  Atomic population (alpha,beta) Net charge  Spin moment
+       1     H        1         0.549565     0.455995    -0.005560     0.093570
+       2     H        1         0.549809     0.455796    -0.005605     0.094013
+       3     H        1         0.900626     0.088209     0.011165     0.812417
+ # Total charge and spin        2.000000     1.000000     0.000000     1.000000
+
+
+                           Hirshfeld Charges
+
+  #Atom  Element  Kind  Ref Charge     Population       Spin moment  Net charge
+      1       H      1       1.000    0.484   0.415            0.069      0.101
+      2       H      1       1.000    0.484   0.415            0.069      0.101
+      3       H      1       1.000    0.865   0.098            0.767      0.037
+
+  Total Charge                                                            0.239
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.605949728100721
+
+ MD_VEL| Centre of mass motion (COM)
+ MD_VEL| VCOM [a.u.]             -0.0000014620     0.0000320849     0.0000000147
+
+ MD| ***************************************************************************
+ MD| Step number                                                               3
+ MD| Time [fs]                                                          0.300000

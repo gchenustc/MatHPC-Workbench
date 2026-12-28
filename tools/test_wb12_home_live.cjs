@@ -68,7 +68,7 @@ module.exports=async({cdp,f,wait,assert,screenshot})=>{
                     await visible('#homeResultsHint');
                     assert.equal(await cdp.eval('document.querySelector("#homeResultsHub").getAttribute("aria-describedby")'),'homeResultsHint');
                     assert.equal(await cdp.eval('document.getElementById("homeResultsHint").textContent'),
-                        locale==='en'?'Compare cases, thermal corrections and examples.':'核对输出、对比算例、热修正与示例。');
+                        locale==='en'?'Review outputs, compare cases or calculate thermal corrections.':'查看输出、对比算例或计算热修正。');
                     assert.equal(await cdp.eval('document.body.dataset.workspace'),'home');
                     assert.equal(await cdp.eval('window.wb12PickerCalls'),picker);
                     assert.deepEqual(f.calls.slice(calls),[],'changing categories must not call the fixture server');

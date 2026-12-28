@@ -40,6 +40,18 @@ test('08 · several explainable options for conflicting OT and smearing, spellin
   assert.match(stringOf(q.cases[1].make()),/MAX_SCF 200/);
   assert.equal(repairAdvice(await input(water),'unknown').cases.length,0);
 });
+test('an atomic guess repair removes either DFT wavefunction spelling, never a geometry restart',async()=>{
+  for(const key of ['WFN_RESTART_FILE_NAME','RESTART_FILE_NAME']){
+    const p=await input(water.replace('&DFT','&DFT\n    '+key+' seed.wfn').replace('SCF_GUESS ATOMIC','SCF_GUESS RESTART')+
+      '\n&EXT_RESTART\n  RESTART_FILE_NAME positions.restart\n&END EXT_RESTART\n');
+    const advice=repairAdvice(p,'WFN not found').cases.find(c=>c.tool===40);
+    assert.ok(advice.rows.some(r=>r.key===key));
+    const text=stringOf(advice.make());
+    assert.match(text,/SCF_GUESS ATOMIC/);
+    assert.doesNotMatch(text,/seed\.wfn/);
+    assert.match(text,/RESTART_FILE_NAME positions\.restart/);
+  }
+});
 test('09 · compare keywords and units across multiple target XML-derived schemas',async()=>{
   const p=await input(water);
   const ref=localDefinitions(readFileSync(new URL('../web/structure/cp2k-91-schema.json',import.meta.url),'utf8'));

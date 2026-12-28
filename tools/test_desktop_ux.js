@@ -31,7 +31,8 @@ check('paste helper exists', /function termPaste/.test(html));
 check('terminal does not install clipboard keyboard overrides', !/attachCustomKeyEventHandler/.test(html));
 check('toolbar has a copy button', /id="termCopy"/.test(html));
 check('toolbar has a paste button', /id="termPasteBtn"/.test(html));
-check('right-click handler attaches to the mounted holder in capture phase', /holder\.addEventListener\('contextmenu', ev => termContextMenu\(ev, t\), true\)/.test(html));
+check('right-click capture routes to the hit pane before opening the menu',
+    /holder\.addEventListener\('contextmenu', ev => \{\s*const pane=terminalPaneFor\(ev\.target\);\s*if \(terminalPanes && !pane\) return;\s*if \(pane\) activateTerminalPane\(pane\);\s*termContextMenu\(ev,activeTerminal\.screen\);\s*\},true\)/.test(html));
 check('right-click menu copies the captured selection only after choosing Copy', /copy\.onclick = \(\) => \{ menu\.hidden = true; termCopySelection\(text\); \}/.test(html));
 check('native clipboard is wired', /ipcMain\.handle\('rdt-terminal-copy'/.test(mainSrc) && /clipboard\.writeText\(text\)/.test(mainSrc));
 

@@ -29,12 +29,16 @@ test('comparison is ordered, removes selections and caps at 3 known feature IDs'
     assert.strictEqual(changeFeatureComparison(results,'../remote'),results);
 });
 
-test('all 90 bilingual cards declare a real route; WB09 features are indexed without duplicate generator cards',()=>{
+test('all 97 bilingual cards declare a real route; WB09 features are indexed without duplicate generator cards',()=>{
     const originalAndAdded=featureGroups.flatMap(group=>group.items).filter(row=>!row.capability);
     for(const id of designatedNew)assert.equal(originalAndAdded.filter(row=>row.id===id).length,1,id);
     const rows=originalAndAdded.filter(row=>!designatedNew.includes(row.id));
     const ready={nativePicker:true,nativeCod:true,remoteConfigured:true,remoteSelected:true};
-    assert.equal(rows.length,90);assert.equal(featureGroups.length,8);
+    assert.equal(rows.some(row=>row.id==='workflow'),false,'retired workflow stays out of navigation');
+    // This suite includes the three potential tools excluded from WB10's base count.
+    const potentials=['energy-calculator','potential-jobs','potential-results'];
+    assert.equal(rows.length,94+potentials.length);assert.equal(featureGroups.length,8);
+    for (const id of potentials) assert.equal(rows.filter(row=>row.id===id).length,1,id);
     assert.equal(rows.length,new Set(rows.map(row=>row.id)).size);
     for(const row of rows){
         assert.ok(row.steps.every(s=>s.trim()) && row.title.every(s=>s.trim()),row.id);
@@ -42,6 +46,10 @@ test('all 90 bilingual cards declare a real route; WB09 features are indexed wit
         for(const title of row.title)assert.ok(searchFeatures(title).some(g=>g.items.includes(row)),row.id+' '+title);
     }
     const topics=[
+        ['output-checks','输出核查','Output checks'],
+        ['job-array','作业数组','Slurm arrays'],
+        ['potential-jobs','通用势任务队列','ML potential queue','历史任务','local jobs'],
+        ['potential-results','.mhresult','通用势结果','ML potential results'],
         ['energy-calculator','NEP89','MatterSim','能量与力计算器','Energy & force calculator'],
         ['feature-comparison','compare feature entries','功能并排对照'],
         ['feature-views','named filter views','命名筛选视图'],

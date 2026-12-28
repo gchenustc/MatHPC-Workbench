@@ -4,7 +4,9 @@
 
 ## 先看改动，再决定是否安装
 
-**2.6.2 便携版升级到 2.11.0：** 即使 SHA-256 一致，旧更新器也会拒绝新 ZIP 中的必需文件。请跳过下方的「下载并安装」，不要改动更新器或压缩包。按[手动迁移步骤](使用手册.md#portable-262-to-2110)核对官方 ZIP 和校验文件，完全退出软件及其 Java 后端，保留旧版并备份数据，将新版完整解压到新建的空目录。两版都关闭时，只从备份复制 `resources/app/runtime/data` 下核实过的个人文件。启动新版核对版本和数据；如需回退，完全退出后再从保留的原目录启动旧版。安装版使用 Setup，不走上述 ZIP 流程。
+**首次安装**　直接下载 0.1.0。已有 2.x 的用户请按[安装类型手动切换](使用手册.md#upgrade)。本次从 0.1.0 重新编号，旧版的「检查更新」可能仍显示已是最新版。
+
+安装版 2.11.0 可手动运行 0.1.0 Setup，使用原安装位置。便携版保留原目录并[手动迁移](使用手册.md#portable-262-to-010)。切换前请先备份并完全退出程序。下列步骤适用于后续的 0.x 更新。
 
 1. 在 Windows 桌面版打开「设置 → 关于 → 软件更新」，检查当前版本，点「检查更新」。也可开启启动时检查，每天最多一次。检查只获取发布信息，不下载程序包，也不会替你安装。检查过久时可点「取消等待」；这只停止等待本次结果，不保证网络请求已结束。
 2. 有新版时，阅读「更新内容」下方对应标签的说明。这里显示发布者撰写的原文，不自动翻译，正文中的网址和命令不能点击执行。说明缺失或末尾显示省略号时，点「查看发布页」核对完整内容。打开发布页不等于同意更新。
@@ -65,7 +67,9 @@
 
 ### Read the changes before installing
 
-**Portable 2.6.2 → 2.11.0:** The 2.6.2 updater rejects a required file in the new ZIP even when its SHA-256 matches. Skip **Download and install** below. Do not change the updater or ZIP. [Follow the manual migration steps](user-guide.en.md#portable-262-to-2110): verify the official ZIP and checksum file, quit the app and its Java backend, keep the old copy and back up its data, extract to a new empty folder and restore only verified `resources/app/runtime/data` files from the backup while both copies are closed. Check the version and data in the new copy. To go back, fully quit it and reopen the untouched old copy. For an installed edition, use Setup instead of this ZIP procedure.
+**New installation?** Download 0.1.0 directly. If you use 2.x, [switch manually by edition](user-guide.en.md#upgrade). Version numbering restarts at 0.1.0, so an older app may report that it is up to date.
+
+For an installed 2.11.0 copy, run 0.1.0 Setup in the same location. For a portable copy, keep the original folder and [migrate manually](user-guide.en.md#portable-262-to-010). Back up your data and quit first. The steps below apply to subsequent 0.x updates.
 
 1. In the Windows desktop app, open **Settings → About → Software updates**, check your current version and select **Check for updates**. Optional startup checks run at most once per day. A check fetches release information only. It does not download or install a package. **Stop waiting** dismisses a slow check without guaranteeing that the network request has ended.
 2. If a newer version is available, read **Release notes** for that tag. The app shows the original text without translating it. URLs and commands in the notes are not interactive. If notes are missing or end in an ellipsis, select **View release** for the full page. Opening it does not authorize an update.

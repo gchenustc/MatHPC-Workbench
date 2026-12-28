@@ -1,18 +1,19 @@
-// Local MatterSim v1.0.0 1M inference. The checkpoint, basis coefficients
+import {readPackedFile,readModelFile} from './potential-files.mjs';
+// Local MatterSim v1.0.0 1M and 5M inference. The checkpoint, basis coefficients
 // and MIT notice are described in THIRD_PARTY_NOTICES.md. All geometry and
 // contractions use double precision, including the analytic reverse pass.
 import {supported} from './nep89.mjs';
 
 export const matterName='MatterSim · 1M v1.0.0';
 const checksum='d065566cebd4df89c333d8b0f8cc9c06378d9aa39644f8e2d4f0ff285427cb2c';
-const U=128,vec=n=>new Float64Array(n),vectors=(n,d)=>Array.from({length:n},()=>vec(d));
+const vec=n=>new Float64Array(n),vectors=(n,d)=>Array.from({length:n},()=>vec(d));
 const sigmoid=x=>1/(1+Math.exp(-x));
 const angularLimit=1-1e-7;
 const normal=Array.from({length:4},(_,l)=>Math.sqrt((2*l+1)/(4*Math.PI)));
 
 // Split the first [source | target | bond] affine map into three maps.
 // The first two are applied once per atom, even in a very dense crystal.
-function decode(data){
+function decode(data,U=128,blockCount=3){
   const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
   let offset=0;
   function take(n){
@@ -40,16 +41,16 @@ function decode(data){
   const scale=take(95),shift=take(95);
   const embedding=dense(95,U,false).weights,encoder=dense(4,U,false);
   const message=()=>({filter:dense(4,U,false),mlp:gate([3*U,U,U])});
-  const blocks=Array.from({length:3},()=>({
+  const blocks=Array.from({length:blockCount},()=>({
     mask:dense(U,16),angle:gate([16,U],false),edge:message(),node:message()
   }));
   const head=gate([U,U,U,1]);
   if(offset!==data.byteLength||radial.rc!==5)throw Error('Invalid MatterSim layout');
-  return {radial,embedding,scale,shift,encoder,blocks,head};
+  return {units:U,radial,embedding,scale,shift,encoder,blocks,head};
 }
 
 async function readMatter(){
-  const {packed}=await import('./mattersim-weights.mjs');
+  const {packed}=await readPackedFile('mattersim');
   const data=typeof Uint8Array.fromBase64==='function'?Uint8Array.fromBase64(packed):Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
   const hash=await crypto.subtle.digest('SHA-256',data);
   if([...new Uint8Array(hash)].map(n=>n.toString(16).padStart(2,'0')).join('')!==checksum)throw Error('MatterSim checksum failed');
@@ -59,6 +60,27 @@ let loaded;
 export function loadMatter(){
   loaded??=readMatter().catch(e=>{loaded=null;throw e;});
   return loaded;
+}
+
+async function readLarge(){
+  // Read the published checkpoint as bytes, never as a Python object.
+  const {matter5Index:spec}=await import('./mattersim5-index.mjs');
+  const source=await readModelFile('ms5'),out=new Float32Array(spec.floats);
+  let start=0;
+  for(const part of spec.parts){
+    const values=part.length===2?new Float32Array(source,part[0],part[1]):part;
+    out.set(values,start);
+    start+=values.length;
+  }
+  const hash=await crypto.subtle.digest('SHA-256',out);
+  if(start!==out.length||Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')!==spec.packedSha256)
+    throw Error('MatterSim 5M layout mismatch');
+  return decode(out,spec.units,spec.blockCount);
+}
+let large;
+export function loadMatter5(){
+  large??=readLarge().catch(e=>{large=null;throw e;});
+  return large;
 }
 
 function affine(w,x,out){
@@ -86,6 +108,7 @@ function pullAffine(w,d,dx){
 // not a full activation tape per edge. Re-evaluate an edge once on reverse.
 function branch(layers,n,last){
   const split=Array.isArray(layers[0])?layers[0]:null;
+  const U=layers[0].rows??split?.[0].rows;
   const maps=split?[split[2],...layers.slice(1)]:layers;
   const val=maps.map(w=>vec(w.rows)),der=maps.map(w=>vec(w.rows));
   const proj=split?.slice(0,2).map(w=>({w,value:vectors(n,U),grad:vectors(n,U)}));
@@ -222,7 +245,7 @@ function angles(shell,reverse){
 }
 
 function encode(w,e,dEdge){
-  const x=affine(w,e.g,vec(U));
+  const U=w.rows,x=affine(w,e.g,vec(U));
   for(let k=0;k<U;k++){
     const t=sigmoid(x[k]);
     x[k]*=t;
@@ -233,7 +256,7 @@ function encode(w,e,dEdge){
 }
 
 function block(w,nodes,edges,graph,dn,de,report){
-  const reverse=!!dn,n=nodes.length;
+  const reverse=!!dn,n=nodes.length,U=nodes[0].length;
   const next=reverse?dn.map(v=>v.slice()):nodes.map(v=>v.slice()),out=reverse?de:[];
   const masks=nodes.map(x=>{
     const y=affine(w.mask,x,vec(16));
@@ -292,6 +315,7 @@ function block(w,nodes,edges,graph,dn,de,report){
 // Use the same 89 fitted species as NEP89. Although the checkpoint has
 // 95 embedding slots, 0 and 84..88 are untrained. Never map to those rows.
 export function matterKernel(w,species,getShell,gradient,progress){
+  const U=w.units,depth=w.blocks.length;
   const zs=species.map(element=>{
     const t=supported.indexOf(element);
     if(t<0)throw Error('Unsupported MatterSim species');
@@ -308,7 +332,7 @@ export function matterKernel(w,species,getShell,gradient,progress){
     const shell=getShell(i).filter(e=>e.r<=5);
     const near=shell.filter(e=>e.r<4).length;
     triples+=near*(near-1);
-    if(graph.length+shell.length>24000||triples>2500000)
+    if((graph.length+shell.length)*U*depth>24000*128*3||triples>2500000)
       throw Object.assign(Error('当前密度下 MatterSim 的近邻或三体组合过多，请用较小晶胞或选 NEP89。'),
         {english:'Too many neighbors or triplets for MatterSim. Use a smaller representative cell or NEP89.'});
     const group=[];
@@ -322,9 +346,9 @@ export function matterKernel(w,species,getShell,gradient,progress){
   progress?.(.08);
   const saved=[];
   let nodes=atoms,edges=graph.map(e=>encode(w.encoder,e));
-  for(let k=0;k<3;k++){
+  for(let k=0;k<depth;k++){
     saved.push([nodes,edges]);
-    [nodes,edges]=block(w.blocks[k],nodes,edges,graph,null,null,v=>progress?.(.08+.135*(k+v)));
+    [nodes,edges]=block(w.blocks[k],nodes,edges,graph,null,null,v=>progress?.(.08+.405*(k+v)/depth));
   }
   const head=gated(w.head,nodes,true),site=[],one=vec(1);
   let dn=vectors(nodes.length,U),de=vectors(graph.length,U);
@@ -334,9 +358,9 @@ export function matterKernel(w,species,getShell,gradient,progress){
     site.push(head.run(nodes[i])[0]*one[0]+w.shift[z]);
     head.pull(one,dn[i]);
   }
-  for(let k=2;k>=0;k--){
+  for(let k=depth-1;k>=0;k--){
     const [x,y]=saved.pop();
-    [dn,de]=block(w.blocks[k],x,y,graph,dn,de,v=>progress?.(.49+.15*(2-k+v)));
+    [dn,de]=block(w.blocks[k],x,y,graph,dn,de,v=>progress?.(.49+.45*(depth-1-k+v)/depth));
   }
   for(const group of groups)angles(group,true);
   for(let index=0;index<graph.length;index++){

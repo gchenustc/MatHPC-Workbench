@@ -25,7 +25,7 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
                 source.identifySymmetry=(frame,tolerance)=>state.worker.request('symmetry',{frame,tolerance});
             }
             state.close=mountWorkbench(host,{path:'occupancy.'+format,source,
-                initialFocus:events?'events':undefined,onClose(){},onExportAnalysis:()=>true,
+                initialFocus:events?{kind:'catalog',featureId:'events'}:undefined,onClose(){},onExportAnalysis:()=>true,
                 onExport:x=>{state.saves.push(x);return true;},
                 onExportBatch:async({entries,read})=>{
                     for(const entry of entries)state.batch.push(await read(entry));

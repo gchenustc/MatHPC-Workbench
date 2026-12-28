@@ -16,7 +16,7 @@ function expand(series,fraction){
     const [lo,hi]=plotBounds(series),extra=fraction*(hi-lo);
     return [lo-extra,hi+extra];
 }
-export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
+export function sciencePlot(ui,{onPick,onHover,navigate,key='science-chart',signal}={}){
     const {el,ref,win,tr}=ui;
     const box=el('section','sc-plot'),legend=el('div','ne-legend');
     const canvas=ref(el('canvas','sc-graph'),key);
@@ -140,6 +140,11 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
     canvas.onkeydown=e=>{
         if(!model || !['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','Enter'].includes(e.key))return;
         e.preventDefault();
+        if(navigate){
+            hover=undefined;
+            choose(navigate(e.key,focus));
+            return;
+        }
         let {i=0,j=0}=focus||{};
         if(e.key==='ArrowUp')i--;
         if(e.key==='ArrowDown')i++;
@@ -172,5 +177,11 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
         canvas.setAttribute('aria-label',(model.title||model.yLabel||'')+' · '+tr('单击或使用方向键定位','Click or use arrow keys to inspect'));
         describe(null);
     }
-    return {box,canvas,set,redraw,dispose,clearPick(){hover=focus=undefined;describe(null);},model:()=>model};
+    // Reflect an external frame cursor without firing another onPick event.
+    function focusAt(i,j,anchor){
+        const c=model?.curves[i];
+        focus=c&&Number.isFinite(c.x[j])&&Number.isFinite(c.y[j])?{c,i,j,x:c.x[j],y:c.y[j],anchor}:undefined;
+        hover=undefined;describe(focus);
+    }
+    return {box,canvas,set,redraw,dispose,focusAt,clearPick(){hover=focus=undefined;describe(null);},model:()=>model};
 }

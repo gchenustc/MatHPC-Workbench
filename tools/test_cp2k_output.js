@@ -118,6 +118,29 @@ test('CP2K XYZ gets the original oriented cell, keeps actual measured cells, and
     assert.deepEqual(supplemented.initialCell,fixed.initialCell);
 });
 
+test('CP2K PDB preview cannot read future frames or lose a then-unique step on restart',async()=>{
+    const {openCp2kPdbStream}=await import('../web/structure/cp2k-pdb.mjs');
+    const head=pdbFrame(4,'2.0',-3,5);
+    const padded=head+'REMARK    '+' '.repeat(1024*1024-head.length-11)+'\n';
+    assert.equal(Buffer.byteLength(padded),1024*1024);
+    const file=input(padded+pdbFrame(6,'3.0',-2,6)+pdbFrame(4,'2.0',-3,8));
+    const reads=[],previews=[];
+    const final=await openCp2kPdbStream({...file,indexed:s=>previews.push(s),
+        read:(at,n)=>{reads.push([at,n]);return file.read(at,n);}});
+    const first=previews[0],before=reads.length;
+    assert.equal(first.count,1);
+    assert.equal(first.findStep(4),0);
+    assert.equal(first.stepAt(1),undefined);
+    assert.equal(first.findStep(6),-1);
+    await assert.rejects(first.getFrame(1),RangeError);
+    assert.equal(reads.length,before);
+    assert.equal((await first.getFrame(0)).cell[0][0],5);
+    assert.equal(final.count,3);
+    assert.equal(final.findStep(4),-1);
+    assert.equal(final.findStep(6),1);
+    assert.equal((await final.getFrame(2)).cell[0][0],8);
+});
+
 test('CP2K PDB append indexing retains only complete frames and uses the same frame indices in the workbench',async()=>{
     const [{createCp2kIndexer}]=await modules;
     const {openCp2kPdbStream}=await import('../web/structure/cp2k-pdb.mjs');

@@ -47,7 +47,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
         sections.append(column);
     }
     const columns=Array.from(sections.children);
-    const normalized=value=>value.normalize('NFKC').trim().toLowerCase();
+    const normalized=value=>value.normalize('NFKC').trim().toLowerCase().replace(/(^|\s)h[-‐–]bonds?\b/g,'$1hbond');
     let shown;
     function filter() {
         const text=normalized(search.value);

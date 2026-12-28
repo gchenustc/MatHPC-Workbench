@@ -68,7 +68,7 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,atomTableT
     try{
         await wait('three atoms','document.querySelector(".swb-frame-label")?.textContent.includes("3 个原子")');
         await click('[data-work-tool=atoms]');await set('显示原子序号','global');
-        await set('投影','orthographic');await set('定向观察','2');
+        await set('投影','orthographic');await set('从哪边看','2');await cdp.eval('document.querySelector("[data-apply-view]").click()');
         await periodic();await set('晶胞外原子样式','solid');await button('显示周围一圈');await button('适应窗口');
         await pick(1,2);
         const mirror=await selection();assert.match(mirror.status,/晶胞外原子/);

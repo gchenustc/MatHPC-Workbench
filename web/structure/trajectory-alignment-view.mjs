@@ -10,7 +10,10 @@ export function physicalAlignment({el,field,choices,button,input,tr,link,frameA,
     const duration=()=>input('number',{step:'any',min:0,required:true});
     const dtA=duration(),dtB=duration(),origin=field('',zero),sideA=field('',a),sideB=field('',b);
     const timeA=field('A · fs/step',dtA),timeB=field('B · fs/step',dtB);
-    const note=el('span','swb-hint'),summary=el('span','swb-hint');
+    const note=el('span','swb-hint'),summary=el('span','swb-hint rd-key');
+    note.ownerDocument?.defaultView?.rdtReading?.bind(note,()=>tr(
+        '只匹配实际采样时刻，不插值或跨缺帧连线。按步号换算时需恒定步长，每条轨迹最多 8,192 帧。',
+        'Match observed samples only, without interpolation or gap bridging. Step duration must be constant for step-based clocks. Up to 8,192 frames per run.'));
     const stop=button('',()=>clear(false));
     const pick=choices([]),pickField=field('',pick);
     const dat=button('',async()=>{
@@ -37,7 +40,7 @@ export function physicalAlignment({el,field,choices,button,input,tr,link,frameA,
         sideA.firstElementChild.textContent=tr('A 时钟','A clock');
         sideB.firstElementChild.textContent=tr('B 时钟','B clock');
         pickField.firstElementChild.textContent=tr('共同采样时刻','Shared observations');
-        note.textContent=tr('只匹配实际采样时刻，不插值或跨缺帧连线。每条限 8192 帧，步长须为恒定值。','Discrete samples only. No interpolation or gap bridging. Up to 8,192 frames per run. Step duration must be constant.');
+        note.textContent=tr('只配实测时刻 · 不插值 · 每条 ≤8,192 帧','Sample times only · No interpolation · ≤8,192 frames per run');
         stop.textContent=tr('停止对齐','Stop alignment');
         dat.textContent=tr('导出时间配对 DAT','Export time pairs DAT');
     }
@@ -64,19 +67,22 @@ export function physicalAlignment({el,field,choices,button,input,tr,link,frameA,
     });
     async function align({from,left,right,progress,inherit}) {
         frameB.value='';
-        const key=JSON.stringify([a.value,b.value,dtA.value,dtB.value,zero.value,left.count,right.count,inherit]);
+        const key=JSON.stringify([a.value,b.value,dtA.value,dtB.value,zero.value,left.count,right.count,inherit,
+            left.companionUnits,right.companionUnits]);
         if (cache?.key!==key) {
             clear(true);
             controller=new AbortController();stop.hidden=false;
             const {signal}=controller;
             const inspect=async (side,source,clock,dt)=>observedTimeline({
-                side,read:source.read,count:source.count,clock:clock.value,dt:dt.valueAsNumber,
+                side,read:source.read,readClocks:source.readClocks,companionUnits:source.companionUnits,
+                count:source.count,clock:clock.value,dt:dt.valueAsNumber,
                 segments:(await scanInput(signal,()=>source.runs?.()))??[],
                 signal,progress,tr,elapsed:zero.value==='elapsed'
             });
             try {
                 const first=await inspect('A',left,a,dtA);
-                const second=await inspect('B',right,b,dtB);
+                const shared=left===right && a.value===b.value && (a.value==='source' || dtA.valueAsNumber===dtB.valueAsNumber);
+                const second=shared ? first : await inspect('B',right,b,dtB);
                 signal.throwIfAborted();
                 cache={key,...exactTimePairs(first,second,tr)};
                 const options=cache.pairs.map(({a:x,b:y},i)=>Object.assign(el('option','',

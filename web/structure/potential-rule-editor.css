@@ -1,0 +1,33 @@
+.pw .pw-rule-editor {display:flex;flex-direction:column;gap:10px;min-width:0;color:var(--ink)}
+.pw .pw-rule-editor [hidden],.pw .pw-picking[hidden] {display:none!important}
+.pw .pw-rule-list,.pw .pw-rule-edit {display:grid;gap:8px;min-width:0}
+.pw .pw-rule-item,.pw .pw-rule-edit {padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.pw .pw-rule-item {display:flex;align-items:center;gap:6px;padding:8px}
+.pw .pw-rule-itemtext {flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;line-height:1.55;color:var(--muted)}
+.pw .pw-rule-item input[type=checkbox] {width:16px;height:16px;flex:none;accent-color:var(--green);cursor:pointer}
+.pw .pw-rule-off .pw-rule-itemtext {opacity:.68}
+.pw [data-rs=ruleCount] {margin:0}
+.pw .pw-rule-itemtext strong {color:var(--ink)}
+.pw .pw-rule-editor :is(.pw-rule-editbtn,.pw-rule-del) {flex:none;font-size:12px;padding:5px 8px}
+.pw .pw-rule-editor .pw-rule-del,.pw .pw-rule-error {color:var(--red,#c54a35)}
+.pw .pw-rule-editor .pw-rule-add {font-weight:600;color:var(--green);border:1px dashed var(--line);background:var(--pw-tint)}
+.pw .pw-rule-field {display:grid;grid-template-columns:minmax(90px,.8fr) minmax(0,1.2fr);align-items:center;gap:8px;min-width:0;font-size:12px}
+.pw .pw-rule-field>span {color:var(--muted);overflow-wrap:anywhere}
+.pw .pw-rule-control {width:100%;min-width:0;min-height:34px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+.pw .pw-rule-pickers,.pw .pw-rule-actions {display:flex;flex-wrap:wrap;gap:6px}
+.pw .pw-rule-pickers button {padding:5px 9px;font-size:12px}
+.pw .pw-rule-pickers button[aria-pressed=true] {border-color:var(--green);background:var(--pw-tint);color:var(--green);font-weight:650}
+.pw .pw-rule-actions {justify-content:flex-end}
+.pw :is(.pw-rule-note,.pw-rule-help,.pw-rule-status,.pw-rule-error) {margin:0;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.pw :is(.pw-rule-note,.pw-rule-help) {color:var(--muted)}
+.pw .pw-rule-help p {margin:5px 0}
+.pw .pw-rule-help code {color:var(--ink)}
+.pw .pw-rule-status {color:var(--green);font-weight:600;font-variant-numeric:tabular-nums}
+.pw :is(.pw-rule-note,.pw-rule-status,.pw-rule-error):empty {display:none}
+.pw .pw-rule-editor :is(button,input,select):focus-visible {outline:2px solid var(--green);outline-offset:2px}
+@media(max-width:480px) {
+  .pw .pw-rule-field {grid-template-columns:1fr;gap:3px}
+  .pw .pw-rule-item {flex-wrap:wrap}
+  .pw .pw-rule-itemtext {flex-basis:calc(100% - 36px)}
+  .pw .pw-rule-editor :is(.pw-rule-editbtn,.pw-rule-del) {flex:1}
+}

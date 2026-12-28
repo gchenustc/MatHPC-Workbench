@@ -140,8 +140,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const start = input('number',{min:1,step:1,value:'1',required:true});
     const end = input('number',{min:2,step:1,value:'2',required:true});
     const dt = input('number',{step:'any',placeholder:lammps ? '确认后填写' : '默认 1'});
-    const timeBasis = choices(lammps ? [['auto','优先使用实际时间'],['log','用已核对的日志时间'],
-        ['steps','用步号和恒定步长'],['frames','按帧间隔']] : [['auto','优先使用原始步号'],['frames','按帧间隔']]);
+    const timeBasis = choices([['auto','优先使用实际时间'],...(lammps ? [['log','用已核对的日志时间']] : []),
+        ['steps','用步号和恒定步长'],['frames','按帧间隔']]);
     const timeStyle=lammps ? choices([['','采用已确认的单位制'],...['real','metal','lj','si','cgs','electron','micro','nano'].map(unit=>[unit,unit])]) : null;
     const interval = input('number',{min:1,step:1,value:'1',required:true});
     const elements = input('text',{placeholder:'全部元素',maxLength:256});
@@ -154,11 +154,11 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const averageOrigins = input('checkbox');
     frames.append(field('起始帧',start,'此帧是位移参考，图上的时间和 MSD 在这里从零开始。'),
         field('结束帧',end,'计算包含结束帧。可先选一小段已索引的轨迹。'));
-    time.append(field('步长 (fs/step)',dt,lammps ? '用文件或已匹配日志的时间时可留空。确认步长恒定后可填写飞秒每步。'
-            : '填写一次模拟步的物理时间。留空按 1 fs/step 标注。'),
-        field('时间依据',timeBasis,lammps ? '自动优先用 dump 的 ITEM: TIME，其次用匹配日志的 Time。约化时间仍使用 τ。'
-            : '优先按文件的原始步号计算时间差。若步号代表帧编号，可切换为按固定帧间隔计时。'),
-        field('无步号时每帧步数',interval,'例如每 100 个模拟步保存一帧，就填 100。'));
+    time.append(field('时间依据',timeBasis,lammps ? '自动优先用 dump 的 ITEM: TIME，其次用匹配日志的 Time。约化时间仍使用 τ。'
+            : '优先读取 ExtXYZ 的 time_fs 或 CP2K 记录时间。从起始帧归零。没有记录时按步号或帧间隔换算。'),
+        field('步长 (fs/step)',dt,lammps ? '用文件或已匹配日志的时间时可留空。确认步长恒定后可填写飞秒每步。'
+            : '只在按步号或帧间隔换算时使用。留空按 1 fs/step 估算，拟合扩散系数前请核实。'),
+        field('每帧步数',interval,'例如每 100 个模拟步保存一帧，就填 100。'));
     if (timeStyle) time.append(field('轨迹时间单位制',timeStyle,'仅在 dump 未提供单位制时使用。请选择该段实际采用的 LAMMPS 单位制。'));
     filters.append(field('元素筛选',elements,'只计算指定元素的曲线，多个元素用逗号分隔。'),
         field('原子 ID 筛选',ids,'只计算指定 ID 的曲线，可同时筛选元素。ID 使用文件中的原子编号。'),
@@ -405,6 +405,40 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         geometry:plotGeometry,x:result.times,xUnit:result.timeUnit,yUnit:result.unit,series:result.channels,selected,
         sampleInfo:i=> (result.averageOrigins ? result.times.length-i : 1)+' 个时间起点'
     }));
+    function renderSummary() {
+        if (!result) return;
+        const time = result.fileClock ? result.fileClock.origin+' · t₀ = '+result.fileClock.startFs+' fs'
+            : result.timeSource==='dump' ? tr('采用 dump 的 ITEM: TIME','Dump ITEM: TIME')
+            : result.timeSource==='log' ? tr('采用已核对的日志时间','Matched log time')
+            : result.withSteps ? tr('采用原始步号','Original steps') : tr('按每帧 '+result.stepsPerFrame+' 步计时',result.stepsPerFrame+' steps/frame');
+        const clock=result.timeStyle ? result.timeUnit : result.fileClock ? result.fileClock.origin+' · fs'
+            : (result.defaultDt ? tr('默认 ','Default ') : '')+result.dt+' fs/step';
+        const reference = result.averageOrigins ? tr('多时间起点平均','Multiple time origins') : tr('参考第 '+(result.start+1)+' 帧','Reference frame '+(result.start+1));
+        const population = result.selection.elements.map(([label,count])=>label+' × '+count).join(', ');
+        const range=(result.start+1)+'–'+(result.end+1);
+        summary.textContent = [tr('原始轨迹','Source trajectory'),tr('第 '+range+' 帧','Frames '+range),reference,
+            ...(!result.fileClock ? [clock] : []),time,text(MODES[result.positions]),text(DRIFT[result.drift]),result.unit,
+            tr('参与 MSD 计算的原子','MSD atoms'),result.selection.atoms+' ('+population+')'].join(' · ');
+        if (result.positions==='mic' || result.fft) {
+            const {classified=0,total=0}=result.images ?? {};
+            const label=el('span','swb-msd-kernel',classified || result.fft?'Rust/Wasm':'JS');
+            const details=[];
+            if (result.positions==='mic') details.push(classified ? tr(
+                'Rust 确认了 '+classified+' / '+total+' 次短位移的最近镜像。其余位移逐一精算。',
+                'Rust confirmed the nearest image for '+classified+' / '+total+' short steps. Other steps were solved individually.'
+            ) : tr('逐一求解最近镜像。','Nearest images were solved individually.'));
+            if (result.fft) {
+                const count=result.fft.accelerated+' / '+result.fft.total;
+                details.push(tr('多时间起点平均中，Rust FFT 处理了 '+count+' 个原子坐标分量。',
+                    'Rust FFT processed '+count+' atomic coordinate components for the multi-origin average.'));
+            }
+            label.title=details.join(' ');
+            label.setAttribute('aria-label',label.textContent+' · '+label.title);
+            summary.append(' · ',label);
+        }
+        if (record.source) summary.prepend(Object.assign(el('span','',record.source+' · '),{dir:'auto'}));
+        return clock;
+    }
     async function calculate() {
         if (running || count<2 || !run) return;
         const settings = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,dt:dt.value === '' && !lammps ? 1 : dt.valueAsNumber,
@@ -434,15 +468,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             displayReceipt(receipt,record,tr);
             succeeded=true;
             context.complete(snapshot);
-            const time = result.timeSource==='dump' ? '采用 dump 的 ITEM: TIME' : result.timeSource==='log' ? '采用已核对的日志时间'
-                : result.withSteps ? '采用原始步号' : `按每帧 ${result.stepsPerFrame} 步计时`;
-            const clock=result.timeStyle ? result.timeUnit : `${result.defaultDt ? '默认 ' : ''}${result.dt} fs/step`;
-            const reference = result.averageOrigins ? '多时间起点平均' : `参考第 ${result.start+1} 帧`;
+            const clock=renderSummary();
             result.xLabel=`时间 (${result.timeUnit})`;
-            const population = result.selection.elements.map(([label,count])=>label+' × '+count).join(', ');
-            summary.textContent = `原始轨迹 · 第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${clock} · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]} · ${result.unit}`+
-                ` · 参与 MSD 计算的原子 · ${result.selection.atoms} (${population})`;
-            if (record.source) summary.prepend(Object.assign(el('span','',record.source+' · '),{dir:'auto'}));
             fitFrom.firstElementChild.textContent=`拟合起点 (${result.timeUnit})`;
             fitTo.firstElementChild.textContent=`拟合终点 (${result.timeUnit})`;
             lower.value = template?.lower || '0'; upper.value = template?.upper || String(result.times.at(-1));
@@ -482,6 +509,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     panel.append(recipes);
     function localizeRecord() {
         recipes.refreshRecipeLanguage?.();
+        renderSummary();
         renderComparison();
         retry.textContent=tr('重试 MSD','Retry MSD');
         displayReceipt(receipt,record,tr);

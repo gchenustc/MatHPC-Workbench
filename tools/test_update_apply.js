@@ -9,7 +9,7 @@ const {createHash}=require('node:crypto');
 const {getInstallation,createWindowsUpdate}=require('../electron/update-apply');
 const {registerReleaseUpdates}=require('../electron/update-release');
 
-const owner='c49f8413-8b23-4d79-91c5-d0e0cfc70da9',current='2.3.0',version='2.4.0',tag='v'+version;
+const owner='c49f8413-8b23-4d79-91c5-d0e0cfc70da9',current='2.3.0',version='2.4.0';
 const latest='https://api.github.com/repos/gchenustc/MatHPC-Workbench/releases/latest';
 const base='https://github.com/gchenustc/MatHPC-Workbench/releases/';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -59,6 +59,13 @@ test('the orchestrator stages only the native helper and does not quit unless ga
         }});
     const edition=await windows.installation();
     assert.deepEqual(edition,{mode:'portable',root});
+    for(const rejected of ['2.3.0','2.2.9','0.1.0','2.11.0+build','v2.11.0','2.011.1']){
+        const fake=path.join(stage,'MatHPC-Workbench-'+rejected+'-Windows-x64.zip');
+        await assert.rejects(windows.prepare({installation:edition,target:fake,hash:hash('synthetic'),version:rejected}),/Invalid update plan/);
+        assert.deepEqual(await fs.readdir(stage),[path.basename(target)]);
+        assert.equal(calls.length,0);
+        assert.equal(quit,0);
+    }
     const commit=await windows.prepare({installation:edition,target,hash:hash('synthetic'),version});
     assert.equal(calls.length,1);assert.equal(calls[0].args.at(-1),'-Prepare');
     assert.equal(calls[0].opts.shell,false);assert.ok(calls[0].opts.windowsHide);
@@ -72,7 +79,9 @@ test('the orchestrator stages only the native helper and does not quit unless ga
     assert.equal(quit,1);
     assert.deepEqual(phases,[true,true]);
 });
-for(const mode of ['portable','installed'])test('verified release selects '+mode+' asset once and blocks busy or untrusted requests',async t=>{
+for(const [current,version] of [['2.3.0','2.4.0'],['0.1.9','0.1.10'],['0.1.0','0.2.0'],['0.1.0','0.1.1']])
+for(const mode of ['portable','installed'])test('verified '+current+' to '+version+' selects '+mode+' asset once and blocks busy or untrusted requests',async t=>{
+    const tag='v'+version;
     const temp=await sandbox(t),calls=[],progress=[],handlers={};
     const manifest={tag_name:tag,html_url:base+'tag/'+tag,prerelease:false,draft:false,assets:[]};
     const bytes=[Buffer.alloc(512),Buffer.alloc(513)];

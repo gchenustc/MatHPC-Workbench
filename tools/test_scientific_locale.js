@@ -18,6 +18,9 @@ test('all UI translations are strings with bound placeholders',()=>{
 });
 test('scientific labels distinguish samples, k points, source steps and atom counts',async()=>{
     const tr=await lookup();
+    assert.equal(tr('第 12 帧含有重复原子 ID（7）。'),'Frame 12 contains duplicate atom ID 7.');
+    assert.equal(tr('第 12 帧含有重复原子 ID。'),'Frame 12 contains a duplicate atom ID.');
+    assert.equal(tr('第 17 帧含有无效的原子 ID。请检查空值或非有限数值。'),'Frame 17 contains an invalid atom ID. Check for blank or non-finite values.');
     assert.equal(tr('6 个 k 点'),'6 k-points');
     assert.equal(tr('k17 Γ · 带 2'),'k17 Γ · Band 2');
     assert.equal(tr('3 点'),'Points · 3');
@@ -30,6 +33,16 @@ test('scientific labels distinguish samples, k points, source steps and atom cou
     assert.equal(tr('1.25 态 / 原子'),'1.25 states/atom');
     assert.equal(tr('-2.4 至 -1 eV'),'-2.4 to -1 eV');
     assert.equal(tr('已保存「我的试样」。'),'Saved “我的试样”.');
+});
+test('hydrogen bond counts, sparse results, run breaks and atom warnings read as complete messages',async()=>{
+    const tr=await lookup();
+    const stats='2 个采样帧 · 1 组独立三元组。';
+    assert.equal(tr(stats),'Sampled frames · 2 · Unique triplets · 1');
+    assert.equal(tr(stats+' 占据率和均值合并统计，最长连续占据只按各段内的采样帧计算。'),
+        'Sampled frames · 2 · Unique triplets · 1. Occupancy and averages include all samples. Consecutive runs are counted within each segment.');
+    assert.equal(tr('帧 3 的原子 ID、元素或原子顺序未确认。'),'Check atom IDs, elements and row order at frame 3.');
+    assert.match(tr('1 条几何氢键 · 已考虑周期镜像 · 2 个氢的供体不唯一'),/Geometric hydrogen bonds · 1.*Hydrogens with ambiguous donors · 2/);
+    assert.doesNotMatch(tr('0 条几何氢键 · 直接坐标 · 本帧缺少符合条件的氢、供体或受体'),/[\u4e00-\u9fff]/);
 });
 test('cell preview translates mixed periodic boundaries without changing numeric values',async()=>{
     const tr=await lookup();

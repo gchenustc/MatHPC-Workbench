@@ -1,8 +1,9 @@
-import {trajectoryClock,scanRunBoundaries,clockInterval} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,clockInterval,clockPageSize,scaledTime} from './trajectory-clock.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 const finite=Number.isFinite;
 const faults={
+  index:['时间索引不完整，请重新打开轨迹。','Incomplete time index. Reopen the trajectory.'],
   limit:['单条轨迹限 1–8192 个已索引帧，请先裁剪。','Use 1–8192 indexed frames per trajectory. Trim the source first.'],
   duration:['请输入每一步的正时长（fs/step）。','Enter a positive duration in fs/step.'],
   first:['首帧没有时间，不能按首帧归零。','Elapsed time requires a clock at the first frame.'],
@@ -23,23 +24,35 @@ const tie=(a,b)=>a===b || Math.abs(a-b)<=Math.min(1e-8,4*Number.EPSILON*Math.max
 
 // Never manufacture a step from the frame ordinal or infer elapsed time from
 // the spacing between saved frames. Unknown samples remain visible as holes.
-export async function observedTimeline({side,read,count,segments=[],clock='source',dt,elapsed=false,signal,progress,tr}) {
+export async function observedTimeline({side,read,readClocks,companionUnits,count,segments=[],clock='source',dt,elapsed=false,signal,progress,tr}) {
   if (!Number.isSafeInteger(count)||count<1||count>8192) fail('limit',side,undefined,tr);
   if (clock!=='source' && !(clock==='step' && finite(dt) && dt>0)) fail('duration',side,undefined,tr);
   const boundary=scanRunBoundaries(segments,0,count-1),rows=[];
   let first,firstStep,origin,last,observed=0,yieldAt=performance.now()+30;
+  let page, useIndex=Boolean(readClocks);
   for (let index=0;index<count;index++) {
-    const frame=await scanInput(signal,()=>read(index));
+    const offset=index%clockPageSize;
+    if (useIndex && offset===0) {
+      const size=Math.min(clockPageSize,count-index);
+      page=await scanInput(signal,()=>readClocks(index,size));
+      signal?.throwIfAborted();
+      // null on the first request denotes a reader without an independent
+      // clock index. Never splice individual frame reads into a partial page.
+      if (page===null && !index) useIndex=false;
+      else if (!Array.isArray(page) || page.length!==size) fail('index',side,index,tr);
+    }
+    const frame=useIndex ? page[offset] : await scanInput(signal,()=>read(index));
     signal?.throwIfAborted();
-    const stamp=trajectoryClock(frame),step=stamp.step;
-    const reset=boundary({index,step,raw:stamp.raw,time:index,sourceSegment:frame.segmentId??frame.segment},stamp.origin);
+    if (!frame || typeof frame!=='object') fail('index',side,index,tr);
+    const stamp=trajectoryClock(frame,companionUnits),step=stamp.step;
+    const reset=boundary({index,step,raw:stamp.raw,style:stamp.style,time:index,sourceSegment:frame.segmentId??frame.segment},stamp.origin);
     if (index && reset) fail('reset',side,index,tr);
-    const source=clock==='source' ? stamp.fs : Number.isSafeInteger(step) ? step*dt : undefined;
+    const source=clock==='source' ? stamp.fs : Number.isSafeInteger(step) ? scaledTime(step,dt) : undefined;
     if (!index && elapsed && !finite(source)) fail('first',side,index,tr);
     if (!index) {first=source;firstStep=step;}
     // Subtract raw steps before scaling, rather than two rounded products.
     const fs=!elapsed || !finite(source) ? source : clock==='step'
-      ? (step-firstStep)*dt : clockInterval(first,source);
+      ? scaledTime(step-firstStep,dt) : clockInterval(first,source);
     if (finite(fs)) {
       if (clock==='source' && origin!==undefined && stamp.origin!==origin) fail('origin',side,index,tr);
       origin=stamp.origin;

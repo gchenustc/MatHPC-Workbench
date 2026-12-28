@@ -1,8 +1,18 @@
 import {getAxis} from './vasp-output-series.mjs';
 import {lammpsClock} from './lammps-timeline.mjs';
+import {clockInterval,scaledTime} from './trajectory-clock.mjs';
 const fail=s=>{throw Error(s);};
 const finite=Number.isFinite;
 const increasing=values=>values.every((v,i)=>finite(v) && (!i || v>values[i-1]));
+
+// A colname can mask a raw quantity. Check the source even for a
+// caller-supplied metric list.
+const lammpsKeys={temperature:['temp'],pressure:['press'],volume:['vol'],energy:['pe','etotal'],force:['fmax']};
+function lammpsMetric(run,id,index){
+    const column=run.columns[index];
+    if(!column || column.unverifiedPressure || column.unverifiedLabel || !lammpsKeys[id]?.includes(column.key))return false;
+    return !run.columns.some((c,i)=>i!==index && c.key===column.key);
+}
 
 export const metricsFor=(run,engine,last)=>{
     // Key, source column, exact physical quantity, unit. Never fill a missing
@@ -21,16 +31,17 @@ export const metricsFor=(run,engine,last)=>{
         ['volume','vol',run.dimension===2 ? 'Area':'V'],['pressure','press','P'],['temperature','temp','T'],['force','fmax','max |Fᵢ|']];
     return choices.flatMap(([name,key,quantity])=>{
         const i=column(key);
-        if (i<0 || run.columns.filter(c=>c.key===key).length!==1) return [];
+        if (!lammpsMetric(run,name,i)) return [];
         return [[name,i,quantity,run.columns[i].unit || '?']];
     });
 };
 
 // Small, transferable column tables for explicit run selection. Avoid retaining
 // SCF iterations, positions or an entire parser in the structure window.
-export function thermoTable(engine,run,rows,segment,metrics=metricsFor(run,engine,rows.at(-1)),format){
+export function thermoTable(engine,run,rows,segment,metrics=metricsFor(run,engine,rows.at(-1)),format,options={}){
     const vasp=engine==='VASP',lammps=engine==='LAMMPS',cp=engine==='CP2K';
-    const defs=metrics.filter(([id])=>['temperature','pressure','volume','energy'].includes(id));
+    const defs=metrics.filter(([id,key])=>['temperature','pressure','volume','energy'].includes(id) &&
+        (!lammps || lammpsMetric(run,id,key)));
     if(vasp)defs.push(['total','etotal','ETOTAL','eV'],['kinetic','ekin','EKIN','eV']);
     if(cp)defs.push(['conserved','conserved','Conserved','Ha'],['kinetic','kinetic','Ekin','Ha'],['total','mechanical','Epot + Ekin','Ha']);
     const col=key=>{
@@ -44,21 +55,35 @@ export function thermoTable(engine,run,rows,segment,metrics=metricsFor(run,engin
     const n=rows.length,steps=new Float64Array(n),times=new Float64Array(n),gaps=new Uint8Array(n);
     const fields=defs.map(([id,key,label,unit])=>({id,key,label,unit,values:new Float64Array(n)}));
     const t=lammps?col('time'):-1;
-    const clock=vasp?getAxis(run,'fs',rows.at(0)?.step):null;
+    const rounding=t>=0?new Float64Array(n):null;
+    const clock=vasp?getAxis(run,'fs',rows.at(0)?.step,options.manualDt):null;
     const timeUnit=vasp?(clock.time && clock.dt?'fs':''):lammps?(run.columns[t]?.unit||''):
         format==='ener' || run.meta?.type==='MD'?'fs':'';
     let i=0;
     for(const row of rows){
         const raw=vasp?row.data:lammps?row.values:row;
-        for(const f of fields)f.values[i]=finite(raw[f.key])?raw[f.key]:NaN;
+        for(const f of fields){
+            const key=f.key;
+            f.values[i]=finite(raw[key])?raw[key]:NaN;
+            // Only the output view has explicitly paired the companion. Never
+            // promote an input target, an unrelated step or an unresolved value.
+            if(vasp && options.paired && !finite(f.values[i]) && finite(row.supplement?.[key]) &&
+                ['temperature','etotal','ekin'].includes(key) && Number.isSafeInteger(row.companion?.line) &&
+                row.companion.line>0 && !row.companion.conflict && !row.companion.disagrees?.includes(key)){
+                f.values[i]=row.supplement[key];
+                (f.oszicarLines??=new Float64Array(n))[i]=row.companion.line;
+            }
+        }
         steps[i]=Number.isSafeInteger(row.step)?row.step:NaN;
         times[i]=timeUnit?((vasp?clock.value(row):lammps?raw[t]:row.time)??NaN):NaN;
-        gaps[i]=row.breakBefore || i>0 && steps[i]<=steps[i-1]?1:0;
+        if(rounding && finite(row.timeTolerance) && row.timeTolerance>0)rounding[i]=row.timeTolerance;
+        gaps[i]=row.breakBefore || i>0 && (steps[i]<=steps[i-1] ||
+            vasp && run.kind==='md' && steps[i]!==steps[i-1]+1)?1:0;
         i++;
     }
     return {engine,segment,mode:format==='ener'?'MD':run.meta?.type||run.kind||'',
         atoms:run.settings?.NIONS??run.meta?.atoms,steps,times,timeUnit,gaps,count:n,
-        columns:fields.filter(c=>c.values.some(finite))};
+        ...(rounding && {rounding}),columns:fields.filter(c=>c.values.some(finite))};
 }
 function clockScale(unit){
     if(unit==='τ')return [unit,1];
@@ -75,7 +100,32 @@ function checkStepMapping(rows,manual){
     if(!manual)return rows.map(r=>r.step);
     if(!Number.isSafeInteger(manual.first) || !Number.isSafeInteger(manual.stride) || manual.stride<=0)
         fail('请填写第一个采样帧对应的日志步号，以及每一原始帧跨越的模拟步数。');
-    return rows.map(r=>manual.first+(r.index-rows[0].index)*manual.stride);
+    return rows.map(r=>{
+        const offset=r.index-rows[0].index;
+        if(!Number.isSafeInteger(offset))return NaN;
+        const delta=offset*manual.stride;
+        // A negative origin can bring an out-of-range product back into
+        // range. Round only the final sum, which is checked by matchThermo.
+        return Number.isSafeInteger(delta)?manual.first+delta:
+            Number(BigInt(manual.first)+BigInt(offset)*BigInt(manual.stride));
+    });
+}
+function clockMatches(rows,i,time,unit,rounding){
+    const row=rows[i];
+    if(!finite(row.time) || !row.timeUnit)return true;
+    if(row.timeUnit!==unit)return false;
+    if(row.time===time)return true;
+    // Absolute time is arbitrary. Allow the log's printed precision only
+    // if its uncertainty is smaller than half the local frame spacing.
+    let gap=Infinity;
+    for(const k of [i-1,i+1]){
+        const other=rows[k];
+        if(other?.timeUnit===unit && finite(other.time))
+            gap=Math.min(gap,Math.abs(clockInterval(row.time,other.time)));
+    }
+    const printed=finite(gap) && rounding*2<gap ? rounding : 0;
+    const delta=Math.abs(clockInterval(row.time,time));
+    return 2*delta<gap && delta<=Math.max(.0001,printed);
 }
 export function matchThermo(rows,run,manual){
     const keys=checkStepMapping(rows,manual);
@@ -101,10 +151,9 @@ export function matchThermo(rows,run,manual){
         if(prev>=0)for(let j=prev+1;j<=k;j++)if(run.gaps[j]){gaps[i]=1;break;}
         prev=k;
         if(!clock || !finite(run.times[k]))continue;
-        const time=times[i]=run.times[k]*clock[1];
-        const row=rows[i];
-        if(run.engine!=='VASP' && finite(row.time) && row.timeUnit===clock[0] &&
-            Math.abs(row.time-time)>Math.max(.0001,1e-7*Math.max(Math.abs(row.time),Math.abs(time))))
+        const time=times[i]=scaledTime(run.times[k],clock[1]);
+        if(!finite(time) || (run.engine!=='VASP' &&
+            !clockMatches(rows,i,time,clock[0],scaledTime(run.rounding?.[k]??0,clock[1]))))
             fail('相同步号对应的轨迹与日志时间不一致，请核对运行段。');
     }
     if(!matches)fail('没有相同步号。请核对来源和保存频率，不会按行号强行拼接。');
@@ -124,7 +173,11 @@ export function scanAxis(rows,link,manual={}){
     const base=Float64Array.from(rows,(r,k)=>link?link.keys[k]:steps?r.step:r.frame);
     if(manual.mode==='manual'){
         if(!(manual.dt>0) || !finite(manual.dt))fail('请设置正的时间步长。');
-        const x=Float64Array.from(base,t=>(t-base[0])*manual.dt);
+        const x=Float64Array.from(base,t=>{
+            const delta=t-base[0];
+            if(!Number.isSafeInteger(delta))fail('步号跨度过大，无法精确换算时间。请缩小选段。');
+            return scaledTime(delta,manual.dt);
+        });
         if(!increasing(x))fail('请设置正的时间步长。');
         return {x,unit:'fs',basis:byStep?'manualStep':'manualFrame',dt:manual.dt};
     }

@@ -1,0 +1,13 @@
+# Synthetic LAMMPS metal-unit log. The displayed tensor is the independent thermo reference.
+# Full source command for the per-atom virial tensor:
+# compute wbStress all stress/atom NULL virial
+# Formula for this fixture: P_component = -sum(atom c_wbStress[component]) / volume; volume=1000 A^3.
+# Step 200 dump deliberately has Sxx sum=5000, so dump-derived Pxx=-5 bar vs thermo Pxx=-3 bar.
+units metal
+compute wbStress all stress/atom NULL virial
+thermo_style custom step temp press pxx pyy pzz pxy pxz pyz
+thermo 100
+Step Temp Press Pxx Pyy Pzz Pxy Pxz Pyz
+100 300 -3 -3 -3 -3 0 -0.2 -0.4
+200 310 -3 -3 -3 -3 0 -0.2 -0.4
+Loop time of 0.001 on 1 procs for 100 steps with 2 atoms

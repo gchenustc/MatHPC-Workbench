@@ -1,5 +1,7 @@
-import {parseXyz, parseLammps} from './md.mjs';
+import {parseXyz, parseLammps, readMdFrame} from './md.mjs';
+import {xyzKindMap} from './cp2k-coordinate-source.mjs';
 import {createLammpsTimeline} from './lammps-timeline.mjs';
+import {createNetworkIndex} from './trajectory-clock.mjs';
 
 const CHUNK = 1024 * 1024;
 const MAX_LINE = CHUNK;
@@ -87,12 +89,28 @@ async function readText(read, start, end) {
   return parts.join('');
 }
 
-function parseFrame(text, dump, line, inheritedUnits,dumpMappings) {
+function copyPreview({atoms, ...metadata}) {
+  // Dump and XYZ atom records contain scalar fields and flat numeric/boolean
+  // vectors. Keep the general deep copy for the much smaller nested metadata.
+  const frame = structuredClone(metadata);
+  frame.atoms = atoms.map(atom => {
+    const copy = {...atom};
+    for (const field of Object.keys(atom)) {
+      if (Array.isArray(atom[field])) copy[field] = atom[field].slice();
+    }
+    return copy;
+  });
+  return frame;
+}
+
+function parseFrame(text, dump, line, inheritedUnits, dumpMappings, kinds, singleRead, networkIndex) {
   const hasPrefix = inheritedUnits !== undefined;
   try {
+    if (hasPrefix) text = `ITEM: UNITS\n${inheritedUnits}\n${text}`;
+    if (singleRead) return readMdFrame(text, {dump, dumpMappings, kinds, dumpFields:singleRead.dumpFields});
     return dump
-      ? parseLammps(hasPrefix ? `ITEM: UNITS\n${inheritedUnits}\n${text}` : text, 'lammps-dump',{dumpMappings})
-      : parseXyz(text);
+      ? parseLammps(text, 'lammps-dump', {dumpMappings})
+      : parseXyz(text,{kinds,networkIndex});
   } catch (err) {
     const message = err.message.replace(/^(Line |Incomplete trailing (?:XYZ|LAMMPS dump) frame at line )(\d+):/,
       (_, intro, n) => `${intro}${intro === 'Line ' ? Math.max(line, Number(n) + line - 1 - (hasPrefix ? 2 : 0)) : line}:`);
@@ -105,11 +123,13 @@ function parseFrame(text, dump, line, inheritedUnits,dumpMappings) {
  * Accepts xyz, extxyz, or lammps-dump. getFrame(index) re-reads and validates one
  * frame, with at most 1 MiB per read (64 MiB cap on the entire frame).
  */
-export async function openMdStream({size, read, scanRead=read, format, progress, indexed, requireTerminatedDump=false,recoverDumpPrefix=false,dumpMappings}) {
+export async function openMdStream({size, read, scanRead=read, format, progress, indexed, requireTerminatedDump=false,recoverDumpPrefix=false,dumpMappings,reference}) {
   if (!Number.isSafeInteger(size) || size < 0 || typeof read !== 'function') throw new TypeError('Invalid MD byte source.');
   if (!['xyz', 'extxyz', 'lammps-dump'].includes(format)) throw new Error(`Unsupported streaming MD format: ${format}.`);
   const dump = format === 'lammps-dump';
+  const kinds=dump?undefined:xyzKindMap(reference);
   const timeline = dump ? createLammpsTimeline() : null;
+  const networkIndex = dump ? null : createNetworkIndex();
   const label = dump ? 'LAMMPS dump' : 'XYZ';
   const frames = [], steps = new Map(), warnings = new Set();
   let current, unitRange, unitText, firstTitle, sourceUnits, allAngstrom = true, allLammps = true;
@@ -136,7 +156,7 @@ export async function openMdStream({size, read, scanRead=read, format, progress,
     const inherited = dump && ownUnits === undefined ? unitRange : undefined;
     let parsed;
     try {
-      parsed = parseFrame(text.join('\n') + (terminated ? '\n' : ''), dump, line, inherited && unitText,dumpMappings);
+      parsed = parseFrame(text.join('\n') + (terminated ? '\n' : ''), dump, line, inherited && unitText,dumpMappings,kinds,undefined,networkIndex);
     } catch (err) {
       if (!terminated && /^Incomplete trailing /.test(err.message)) {
         incomplete(err.message);
@@ -162,8 +182,11 @@ export async function openMdStream({size, read, scanRead=read, format, progress,
     allIds &&= !!parsed.explicitIds;
     for (const warning of parsed.warnings) warn(warning);
     if (parsed.step !== undefined && !steps.has(parsed.step)) steps.set(parsed.step, frames.length);
-    timeline?.append(parsed.step, parsed.time, parsed.sourceUnits,ownUnits !== undefined);
-    frames.push({start, end, line, inherited, step: parsed.step});
+    timeline?.append(parsed.step,parsed.time,parsed.sourceUnits,ownUnits !== undefined,
+      {pbc:parsed.dumpPbc,pbcKnown:parsed.dumpPbcKnown,explicitIds:parsed.explicitIds});
+    // Retain the clock extracted by the validating parser, never the title,
+    // coordinates or the parser itself. Step lookups use the original index.
+    frames.push({start, end, line, inherited, step: parsed.step, clock:parsed.clockAt(0)});
     current = undefined;
     if (frames.length === 1) publish();
   }
@@ -272,9 +295,13 @@ export async function openMdStream({size, read, scanRead=read, format, progress,
     count, trajectory, units: allAngstrom ? 'angstrom' : 'native',
     ...(sourceUnits && {sourceUnits}), ...(allLammps && {lammps: true}), ...(!dump && {explicitIds: allIds}),
     ...(count === 1 && frames[0].step !== undefined && {step: frames[0].step}), warnings:summary,
-    ...(dump && {dumpColumns:firstColumns, unmappedDumpColumns:stopped?.dumpColumns,indexError:stopped?.message}),
+    ...(dump && {dumpColumns:firstColumns.slice(), unmappedDumpColumns:stopped?.dumpColumns?.slice(),indexError:stopped?.message}),
     ...(timeline && timeline.snapshot()),
-    stepAt(index) { return index < count ? frames[index].step : undefined; },
+    ...(networkIndex && {getNetworkSegments:networkIndex.snapshot()}),
+    stepAt(index) { return Number.isInteger(index) && index >= 0 && index < count ? frames[index].step : undefined; },
+    clockAt(index) {
+      if (Number.isInteger(index) && index >= 0 && index < count) return {...frames[index].clock};
+    },
     findStep(step) {
       const n = integer(String(step));
       const index = steps.get(n);
@@ -284,14 +311,17 @@ export async function openMdStream({size, read, scanRead=read, format, progress,
       if (!Number.isInteger(index) || index < 0 || index >= count) {
         throw new RangeError(`Frame index must be between 0 and ${count - 1}.`);
       }
-      if (index === 0 && firstFrame && !options?.dumpFields) return {...firstFrame, warnings:[...new Set([...firstFrame.warnings,
-        ...(!dump && trajectory && !firstExplicitIds ? [ROW_IDS] : [])])]};
+      if (index === 0 && firstFrame && !options?.dumpFields) {
+        // Both the early preview and the final index can serve this frame.
+        // Never hand a caller the cached atom, cell or per-property arrays.
+        const frame = copyPreview(firstFrame);
+        if (!dump && trajectory && !firstExplicitIds && !frame.warnings.includes(ROW_IDS)) frame.warnings.push(ROW_IDS);
+        return frame;
+      }
       const {start, end, line, inherited} = frames[index];
       const prefix = inherited && (await readText(read, inherited.start, inherited.end)).trim();
-      const parsed = parseFrame(await readText(read, start, end), dump, line, prefix,dumpMappings);
-      if (parsed.count !== 1 || parsed.trajectory) throw lineError(line, `Expected exactly one complete ${label} frame.`);
-      const frame = parsed.getFrame(0, options);
-      if (!dump && trajectory && !parsed.explicitIds) frame.warnings.push(ROW_IDS);
+      const frame = parseFrame(await readText(read, start, end), dump, line, prefix, dumpMappings, kinds, options ?? {});
+      if (!dump && trajectory && !frame.explicitIds) frame.warnings.push(ROW_IDS);
       return frame;
     },
   };

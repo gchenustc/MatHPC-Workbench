@@ -2,13 +2,14 @@
 // The page never receives Node, ipcRenderer, a drag cache path, or a download key.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-contextBridge.exposeInMainWorld('rdtNative', {
+if (location.protocol!=='about:') contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
     runtimeEvidence: () => ipcRenderer.invoke('rdt-runtime-evidence'),
     programIdentity: () => ipcRenderer.invoke('rdt-program-identity'),
     checkRelease: () => ipcRenderer.invoke('rdt-release-check'),
     codRequest: payload => ipcRenderer.invoke('rdt-cod',payload),
+    potentialRequest: payload => ipcRenderer.invoke('rdt-potential',payload),
     openRelease: tag => ipcRenderer.invoke('rdt-release-open',tag),
     applyRelease: tag => ipcRenderer.invoke('rdt-release-apply',tag),
     applyLocalRelease: tag => ipcRenderer.invoke('rdt-release-apply-local',tag),
@@ -41,6 +42,7 @@ contextBridge.exposeInMainWorld('rdtNative', {
     saveStructureMovie: (name, format, bytes) => ipcRenderer.invoke('rdt-save-structure-movie', {name, format, bytes}),
     saveAnalysisPdf: (name,svg,width,height) => ipcRenderer.invoke('rdt-save-analysis-pdf',{name,svg,width,height}),
     saveCp2kArchive: (name,bytes,kind) => ipcRenderer.invoke('rdt-save-cp2k-archive',{name,bytes,kind}),
+    checkEngineWsl: payload => ipcRenderer.invoke('rdt-input-check-wsl',payload),
     checkCp2kWsl: payload => ipcRenderer.invoke('rdt-cp2k-check-wsl',payload),
     openStructureWindow: (server,path,mode,focus) => ipcRenderer.invoke('rdt-open-structure-window',{server,path,mode,focus}),
     onScientificFocus: callback => { ipcRenderer.on('rdt-scientific-focus',(_event,value)=>callback(value)); },

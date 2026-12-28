@@ -93,6 +93,15 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
     await change('dt','-1');assert.equal(await blocked(),true);assert.equal(await preview(),'');
     await change('dt','0.002');await change('restart',100);
     assert.equal(await blocked(),false,await notice());
+    const resume=()=>exec(()=>document.querySelector('[data-rs=lg-resume-checks]')?.textContent);
+    assert.match(await resume(),/步号、原子数、时间和步长.*Δt 0\.002 ps.*单位制（metal）.*restart\.continued/);
+    await exec(()=>document.querySelector('[data-rs=lg-resume-checks]').open=true);
+    await change('version','');
+    assert.match(await resume(),/手动核对累计时间和步长.*不查同名输出/);
+    await change('version','29Sep2021');
+    assert.match(await resume(),/手动核对累计时间和步长.*发现以下可读文件时停止/);
+    await change('version','22Jul2025');
+    assert.equal(await exec(()=>document.querySelector('[data-rs=lg-resume-checks]').open),true);
     assert.equal(await visible('dump-options'),false);
     assert.doesNotMatch(await plan('runtime'),/ITEM: ATOMS|trajectory\./);
     await change('dump',20);
@@ -101,12 +110,18 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
     assert.ok((await preview()).includes('dump traj all custom 20 trajectory.lammpstrj '+legacy+'\n'));
     await change('version','30Sep2026');
     assert.match(await preview(),/^info system out log$/m);
+    assert.match(await resume(),/trajectory\.continue\.lammpstrj/);
     assert.match(await preview(),/^dump_modify traj sort id pbc yes units yes format float %\.16g$/m);
     assert.match(await plan('runtime'),/ITEM: UNITS/);
     assert.doesNotMatch(await plan('runtime'),/xs\/ys\/zs/);
     await change('version','22Jul2025');
     assert.doesNotMatch(await preview(),/info system out log/);
     assert.deepEqual(await readSample('1 1 1 2 3 1 0 0 0.5 -1 2'),['image',[13,2,3],[.5,-1,2],null]);
+    await exec(()=>{
+        const panel=document.querySelector('.sc-lammps [data-task-fold=columns]');
+        if(!panel.open)panel.querySelector('summary').click();
+    });
+    assert.ok(await visible('dumpForce'),'opening the output fold reveals the force checkbox');
     await change('dumpCoords','unwrapped');await change('dumpVelocity',false);
     await exec(()=>document.querySelector('[data-rs=lg-dumpForce]').focus());
     await keypress(' ','Space',32);
@@ -137,7 +152,10 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
         const text=await preview();
         assert.ok(text.includes('thermo 25\n'+thermo+'\n'));
         assert.ok(text.includes('dump traj all custom 20 '+dump+' '+custom+'\n'));
-        if(name==='in.continue')assert.doesNotMatch(text,/^velocity /m);
+        if(name==='in.continue'){
+            assert.doesNotMatch(text,/^velocity /m);
+            assert.match(text,/checkpoint clock mismatch[\s\S]*is_file\(trajectory\.continue\.lammpstrj\)[\s\S]*^timestep /m);
+        }
     }
     await change('dump','1.5');
     assert.equal(await preview(),'');assert.equal(await plan(),'');assert.equal(await visible('output-plan'),false);
@@ -147,11 +165,13 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
     assert.equal(await visible('dump-options'),false);assert.doesNotMatch(await preview(),/^dump/m);
     assert.doesNotMatch(await plan(),/trajectory\.|ITEM: ATOMS/);
     await change('dump',20);await change('restart',0);
+    assert.equal(await resume(),undefined);
     assert.doesNotMatch(await plan(),/in\.continue|restart\.|trajectory\.continue/);
     assert.match(await plan(),/trajectory\.lammpstrj/);
     await change('restart',100);
     for(const task of ['run0','minimize']){
         await change('job',task);
+        assert.equal(await exec(()=>document.querySelector('[data-task-fold="analysis"]').hidden),true);
         assert.equal(await visible('dump-options'),false);
         assert.doesNotMatch(await plan(),/trajectory\.|ITEM: ATOMS|in\.continue|restart\./);
         assert.doesNotMatch(await preview(),/^(dump|restart|write_restart)/m);
@@ -163,11 +183,15 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
     await click('tab-learn');await settle();await fit(scope);
     assert.match(await exec(()=>document.querySelector('.sc-lammps .sc-form').innerText),/units|timestep|pair_style/i);
     await lang('en');assert.equal(await preview(),script);assert.equal(await value('epsilon'),'0.413');
+    assert.match(await resume(),/Resume checks.*time and timestep.*unit style \(metal\).*restart\.continued/);
     await field('ig-search','bondR0',scope);assert.equal(await exec(()=>document.querySelector('.sc-lammps .ig-lesson').dataset.lesson),'bond_style harmonic');
     assert.match(await exec(()=>document.querySelector('.sc-lammps .ig-version').textContent),/Not supported/);
     await field('ig-search','',scope);
     await field('ig-select','pair_style',scope);await press('ig-locate',scope);
     assert.equal(await exec(()=>document.activeElement.dataset.rs),'lg-pair');assert.equal(await preview(),script);
+    await field('ig-select','compute rdf',scope);await press('ig-locate',scope);
+    assert.equal(await exec(()=>document.querySelector('[data-task-fold="analysis"]').open),true,
+        'locating an analysis setting opens the task-specific group');
     await click('tab-run');
     for(const t of ['dark','light']){await theme(t);await fit(scope,sizes);}
     assert.match(await plan('runtime'),/every 20 steps/);
@@ -181,7 +205,18 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
     assert.equal(await blocked(),false);
     assert.equal(await exec(()=>JSON.stringify(window.lgQA.frame)===window.lgQA.initial),true);
     assert.match(await exec(()=>document.querySelector('[data-rs=lg-delivery]').textContent),/cancel/i);
-    await click('reset');await change('dump',20);
+    await change('file','in.workbench');await change('job','minimize');await change('boxRelax',true);
+    assert.match(await preview(),/^fix wbCellRelax all box\/relax /m);
+    await change('job','npt');assert.doesNotMatch(await preview(),/box\/relax/);
+    await change('dt','.002');await change('restart',100);await change('temperature',420);
+    assert.match(await preview(),/^restart 100 restart\.step\.\*$/m);
+    await click('reset');
+    assert.equal(await value('job'),'npt');assert.equal(await value('units'),'metal');
+    assert.equal(Number(await value('dt')),.001);assert.equal(Number(await value('restart')),0);
+    assert.equal(Number(await value('temperature')),300);
+    assert.match(await preview(),/^timestep 0\.001$/m);
+    assert.doesNotMatch(await preview(),/box\/relax|restart\.step|read_restart/);
+    await change('dump',20);
     assert.ok((await plan('runtime')).includes('ITEM: ATOMS '+legacy));
     assert.doesNotMatch(await plan('runtime'),/pxx|restart\.|fx fy fz/);
     await exec(()=>document.querySelector('[data-rs=lg-dumpForce]').focus());

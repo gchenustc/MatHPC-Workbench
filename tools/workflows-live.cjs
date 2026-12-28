@@ -5,8 +5,19 @@ module.exports=async function workflows(ctx){
     const exec=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+JSON.stringify(args)+')');
     const settle=()=>cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
     const lang=async v=>{await exec(k=>window.rdtLocale.setLanguage(k),v);await settle();};
-    const press=(key,scope='')=>click(scope+' [data-rs="'+key+'"]');
-    const field=(key,value,scope='')=>exec((k,v,root)=>{
+    const press=async(key,scope='')=>{
+        const parent=['vg-magnetic','vg-model','vg-properties'].includes(key)?'vg-electronic':
+            ['vg-workflows','vg-advanced','vg-lessons'].includes(key)?'vg-other':'';
+        if(parent){
+            const sel=scope+' [data-rs="'+key+'"]';
+            if(!await exec(q=>!!document.querySelector(q)?.getClientRects().length,sel))await press(parent,scope);
+            assert.ok(await exec(q=>!!document.querySelector(q)?.getClientRects().length,sel),'hidden submenu '+key);
+        }
+        return click(scope+' [data-rs="'+key+'"]');
+    };
+    const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
+    const field=(key,value,scope='')=>key==='vg-job'||key==='lg-job'?
+        chooseTask(key==='vg-job'?'vasp':'lammps',value):exec((k,v,root)=>{
         const n=document.querySelector(root+' [data-rs="'+k+'"]');
         if(!n || n.disabled)throw Error('Not ready '+k);
         if(typeof v==='boolean')n.checked=v;else n.value=String(v);
@@ -37,6 +48,9 @@ module.exports=async function workflows(ctx){
     if(test==='phase')return require('./phase-live.cjs')(ctx);
     if(test==='vg')return require('./vasp-project-live.cjs')(ctx);
     if(test==='vg-guide')return require('./vasp-guide-live.cjs')(ctx);
+    if(test==='potential-start')return require('./potential-start-live.cjs')(ctx);
+    if(test==='potential-retry')return require('./potential-import-recovery-live.cjs')(ctx);
+    if(test==='velocity-bridge')return require('./velocity-bridge-live.cjs')(ctx);
     if(test==='lg-flow')return require('./lammps-workflow-live.cjs')(ctx);
     if(test==='lg')return require('./lammps-project-live.cjs')(ctx);
     if(test==='ph')return require('./phonon-live.cjs')(ctx);
@@ -48,6 +62,15 @@ module.exports=async function workflows(ctx){
     if(test==='figure-preflight')return require('./figure-preflight-live.cjs')(ctx);
     if(test==='inset')return require('./inset-live.cjs')(ctx);
     if(test==='editor')return require('./editor-live.cjs')(ctx);
+    if(test==='methods')return require('./potential-method-search-live.cjs')(ctx);
+    if(test==='validation')return require('./potential-validation-live.cjs')(ctx);
+    if(test==='audit-entry')return require('./analysis-check-entry-live.cjs')(ctx);
+    if(test==='output-audit')return require('./output-audit-live.cjs')(ctx);
+    if(test==='materials-study')return require('./potential-materials-live.cjs')(ctx);
+    if(test==='policy')return require('./input-policy-live.cjs')(ctx);
+    if(test==='kinetics')return require('./potential-kinetics-live.cjs')(ctx);
+    if(test==='check-input')return require('./engine-preflight-live.cjs')(ctx);
+    if(test==='array')return require('./slurm-array-live.cjs')(ctx);
     if(test==='chain')return require('./chain-live.cjs')(ctx);
     if(test==='sync')return require('./sync-live.cjs')(ctx);
     if(test==='logs')return require('./log-preview-live.cjs')(ctx);

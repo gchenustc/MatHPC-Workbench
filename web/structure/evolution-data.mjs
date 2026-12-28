@@ -1,7 +1,10 @@
 import {scanAxis} from './evolution-thermo.mjs';
+import {clockInterval} from './trajectory-clock.mjs';
 import {isAngstrom} from './visual/bonds.mjs';
 const clean=x=>String(x??'').replace(/[\r\n\t]/g,' ');
-const number=x=>Number.isFinite(x)?String(Number(x.toPrecision(12))):'NaN';
+// Export round-trippable numbers. Display rounding can merge adjacent
+// timestamps, integer step keys and log matches in long trajectories.
+const number=x=>Number.isFinite(x)?String(x):'NaN';
 const field=x=>typeof x==='number'?number(x):clean(x);
 const line=values=>values.map(field).join('\t');
 const joined=a=>a.join('\n')+'\n';
@@ -61,13 +64,13 @@ export function seriesFor(scan,channel){
     return {...channel,y:Float64Array.from(scan.rows,(row,i)=>channel.value(row,i)??NaN)};
 }
 export function rateInfo(scan,axis,pair){
-    const x=axis.x,span=x.at(-1)-x[0];
+    const x=axis.x,span=clockInterval(x[0],x.at(-1));
     let births=0,deaths=0,samples=0,sum=0;
     for(const item of scan.intervals){
         if(pair && item.pair!==pair)continue;
         if(item.first>0)births++;
         if(item.end!==null)deaths++;
-        if(item.first>0 && item.end!==null){sum+=x[item.end]-x[item.first];samples++;}
+        if(item.first>0 && item.end!==null){sum+=clockInterval(x[item.first],x[item.end]);samples++;}
     }
     return {births,deaths,formationRate:births/span,breakRate:deaths/span,
         samples,mean:samples?sum/samples:NaN};
@@ -125,7 +128,7 @@ export function contactDat(scan,axis,link,pair,eventsOnly=false,type='all'){
         for(const b of scan.intervals){
             if(pair && b.pair!==pair)continue;
             lines.push(line([scan.ids[b.i],scan.ids[b.j],b.pair,frame(b.first),frame(b.last),frame(b.end),
-                b.seen,+!b.first,+(b.end===null),b.first && b.end!==null?x[b.end]-x[b.first]:NaN]));
+                b.seen,+!b.first,+(b.end===null),b.first && b.end!==null?clockInterval(x[b.first],x[b.end]):NaN]));
         }
     }
     return joined(lines);

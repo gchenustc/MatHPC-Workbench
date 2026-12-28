@@ -35,13 +35,13 @@
         if(text!=null)node.textContent=text;
         return node;
     }
-    const normalize=value=>value.normalize('NFKC').toLowerCase().trim().replace(/[ \s_-]+/g,' ');
+    const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/\bmulti[\s_‐‑–—-]+origins?\b/g,'multiorigin').trim().replace(/(^|\s)h[-‐–]bonds?\b/g,'$1hbond').replace(/[ \s_-]+/g,' ');
     const descriptions={
         home:['算例、收藏与最近使用','Cases, favorites and recent items','概览 工作台 dashboard overview recent'],
         local:['结构、轨迹、计算输出和图包','Structures, trajectories, results and plots','local 本地 文件 晶体 工作台 结构 轨迹 计算结果 分析 绘图 数据 图包 CIF PDB xyz VASP CP2K LAMMPS table plot structure analysis charge CHGCAR'],
-        files:['访问服务器目录和远程算例','Server folders and remote cases','files 目录 文件 远程 收藏 文件夹 SFTP SSH remote browse cases'],
+        files:['访问服务器目录和远程算例；复制目录、文件行或阅读器路径','Browse server folders and remote cases; copy paths from folders, file rows or readers','files 目录 文件 远程 收藏 文件夹 路径复制 copy path SFTP SSH remote browse cases'],
         jobs:['查看队列、历史与核时','Queue, history and core hours','作业 调度器 核时 时间 slurm pbs jobs queue'],
-        terminal:['使用 SSH 命令行','SSH command line','终端 命令行 shell terminal ssh'],
+        terminal:['使用 SSH 命令行；最多 8 个终端标签，可保留同服多会话','SSH command line; up to 8 terminal tabs with multiple sessions per server','终端 命令行 shell terminal ssh 多会话 标签 单屏 双屏 多屏 平铺 独立窗口 multiple sessions eight tabs split tile pop out'],
         transfers:['跟踪传输与校验续传','Transfer activity and verified resume','上传 下载 传输 续传 校验 transfer transfers resume download upload'],
         features:['浏览功能简介和使用入口','Browse tools and where to start','功能 简介 指南 工具 features guide directory catalog'],
         settings:['服务器、主题、语言与缩放','Servers, theme, language and scaling','偏好 设置 添加服务器 登录 主题 语言 缩放 动画 备份 language server theme scale animation settings']
@@ -55,8 +55,8 @@
         const items=[];
         // Keep action identity and the original availability checks when a
         // language preference changes in another window.
-        function append(symbol,zh,en,hintZh,hintEn,terms,action,section,link){
-            items.push({symbol,action,haystack:normalize([zh,en,hintZh,hintEn,terms].join(' ')),
+        function append(symbol,zh,en,hintZh,hintEn,terms,action,section,link,local=false){
+            items.push({symbol,action,local,page:link?.dataset.nav,haystack:normalize([zh,en,hintZh,hintEn,terms,link?.dataset.nav].join(' ')),
                 get name(){return link ? link.textContent : tr(zh,en);},
                 get description(){return tr(hintZh,hintEn);},
                 get section(){return tr(...section);}});
@@ -87,6 +87,7 @@
             ['#localNewStructure,#homeNewStructure','cube','新建结构','New structure','从空白晶胞或模板开始','Start with a unit cell or template','晶体 晶胞 crystal create structure'],
             ['#localOpenStructureFiles','fileAdd','打开结构','Open structure','选择结构文件或轨迹','Choose a structure or trajectory','POSCAR CIF XYZ trajectory 打开轨迹'],
             ['#localOpenOutput','pulse','打开输出','Open output','打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。','Open VASP, CP2K or LAMMPS outputs to review results and locate source lines.','VASP CP2K LAMMPS 日志'],
+            ['#localOutputAudit','pulse','输出核查','Output checks','核对力、应力、电子迭代、电荷与分层数据。','Check forces, stress, SCF, populations and layer data.','VASP OSZICAR SCF CP2K BSSE LAMMPS chunk stress/atom 电荷 自旋 热图'],
             ['#localWb11ResultAudit','shield','从输入核对结果','Check results against input','选择运行清单和本地结果，核对格式和范围。','Choose a run receipt and local results to verify file formats and scope.','运行清单 receipt manifest'],
             ['#localWb11CaseBatch','compare','跨目录批量对照结果','Compare output across directories','选择本地目录，核对能量、力和耗时等报告量。','Choose local folders to compare reported energy, force and wall time.','多目录 batch comparison'],
             ['#localCompareCases','compare','选择目录汇总算例','Compare cases in a folder','选择包含多个算例的目录','Choose a folder of cases','多算例汇总 compare cases'],
@@ -98,7 +99,7 @@
             ['#localVaspThermal','pulse','VASP 热修正','VASP thermal corrections','查看振动热修正','Review vibrational thermal corrections','VASP thermal 振动 自由能 热力学 entropy ZPE'],
             ['#localHandoffAudit','shield','验收交接 ZIP','Check handoff ZIP','在本机核验交接包','Verify a handoff archive locally','audit verify check ZIP 验收 校验 归档'],
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
-            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建或打开结构，在分析中计算能量与力','Create or open a structure, then analyze energies and forces','VESTA trajectory'],
+            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建或打开结构和轨迹，按需获取通用势模型','Create or open structures and trajectories. Get ML models as needed.','VESTA trajectory 固定晶胞 优化 NVE 电子性质 fixed cell optimization electronic properties'],
             ['#localResultsTools','pulse','计算结果','Calculation results','核对输出、对比算例、热修正与示例。','Compare cases, thermal corrections and examples.','outputs'],
             ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看输入生成器、快照对比和交接工具','Browse input generators, preview comparison and handoff tools','inputs'],
             ['#localPlotsTools','chart','科研绘图','Plot studio','查看绘图工具','Browse plotting tools','plotting'],
@@ -128,7 +129,7 @@
                 if(!available(node))return;
                 if(node.matches('button'))node.click();
                 else {node.scrollIntoView({block:'nearest'});node.focus();node.select?.();}
-            },here);
+            },here,null,true);
         }
         for(const id of ['home','local','files','jobs','terminal','transfers','features','settings']){
             if(config.page===id)continue;
@@ -143,7 +144,8 @@
         if(!config || config.page==='structure' || document.body.classList.contains('rdt-structure-window') ||
            document.querySelector('#modal .sheet,dialog[open],body.term-fs'))return;
         const prev=document.activeElement,commands=entries(),owner=config;
-        let tools=[];
+        let tools=[],methodChoices=()=>[],isMethodQuery=()=>false;
+        const methodItems=new Map();
         const panel=element('dialog','rdt-quick');
         panel.dataset.rdtVerbatim='';
         const top=element('div','rdt-quick-search');
@@ -184,9 +186,27 @@
             chosen=active[i];panel.close();
         }
         function render(keep=preferred){
-            const terms=normalize(input.value).split(' ').filter(Boolean);
+            const query=normalize(input.value),terms=query.split(' ').filter(Boolean);
             active=(terms.length ? commands.concat(tools) : commands).filter(item=>terms.every(s=>item.haystack.includes(s)));
-            if(terms.length)active.sort((a,b)=>Number(normalize(b.name).includes(terms[0]))-Number(normalize(a.name).includes(terms[0])));
+            if(terms.length){
+                // A page name should lead to that page even when the UI is in the other language.
+                const score=item=>{
+                    if(item.page===query)return 6;
+                    const name=normalize(item.name);
+                    // A complete multi-word alias outranks disconnected hits
+                    // such as "per" inside "periodic" for per-atom queries.
+                    const phrase=terms.length>1 && item.haystack.includes(query);
+                    const relevance=name===query?4:phrase?3:name.includes(terms[0])?2:0;
+                    return relevance+(item.local?1:0);
+                };
+                active.sort((a,b)=>score(b)-score(a));
+                const picks=methodChoices(input.value);
+                // XRD, NEB and many other names also have existing file tools.
+                // Keep those shortcuts unless the user explicitly scoped the query.
+                const scope=isMethodQuery(input.value);
+                const at=scope?0:active.findIndex(item=>item.workbench);
+                active.splice(at<0?active.length:at,0,...picks);
+            }
             buttons=[];list.replaceChildren();list.scrollTop=0;
             if(!active.length){
                 input.removeAttribute('aria-activedescendant');
@@ -201,6 +221,7 @@
                 const option=element('button','rdt-quick-item');
                 option.tabIndex=-1;option.id='quick-'+i;option.setAttribute('role','option');
                 option.innerHTML=glyph(item.symbol);
+                if(item.method)option.dataset.potentialTask=item.method;
                 const copy=element('span');copy.append(element('strong','',item.name),element('small','',item.description));
                 option.append(copy,element('kbd','','Enter'));
                 option.onclick=()=>choose(i);
@@ -213,8 +234,24 @@
         if(owner.pickFeature)catalog.then(catalog=>{
             if(!catalog || !panel.open || owner!==config)return;
             const {featureGroups,calculationInputFeatures,featureAccess,featureContext}=catalog;
-            tools=featureGroups.flatMap(group=>group.items)
-                .filter(row=>row.capability || ['structure','trajectory','file','folder'].includes(row.target))
+            const rows=featureGroups.flatMap(group=>group.items);
+            const potential=rows.find(row=>row.potentialPage==='home');
+            isMethodQuery=catalog.isMethodQuery;
+            if(potential)methodChoices=query=>catalog.searchPotentialMethods(query).slice(0,4).map(method=>{
+                if(!methodItems.has(method.id)){
+                    const row=Object.freeze({...potential,potentialTask:method.id});
+                    methodItems.set(method.id,{symbol:'pulse',method:method.id,
+                        get name(){return tr(method.zh,method.en);},
+                        get description(){return tr('通用势 · 打开任务设置','ML potentials · Open task settings');},
+                        action:()=>{
+                            if(owner!==config)return;
+                            if(featureAccess(potential,featureContext(window),typeof owner.pickFeature==='function').ready)owner.pickFeature(row);
+                            else window.rdtDesk?.openFeatureCatalog(potential.id);
+                        }});
+                }
+                return methodItems.get(method.id);
+            });
+            tools=rows.filter(row=>row.capability || ['structure','trajectory','file','folder'].includes(row.target))
                 .map(row=>{
                     if(row.capability) return {symbol:'fileCode',
                         haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
@@ -223,11 +260,12 @@
                         action:()=>{if(owner===config)window.rdtDesk?.openFeatureCatalog(row.id);}};
                     const input=calculationInputFeatures.includes(row),folder=row.target==='folder';
                     const ready=()=>featureAccess(row,featureContext(window),typeof owner.pickFeature==='function').ready;
-                    return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',
+                    return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',workbench:row.potentialPage==='home',
                         haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
                         get name(){return tr(...row.title);},
                         get description(){return !ready()?
                             tr('当前不能选择本地文件或目录 · 在功能页查看说明','Local file and folder pickers are unavailable here · Review in Features'):
+                            row.potentialPage?tr(...row.steps):
                             input?tr(...row.pickerHint):
                             outputChecks.has(row.id)?tr('选择算例目录，再在本地打开输出','Choose a case folder, then open the output in Local'):
                             folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):

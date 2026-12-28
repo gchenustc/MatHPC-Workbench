@@ -2,7 +2,7 @@
 // Expanded records may share a position. Never infer which use to modify.
 import {readCp2kEditableProject,cp2kArchivePath} from './cp2k-workflows.mjs';
 import {indexCp2kProject,cp2kProjectChanges,cp2kChangeHunks} from './cp2k-project.mjs';
-import {readCp2kInput,cp2kInitialSource} from './cp2k-input.mjs';
+import {readCp2kInput,cp2kInitialSource,cp2kFileRisk} from './cp2k-input.mjs';
 
 export const DFT='FORCE_EVAL/DFT', SUB='FORCE_EVAL/SUBSYS', SCF=DFT+'/SCF', PAIR=DFT+'/XC/VDW_POTENTIAL/PAIR_POTENTIAL';
 export const tokens=s=>[...String(s??'').matchAll(/"([^"]*)"|'([^']*)'|([^\s]+)/g)].map(m=>m[1]??m[2]??m[3]);
@@ -148,6 +148,16 @@ export function plan(p) {
       const hits=node.rows.filter(r=>r.key===key || aliases.includes(r.key));
       insist(hits.length<=1,'请先选定 '+key+' 的具体实例。','Select a specific occurrence of '+key+'.');
       if (v==null) return hits.length?this.drop(hits[0]):api;
+      if (hits.length && cp2kFileRisk(hits[0],node.key)) {
+        const row=hits[0],parts=literalParts(row);
+        const updated=replaceValue(row,String(v));
+        const comment=parts.tail.trimStart();
+        // A WFN path can already match the selected name in expanded text,
+        // yet the engine may search for the entire line including a comment.
+        if (comment) return add(row,1,[parts.prefix+comment,
+          updated.slice(0,-parts.tail.length).replace(/^\uFEFF/,'')]);
+        return add(row,1,[updated]);
+      }
       if (hits.length) return value(hits[0])===String(v)?api:this.value(hits[0],v);
       return this.append(node,[key+' '+v]);
     },

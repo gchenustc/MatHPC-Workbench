@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.Map;
 
 /** Read-only conflict probe and conditional single-file export. Batch calls never opt in. */
@@ -24,9 +25,9 @@ final class StructureExport {
     }
 
     final String server;
-    private final String source, target, expected;
+    private final String source, target, expected, format;
     private final byte[] bytes;
-    private final boolean probe, replace;
+    private final boolean probe, replace, sameSource, sourceConfirmed;
     private final int limit;
 
     StructureExport(Map<String,Object> request, boolean probe, int limit) throws IOException {
@@ -41,16 +42,27 @@ final class StructureExport {
         for (String part : source.substring(1).split("/",-1))
             if (!segment(part)) throw new IOException(BAD_PATH);
         int pos = source.lastIndexOf('/') + 1;
-        if (Normalizer.normalize(name,Normalizer.Form.NFC).equalsIgnoreCase(
-                Normalizer.normalize(source.substring(pos),Normalizer.Form.NFC)))
+        String sourceName=source.substring(pos);
+        boolean sourceAlias=Normalizer.normalize(name,Normalizer.Form.NFC).equalsIgnoreCase(
+                Normalizer.normalize(sourceName,Normalizer.Form.NFC));
+        sameSource=sourceAlias && name.equals(sourceName);
+        if (sourceAlias && !sameSource)
             throw new IOException("不能覆盖源文件，请使用新文件名");
         target = source.substring(0,pos) + name;
         if (target.getBytes(StandardCharsets.UTF_8).length > 4096) throw new IOException(BAD_PATH);
+        format=string(request,"format");
         replace = Boolean.TRUE.equals(request.get("replaceConfirmed"));
+        sourceConfirmed = Boolean.TRUE.equals(request.get("sourceConfirmed"));
         expected = string(request,"expected");
         if ((request.containsKey("replaceConfirmed") && !(request.get("replaceConfirmed") instanceof Boolean))
+                || (request.containsKey("sourceConfirmed") && !(request.get("sourceConfirmed") instanceof Boolean))
                 || (!replace && request.containsKey("expected")) || (replace && (probe || !expected.matches("[A-Za-z0-9_-]{43}"))))
             throw new IOException("请先核对目标文件并明确确认覆盖。");
+        if ((sourceConfirmed && (!sameSource || !replace || probe)) || (!probe && sameSource && (!replace || !sourceConfirmed)))
+            throw new IOException("覆盖打开的源文件需要额外明确确认；未覆盖任何文件。");
+        if (replace && (formatFamily(format)==null || !formatFamily(format).equals(fileFamily(name)) ||
+                sameSource && !formatFamily(format).equals(fileFamily(sourceName))))
+            throw new IOException("只能覆盖与导出结构相同格式的普通文件。");
         String text = probe ? "" : string(request,"text");
         bytes = text.getBytes(StandardCharsets.UTF_8);
         if (!probe && (bytes.length == 0 || bytes.length > limit || text.indexOf('\0') >= 0
@@ -69,6 +81,34 @@ final class StructureExport {
     private static boolean segment(String s) {
         return !s.isBlank() && !s.equals(".") && !s.equals("..") && s.indexOf('/') < 0
                 && s.indexOf('\\') < 0 && safe(s) && s.getBytes(StandardCharsets.UTF_8).length <= 255;
+    }
+
+    private static String formatFamily(String format) {
+        switch (format) {
+            case "poscar": return "poscar";
+            case "xyz": case "extxyz": return "xyz";
+            case "pdb": return "pdb";
+            case "cif": return "cif";
+            case "lammps-data": return "lammps-data";
+            default: return null;
+        }
+    }
+
+    private static String fileFamily(String name) {
+        String lower=name.toLowerCase(Locale.ROOT);
+        int dot=lower.lastIndexOf('.');
+        String suffix=dot>=0?lower.substring(dot):"";
+        switch (suffix) {
+            case ".vasp": case ".poscar": case ".contcar": return "poscar";
+            case ".xyz": case ".extxyz": return "xyz";
+            case ".pdb": case ".ent": return "pdb";
+            case ".cif": return "cif";
+            case ".data": return "lammps-data";
+            case ".xdatcar": case ".lammpstrj": case ".dump": case ".lmp": case ".lammps":
+            case ".gz": case ".bz2": case ".xz": case ".zip": case ".zst": case ".7z": return null;
+            default:
+                return lower.matches("^(?:poscar|contcar)(?:[._-].+)?$")?"poscar":null;
+        }
     }
 
     private void checkSource(ChannelSftp ch) throws Exception {
@@ -121,12 +161,15 @@ final class StructureExport {
 
     private JsonObject inspect(ChannelSftp ch, String peer) throws Exception {
         SftpATTRS attrs = Bridge.remoteAttrsIfPresent(ch,target);
-        JsonObject result = Json.object().put("path",target).put("exists",attrs != null);
+        JsonObject result = Json.object().put("path",target).put("exists",attrs != null).put("sameSource",sameSource);
         if (attrs == null) {
             if (!"1".equals(ch.getExtension("hardlink@openssh.com"))) throw new IOException(NO_LINK);
             return result;
         }
         String reason = refusal(ch,attrs);
+        if (reason.isEmpty() && (formatFamily(format)==null || !formatFamily(format).equals(fileFamily(target.substring(target.lastIndexOf('/')+1))) ||
+                sameSource && !formatFamily(format).equals(fileFamily(source.substring(source.lastIndexOf('/')+1)))))
+            reason="只能覆盖与导出结构相同格式的普通文件。";
         result.put("size",attrs.getSize()).put("mtime",(long)attrs.getMTime()).put("canReplace",reason.isEmpty());
         if (!reason.isEmpty()) return result.put("reason",reason);
         return result.put("expected",identity(ch,peer,attrs));

@@ -1,6 +1,7 @@
+import {contactBatch} from './trajectory-kernel.mjs';
 import {boundaryAxes} from './local-order.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
-import {imagesWithinSolver,nearbyPairs,pairCutoff,pairKey,sub,isAngstrom} from './visual/bonds.mjs';
+import {imagesWithinSolver,visitNearbyPairs,pairCutoff,pairKey,sub,isAngstrom} from './visual/bonds.mjs';
 
 // A vertex in the quotient graph represents a site in the input cell.
 // A directed edge i -> j also carries the integer image of j relative to i.
@@ -37,7 +38,7 @@ export function contactRules(frame,{uniform=0,overrides=[]}={}){
     if(!maximum)fail('所有元素对均已禁用，请设置正的成键距离。');
     return {rules,maximum};
 }
-export function periodicGraph(frame,settings={},progress){
+export function periodicGraph(frame,settings={},progress,{kernel,metrics}={}){
     const axes=boundaryAxes(frame,settings.boundary),{atoms,cell}=frame,n=atoms.length;
     if(!n || n>100000)fail('局部结构分析支持 1 到 10 万个原子。');
     if(axes.some(Boolean))coordinateTransform(cell);
@@ -45,7 +46,16 @@ export function periodicGraph(frame,settings={},progress){
         fail('轨迹中缺少有效的原子坐标。');
     const {rules,maximum}=contactRules(frame,settings);
     const labels=atoms.map(atomName),names=atoms.map(a=>a.element || 'X');
-    if(new Set(labels).size>160)fail('元素种类过多，请先核对元素映射。');
+    // The cutoff is keyed by element. The reported pair can instead use
+    // type labels (e.g. unmapped sites). Do not merge these two lookups.
+    const types=[...new Set(names)],codes=new Map(types.map((v,i)=>[v,i]));
+    const ids=Uint8Array.from(names,v=>codes.get(v));
+    const limits=types.map(a=>Float64Array.from(types,b=>rules.get(pairKey(a,b))));
+    const limitAt=(i,j)=>limits[ids[i]][ids[j]];
+    const kinds=[...new Set(labels)];
+    if(kinds.length>160)fail('元素种类过多，请先核对元素映射。');
+    const keys=new Map(kinds.map((v,i)=>[v,i]));
+    const tags=Uint8Array.from(labels,v=>keys.get(v)),pairs=kinds.map(()=>[]);
     const edges=[],adj=Array.from({length:n},()=>[]),byPair=new Map();
     const enumerate=imagesWithinSolver(cell,axes);
     let operations=0,checks=0;
@@ -53,12 +63,12 @@ export function periodicGraph(frame,settings={},progress){
         if(++operations>36000000)fail('周期邻居搜索量过大，请缩小截断距离。');
     }
     function add(i,j,{length,shift}){
-        if(length<=1e-10*rules.get(pairKey(names[i],names[j])))
+        if(length<=1e-10*limitAt(i,j))
             fail('有原子重合。请检查重复原子、晶胞和周期边界。');
         if(edges.length>=400000 || adj[i].length>=96 || adj[j].length>=96)
             fail('成键过多，请检查距离单位或减小截断。');
         if(shift.some(v=>Math.abs(v)>1e7))fail('当前晶胞或坐标无法可靠计算周期邻居。');
-        const pair=pairKey(labels[i],labels[j]);
+        const pair=pairs[tags[i]][tags[j]]??=pairKey(labels[i],labels[j]);
         byPair.set(pair,(byPair.get(pair)||0)+1);
         const k=edges.length;
         edges.push({i,j,shift,length,pair});
@@ -68,14 +78,26 @@ export function periodicGraph(frame,settings={},progress){
     // Count an undirected self-image only once (+s and -s are translates).
     enumerate([0,0,0],maximum,image=>{
         if(!(image.shift.find(Boolean)>0))return;
-        for(let i=0;i<n;i++)if(image.length<=rules.get(pairKey(names[i],names[i])))add(i,i,image);
+        for(let i=0;i<n;i++)if(image.length<=limitAt(i,i))add(i,i,image);
     },spend);
-    for(const [i,j] of nearbyPairs(atoms,axes,cell,maximum*(1+1e-10))){
-        if(++checks>14000000)fail('候选邻居过多，请使用更小的截断距离。');
+    const visit=(i,j,limit=limitAt(i,j))=>enumerate(
+        sub(atoms[j].position,atoms[i].position),limit,img=>add(i,j,img),spend);
+    const batch=contactBatch(kernel,cell,axes,atoms,visit,(i,j,d,shift)=>
+        add(i,j,{shift,length:Math.hypot(d[0],d[1],d[2])}),metrics);
+    if(metrics)Object.assign(metrics,{total:0,tested:0,rejected:0,single:0});
+    visitNearbyPairs(atoms,axes,cell,maximum*(1+1e-10),(i,j)=>{
+        if(++checks>14000000){
+            if(batch)batch.flush();
+            fail('候选邻居过多，请使用更小的截断距离。');
+        }
         if(!(checks%4096))progress?.(i/n);
-        const limit=rules.get(pairKey(names[i],names[j]));
-        if(limit>0)enumerate(sub(atoms[j].position,atoms[i].position),limit,img=>add(i,j,img),spend);
-    }
+        const limit=limitAt(i,j);
+        if(!(limit>0))return;
+        if(metrics)metrics.total++;
+        if(batch)batch.push(i,j,limit);
+        else visit(i,j,limit);
+    });
+    if(batch)batch.flush();
     return {axes,labels,adj,edges,byPair,rules};
 }
 

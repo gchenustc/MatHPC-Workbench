@@ -78,3 +78,26 @@ test('archive writer gets bytes and a suggestion only, not renderer paths, repla
         {bytes:new ArrayBuffer(64*1024*1024+1)}]) assert.ok((await save({...payload,...bad})).error);
     assert.deepEqual(seen,[]);
 });
+
+test('potential results use the bilingual .mhresult chooser while legacy ZIP kinds stay unchanged',async()=>{
+    const {save,bytes,seen,written,owner}=await fixture();
+    for(const [en,title] of [[false,'保存通用势结果 .mhresult'],[true,'Save potential result .mhresult']]){
+        const fx=await fixture(en);
+        assert.equal(await fx.save({kind:'potential-result',name:'matter-sim.mhresult',bytes}),fx.written);
+        assert.deepEqual(fx.seen.pop(),[fx.owner,'matter-sim.mhresult',Buffer.from(bytes),title,
+            [{name:en?'Potential result (.mhresult)':'通用势结果 (.mhresult)',extensions:['mhresult']}] ]);
+        assert.equal(await fx.save({kind:'potential-result',bytes}),fx.written);
+        assert.equal(fx.seen.pop()[1],'potential-result.mhresult');
+        assert.ok((await fx.save({kind:'potential-result',name:'matter-sim.zip',bytes})).error);
+        assert.ok((await fx.save({kind:'potential-result',name:'matter-sim.MHRESULT',bytes})).error);
+        assert.ok((await fx.save({kind:'cp2k',name:'matter-sim.mhresult',bytes})).error);
+        assert.equal(await fx.save({kind:'potential-output',name:'frames.zip',bytes}),fx.written);
+        assert.deepEqual(fx.seen.pop(),[fx.owner,'frames.zip',Buffer.from(bytes),en?'Save selected potential outputs':'保存通用势自选输出 ZIP',
+            [{name:'ZIP',extensions:['zip']}]]);
+        assert.ok((await fx.save({kind:'potential-output',name:'frames.mhresult',bytes})).error);
+    }
+    assert.equal(await save({kind:'cp2k',name:'legacy.zip',bytes}),written);
+    assert.deepEqual(seen.pop().slice(1),['legacy.zip',Buffer.from(bytes),'保存 CP2K 项目 ZIP',
+        [{name:'ZIP',extensions:['zip']}] ]);
+    assert.deepEqual(owner,{});
+});

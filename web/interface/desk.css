@@ -250,6 +250,8 @@ body[data-workspace="files"] #app { container:explorer / inline-size; }
 #selectionTools #selCount,#selectionTools .toolbar { margin:0; }
 #selectionTools #selCount { margin-right:auto; }
 #fileList .file.row { padding:4px 10px; }
+:root body #fileList button.copy-entry-path { flex:none; min-height:30px; min-width:30px; padding:5px; color:var(--muted); --symbol-size:16px; }
+:root body #fileList button.copy-entry-path:is(:hover,:focus-visible) { background:var(--soft); color:var(--green); }
 #fileList .file.row:not(:hover,:focus-within,:has(> input:checked)) { background:var(--card); }
 #fileList .symbol {
   color:var(--file-ink,var(--muted)); --symbol-size:18px;
@@ -272,7 +274,7 @@ body[data-workspace="files"] #app { container:explorer / inline-size; }
   #fileList .meta { text-align:left; }
 }
 @container explorer (max-width:460px) {
-  .rdt-address { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .rdt-address { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); }
   .rdt-address .crumb { grid-area:1/1/2/-1; }
   :root body #fileTools { gap:6px; padding:6px; }
   :root body #fileTools button { white-space:normal; overflow-wrap:anywhere; }

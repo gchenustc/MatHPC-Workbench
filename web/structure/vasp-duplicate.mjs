@@ -3,8 +3,9 @@
 import {digest} from './campaign.mjs';
 import {caseName} from './case-ledger.mjs';
 import {makeRemoteRangeReader} from './input-reader.mjs';
+import {readVaspRestart,restartDependencies,validKspacing} from './vasp-restart.mjs';
 
-const core=['INCAR','POSCAR','KPOINTS','POTCAR'];
+const core=['INCAR','POSCAR','POTCAR'];
 const companions=['WAVECAR','CHGCAR','TMPCAR','TAUCAR','WAVEDER','KPOINTS_OPT','KPOINTS_ELPH','ICONST','vdw_kernel.bindat','vaspwave.h5'];
 const hashOK=s=>typeof s==='string' && /^[0-9a-f]{64}$/.test(s);
 const safeName=name=>caseName(name) && !/[*?\[\]\u202a-\u202e\u2066-\u2069]/.test(name);
@@ -14,23 +15,12 @@ const MiB=1024*1024;
 // Use declarations only to decide which extra files are required. The full
 // unchanged INCAR bytes, including ENCUT, comments and line endings, count.
 function required(text,files){
-    if(!text?.trim() || text.includes('\0'))return;
-    const headers=new Map();
-    for(const line of text.replace(/[!#].*$/gm,'').split(/[;\r\n]/)){
-        const key=/^\s*(ISTART|ICHARG|IMAGES|KPOINTS_OPT_MODE)\b/i.exec(line)?.[1].toUpperCase();
-        if(!key)continue;
-        const raw=/^\s*\w+\s*=\s*\+?(\d+)\s*$/.exec(line);
-        if(!raw || headers.has(key))return;
-        headers.set(key,Number(raw[1]));
-    }
-    const start=headers.get('ISTART')??0,charge=headers.get('ICHARG')??2;
-    if(start>3 || ![0,1,2,10,11,12].includes(charge) || headers.get('IMAGES'))return;
-    const needs=[];
-    if(start>0)needs.push('WAVECAR');
-    if(start===3)needs.push('TMPCAR');
-    if(charge===1 || charge===11)needs.push('CHGCAR');
-    if(headers.has('KPOINTS_OPT_MODE') && !files.has('KPOINTS_ELPH'))needs.push('KPOINTS_OPT');
-    return needs;
+    const parsed=readVaspRestart(text);
+    if(!parsed)return;
+    const deps=restartDependencies(parsed.tags,name=>files.has(name));
+    if(!deps)return;
+    if(files.has('KPOINTS')||!validKspacing(parsed.tags.KSPACING))deps.required.unshift('KPOINTS');
+    return deps.required;
 }
 
 async function read(api,entry,signal){
@@ -90,7 +80,10 @@ export async function vaspIdentity(api,signal,{files,known=[],incar,extras=[],pr
             if(file==='INCAR'){
                 const requiredFiles=required(proof.text??incar,files);
                 if(!requiredFiles)return unknown('settings');
-                requiredFiles.forEach(name=>names.add(name));
+                for(const name of requiredFiles){
+                    if(!files.has(name)){file=name;return unknown('missing');}
+                    names.add(name);
+                }
             }
         }
         file='';

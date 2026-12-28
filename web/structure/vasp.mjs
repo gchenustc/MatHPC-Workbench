@@ -167,7 +167,7 @@ function* cellHeader(titleRow, tailAllowed = false, firstScale) {
     }
     groups.forEach((g, i) => { if (g.element === null || duplicates.has(g.element)) g.type = i + 1; });
     const warning = unknown ? (isVasp4 ? 'VASP species are unresolved: no element header (VASP 4).' : 'VASP species are unresolved: an element header token is not a supported element symbol.') : null;
-    return { title: titleRow.text.trim(), cell, factor, groups, atomCount, warning };
+    return { title: titleRow.text.trim(), cell, factor, groups, atomCount, warning, emptyGroup: counts.includes(0) };
 }
 
 function poscarMode(lines) {
@@ -232,7 +232,7 @@ function* readPositions(h, mode, makeAtoms, tailAllowed) {
         nextNumber:last.number+1, terminated:!last.unterminated };
 }
 
-function watchPoscarTail(lines, atomCount, warnings) {
+function watchPoscarTail(lines, atomCount, warnings, velocities, restart) {
     const offset = lines.offset;
     let row = lines.significant();
     if (!row) return;
@@ -240,6 +240,7 @@ function watchPoscarTail(lines, atomCount, warnings) {
         const state = need(lines, 'CONTCAR lattice velocity state');
         if (!UINT.test(code(state))) throw new Error(`Invalid CONTCAR lattice velocity state at line ${state.number}`);
         for (let i = 0; i < 6; i++) requireTriplet(need(lines, 'CONTCAR lattice velocities and vectors'), 'CONTCAR lattice velocities and vectors');
+        if (restart) restart.latticeVelocities = true;
         warnings.push('CONTCAR lattice velocities and vectors were not imported.');
         const nextOffset = lines.offset;
         row = lines.significant();
@@ -248,17 +249,20 @@ function watchPoscarTail(lines, atomCount, warnings) {
     } else if (!MODE.test(code(row)) && offset === row.offset) {
         throw new Error(`Unexpected POSCAR data at line ${row.number}`);
     }
+    if (velocities) velocities.unit = MODE.test(code(row)) && /^d/i.test(code(row)) ? 'direct/step' : 'angstrom/fs';
     if (MODE.test(code(row))) row = need(lines, 'ion velocity');
     for (let i = 0; i < atomCount; i++) {
-        requireTriplet(row, 'ion velocity');
+        const vector = requireTriplet(row, 'ion velocity');
+        if (velocities) velocities.rows.push(vector);
         if (i + 1 < atomCount) row = need(lines, 'ion velocity');
     }
-    warnings.push('VASP ion velocities were not imported; export contains geometry only.');
+    if (!velocities) warnings.push('VASP ion velocities were not imported; export contains geometry only.');
     row = lines.significant();
     if (!row) return;
     if (!UINT.test(code(row))) throw new Error(`Unexpected POSCAR data at line ${row.number}`);
     const dt = need(lines, 'CONTCAR predictor-corrector time step');
-    lexNumber(code(dt), 'CONTCAR predictor-corrector time step');
+    const timeStep = lexNumber(code(dt), 'CONTCAR predictor-corrector time step');
+    if (restart) restart.predictorDt = timeStep;
     const thermostat = words(need(lines, 'CONTCAR predictor-corrector thermostat'));
     if (thermostat.length !== 3 && thermostat.length !== 4) throw new Error('Invalid CONTCAR predictor-corrector thermostat');
     thermostat.forEach(t => lexNumber(t, 'CONTCAR predictor-corrector thermostat'));
@@ -405,36 +409,60 @@ function* scanXdatcar(reference, indexed, resume) {
 }
 
 function xdatcarSource({index, steps, warnings, title, cellLayout}, get) {
-    const trajectory = source('xdatcar', title, index.length, true, warnings, i => get(index[i], warnings));
+    // Streaming previews share append-only offsets. Keep lookups within the
+    // same published frame count as getFrame, including a resumed scan.
+    const count = index.length;
+    const trajectory = source('xdatcar', title, count, true, warnings, i => get(index[i], warnings));
     trajectory.cellLayout = cellLayout;
-    trajectory.stepAt = i => index[i]?.step;
+    trajectory.stepAt = i => Number.isInteger(i) && i >= 0 && i < count ? index[i].step : undefined;
+    trajectory.clockAt = i => Number.isInteger(i) && i >= 0 && i < count ? {step:index[i].step} : undefined;
     trajectory.findStep = step => {
         const value = /^[+-]?\d+$/.test(String(step)) ? Number(step) : NaN;
-        return Number.isSafeInteger(value) ? steps.get(value) ?? -1 : -1;
+        const at = Number.isSafeInteger(value) ? steps.get(value) : undefined;
+        return at < count ? at : -1;
     };
     return trajectory;
 }
 
-function parsePoscarText(text, format, referenceOnly = false) {
+function parsePoscarText(text, format, referenceOnly = false, readVelocities = false, restart) {
     const lines = new Lines(text);
     const initial = driveText(cellHeader(lines.next()), lines);
     const warnings = initial.warning ? [initial.warning] : [];
     const mode = { ...poscarMode(lines), labels: true };
     const { offset, number } = driveText(readPositions(initial, mode, false, false), lines);
-    watchPoscarTail(lines, initial.atomCount, warnings);
+    const velocities = readVelocities ? {rows: []} : null;
+    watchPoscarTail(lines, initial.atomCount, warnings, velocities, restart);
+    if (restart && initial.emptyGroup) restart.emptyGroup = true;
     if (referenceOnly) return initial;
     return source(format, initial.title, 1, false, warnings, () => {
         const { atoms } = driveText(readPositions(initial, mode, true, false), new Lines(text, offset, number));
-        return frameOf(atoms, initial.cell, warnings);
+        const frame = frameOf(atoms, initial.cell, warnings);
+        if (velocities?.unit) {
+            frame.velocityUnit = velocities.unit;
+            // Direct velocities encode displacements in the input lattice.
+            // Changing the display cell or replicating sites must not rescale them.
+            if (velocities.unit === 'direct/step') frame.velocityCell = initial.cell.map(v=>v.slice());
+            frame.velocitySource = 'vasp';
+            atoms.forEach((a,i) => { a.velocity = velocities.rows[i].slice(); });
+        }
+        return frame;
     });
 }
 
 /** Parse POSCAR, CONTCAR, or XDATCAR into a synchronous, zero-based frame source. */
-export function parseVasp(input, format = 'poscar', {reference} = {}) {
+// Retain only evidence for a manual MD handoff. Do not transfer the original
+// lattice dynamics, predictor-corrector arrays or thermostat into a new run.
+export function readVaspRestart(input) {
+    const restart = {};
+    const source = parsePoscarText(checkedText(input), 'contcar', false, true, restart);
+    return { frame: source.getFrame(0), ...restart };
+}
+
+export function parseVasp(input, format = 'poscar', {reference,readVelocities=false} = {}) {
     format = String(format).toLowerCase();
     if (format !== 'poscar' && format !== 'contcar' && format !== 'xdatcar') throw new Error(`Unsupported VASP format: ${format}`);
     const text = checkedText(input);
-    if (format !== 'xdatcar') return parsePoscarText(text, format);
+    if (format !== 'xdatcar') return parsePoscarText(text, format, false, readVelocities);
     const scan = driveText(scanXdatcar(reference), new Lines(text));
     return xdatcarSource(scan, ({offset, number, h, mode, step}, warnings) => {
         const { atoms } = driveText(readPositions(h, mode, true, false), new Lines(text, offset, number));
@@ -704,7 +732,7 @@ function exportAtoms(frame) {
 }
 function fmt(x) { if (!Number.isFinite(x)) throw new Error('Cannot export non-finite geometry'); return Number(x.toFixed(10)).toString(); }
 /** Write a geometry-only POSCAR, grouping atoms by element in first-seen order. */
-export function writePoscar(frame, {precision} = {}) {
+export function writePoscar(frame, {precision,includeVelocities=false} = {}) {
     const cell = exportAtoms(frame);
     const number = precision === undefined ? fmt : decimalFormatter(precision);
     if (precision !== undefined && geometry(cell.map(v => v.map(n => Number(number(n)))), 'rounded POSCAR cell') < 0) {
@@ -725,6 +753,12 @@ export function writePoscar(frame, {precision} = {}) {
     for (const [i,a] of ordered.entries()) {
         const flags = a.movable ?? [true, true, true];
         lines.push(positions[i] + (selective ? ' ' + flags.map(v => v ? 'T' : 'F').join(' ') : ''));
+    }
+    if (includeVelocities) {
+        if (frame.velocityUnit!=='angstrom/fs' || !ordered.every(a=>Array.isArray(a.velocity)&&a.velocity.length===3&&a.velocity.every(Number.isFinite)))
+            throw Error('POSCAR requires complete Cartesian ion velocities in Å/fs.');
+        // A blank line selects Cartesian velocities. They do not use the lattice scale.
+        lines.push('', ...ordered.map(a=>a.velocity.join(' ')));
     }
     return lines.join('\n') + '\n';
 }

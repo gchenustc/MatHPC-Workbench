@@ -2,7 +2,7 @@ import {researchUI,prettyNumber} from './research-ui.mjs';
 
 // Only pass the source geometry to the local calculator. No CP2K/VASP spin,
 // charge, constraints, force-field controls, paths or job APIs cross this boundary.
-export function inputEnergy({doc,owner,getFrame,sourceLabel,save,report,getUnitStyle}){
+export function inputEnergy({doc,owner,getFrame,sourceLabel,save,report,getUnitStyle,getBasis,actionLabel,applyFrame}){
     const {tr}=researchUI(doc);
     const control=doc.createElement('button');
     control.type='button';
@@ -13,9 +13,9 @@ export function inputEnergy({doc,owner,getFrame,sourceLabel,save,report,getUnitS
     const session={};
     let child;
     function label(){
-        control.textContent=tr('通用势试算','Check potential');
-        control.title=tr('用内置 NEP89 或 MatterSim 1M 检查原始几何的能量、原子力和内压。独立离线计算，不读取输入参数或修改结构。',
-            'Check source geometry with NEP89 or MatterSim 1M offline. Estimates energy, forces and bulk pressure. Generator settings and geometry stay unchanged.');
+        control.textContent=actionLabel?.()||tr('通用势试算','ML potentials');
+        control.title=tr('试算能量和力，或在目标压力下预优化。计算参数和源文件保持不变。',
+            'Evaluate energy and forces or pre-relax at a target pressure. Preserves calculation settings and source files.');
     }
     label();
     doc.defaultView.addEventListener('rdt-language-change',label);
@@ -28,9 +28,14 @@ export function inputEnergy({doc,owner,getFrame,sourceLabel,save,report,getUnitS
         if(!frame || child?.open || !owner.open)return;
         control.disabled=true;
         try{
-            const {showEnergyCalculator}=await import('./energy-calculator-view.mjs');
+            const {showQuickPotential}=await import('./potential-quick.mjs');
             if(!owner.open || frame!==getFrame())return;
-            child=showEnergyCalculator({doc,frame,lammpsUnits:getUnitStyle?.(),sourceLabel:sourceLabel?.()||tr('输入结构 · 源原子顺序','Input · original atom order'),session,save,
+            child=showQuickPotential({doc,frame,lammpsUnits:getUnitStyle?.(),sourceLabel:sourceLabel?.()||tr('输入结构 · 源原子顺序','Input · original atom order'),session,save,
+                lockBasis:getBasis?.(),onChild:next=>{child=next;},applyLabel:tr('用作输入结构','Use as input'),
+                onApply:applyFrame&&(next=>{
+                    if(!owner.open||getFrame()!==frame)throw Error(tr('来源已变化，请重新计算。','Source changed. Recompute first.'));
+                    return applyFrame(next);
+                }),
                 onSinglePoint:run=>{
                     if(!owner.open || frame!==getFrame() || !report)return;
                     const results=run.series.map(([r])=>{

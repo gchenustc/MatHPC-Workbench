@@ -75,10 +75,14 @@ export function benchmark(rows,energyTol=1e-5,forceTol=1e-4){
     const score=diff.state==='compared'?Math.max(Math.abs(diff.energy)/energyTol,diff.force/forceTol):NaN;
     return {...q,diff,score};
   });
-  const allAgree=compared.filter(r=>r.result.state==='success').every(r=>r.score<=1);
-  const pool=compared.filter(r=>r.score<=1&&r.result.seconds>0);
-  const best=pool.length>1&&allAgree?pool.sort((a,b)=>a.result.seconds-b.result.seconds)[0]:null;
-  return {compared,best,allAgree};
+  const successes=compared.filter(r=>r.result.state==='success');
+  const missing=successes.find(r=>r.diff.state!=='compared');
+  const pool=successes.filter(r=>Number.isFinite(r.result.seconds)&&r.result.seconds>0);
+  const status=successes.length<2?'insufficient':missing?missing.diff.state:
+    successes.some(r=>r.score>1)?'over':pool.length<2?'timing':'agree';
+  const allAgree=status==='agree'||status==='timing';
+  const best=status==='agree'?pool.sort((a,b)=>a.result.seconds-b.result.seconds)[0]:null;
+  return {compared,best,allAgree,status};
 }
 
 const axes=['cutoff','relative','eps','mesh','basis'];

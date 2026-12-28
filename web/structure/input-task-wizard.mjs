@@ -103,6 +103,7 @@ export function mountInputTaskWizard({parent,engine,english,signal,read,onApply}
     systemNote.id='it-system-note-'+number;systemSelect.setAttribute('aria-describedby',systemNote.id);
     description.id='it-task-note-'+number;taskSelect.setAttribute('aria-describedby',description.id);
     systemLabel.append(systemCaption,systemSelect);taskLabel.append(taskCaption,taskSelect);
+    win.rdtReading?.bind(trigger,()=>tr('按周期性筛选兼容任务。确认后才切换，不更改结构。','Filter tasks by periodicity. Switch only after confirmation. The structure stays unchanged.'));
     header.append(trigger,intro);fields.append(systemLabel,taskLabel);actions.append(cancel,apply);
     body.append(fields,systemNote,description,changes,actions);panel.append(header,body,status);
     let closed=false,opened=false,assumedSystem='unknown',selection='',readFailed=false,last=null,shownPlan=null,feedback='';
@@ -143,7 +144,9 @@ export function mountInputTaskWizard({parent,engine,english,signal,read,onApply}
         const recommendation=previewInputTaskRecommendation(source,{assumedSystem,selection});
         shownPlan=recommendation.changes.length?{...next,systemChoice:recommendation.system,taskId:selection,
             key:recommendation.changes[0].key,value:recommendation.changes[0].value}:null;
-        set(trigger,tr('按体系与任务生成','Build by system and task'));
+        set(trigger,tr('任务建议','Suggested tasks'));
+        intro.hidden=Boolean(win.rdtReading)&&!opened;
+        panel.classList.toggle('it-compact',intro.hidden);
         set(intro,tr('先比较将更改的计算任务，再选择是否应用。','Compare the calculation task before applying it.'));
         trigger.setAttribute('aria-expanded',String(opened));body.hidden=!opened;
         set(systemCaption,tr('体系与周期性','System and periodicity'));

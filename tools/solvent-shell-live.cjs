@@ -78,4 +78,62 @@ module.exports=async ({cdp,wait,nav,assert,click,clickText})=>{
     } finally {
         await cdp.eval('fixture.solvent.close();window.rdtLocale.setLanguage("zh-CN")');
     }
+
+    // The same six-frame visit via both panels. The second origin is so
+    // large that two adjacent step × dt products share one float.
+    for (const base of [1e12,9007199254740985]){
+        await call(async first=>{
+            const {mountWorkbench}=await import('/structure/workbench.mjs');
+            const {parseStructure}=await import('/structure/index.mjs');
+            const text=[4,4,1,1,4,4].map((x,i)=>'2\nProperties=species:S:1:pos:R:3:id:I:1 step='+(first+i)+
+                '\nNa 0 0 0 1\nO '+x+' 0 0 2\n').join('');
+            const source=parseStructure(text,'extxyz'),host=document.createElement('div');
+            document.querySelector('#app').replaceChildren(host);
+            const data=fixture.longClock={exports:[]};
+            data.close=mountWorkbench(host,{path:'clock.extxyz',offline:true,onClose(){},
+                source:{format:'extxyz',trajectory:true,count:source.count,getFrame:async i=>source.getFrame(i)},
+                onExportAnalysis:async(kind,dat)=>{data.exports.push(dat);return {path:'clock.dat'};}});
+        },base);
+        const relative=base>1e12,begin=relative?'0.2':'100000000000.2',end=relative?'0.3':'100000000000.3';
+        try{
+            await wait('new trajectory','document.querySelector(".swb-frame-label")?.textContent.includes("1 / 6")');
+            await clickText('.swb [role=tab]','分析');
+            await click('.swb-section-choice[data-section=motion]');
+            await click('[data-work-tool=solvent-shell]');
+            await wait('shell inputs','document.querySelector("[data-shell=center]")?.getClientRects().length');
+            for(const [key,value] of Object.entries({center:'1',metric:'direct',clock:'step',dt:.1,dwell:.1}))await put(key,value);
+            await press('run');
+            await wait('full stay','document.querySelector("[data-shell=summary]").textContent.includes("完整驻留 1")');
+            assert.ok((await read('summary')).includes('完整均值 0.2'));
+            assert.ok((await read('detail')).includes('#3 ('+begin+' fs) → 确认 #4 ('+end+' fs)'));
+            await press('save');
+            await wait('shell DAT','fixture.longClock.exports.length===1');
+            const dat=await cdp.eval('fixture.longClock.exports[0]');
+            assert.match(dat,/# mean_complete_only=0\.2 fs n=1/);
+            assert.ok(dat.includes(relative?'origin_step='+base:'raw_step\ttime_fs'));
+            await click('[data-work-tool=events]');
+            await wait('local events','document.querySelector("[data-rs=event-ids]")?.getClientRects().length');
+            await call(()=>{
+                const card=document.querySelector('[data-rs=event-kind]').closest('details');
+                for(const [key,value] of Object.entries({ids:'1 2',clock:'step',dt:'.1',dwell:'.1',maxGap:'.1'})){
+                    const node=card.querySelector('[data-rs=event-'+key+']');
+                    node.value=value;
+                    for(const type of ['input','change'])node.dispatchEvent(new Event(type,{bubbles:true}));
+                }
+                [...card.querySelectorAll('button')].find(b=>b.textContent==='分析轨迹').click();
+            });
+            await wait('two contacts','document.querySelector("[data-rs=event-pick]").options.length===2');
+            assert.ok((await cdp.eval('document.querySelector("[data-rs=event-nearby]").textContent')).includes(begin+' → '+end+' fs'));
+            await click('[data-rs=event-frame-4]');
+            await wait('confirmation frame','document.querySelector("[data-rs=event-location]").textContent.includes("原始帧 4")');
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('English times','document.querySelector("[data-rs=event-location]").textContent.includes("Source frame 4")');
+            const located=await cdp.eval('document.querySelector("[data-rs=event-location]").textContent');
+            assert.ok(located.includes('Step '+(base+3)+' · '+end+' fs'));
+            assert.equal(located.includes('Elapsed from step '+base),relative);
+        }finally{
+            await cdp.eval('fixture.longClock.close();window.rdtLocale.setLanguage("zh-CN")');
+        }
+    }
+    console.log('PASS ordinary and rebased step clocks, DAT, event navigation and English.');
 };

@@ -1,4 +1,4 @@
-import {matchSelection,selectionKeys} from './particle-analysis.mjs';
+import {coordinationData,displacementData,matchSelection,selectionKeys} from './particle-analysis.mjs';
 import {crystalLayer,wrapPeriodic} from './geometry-edit.mjs';
 import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
@@ -12,15 +12,15 @@ export function valueColor(fraction) {
 }
 
 export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,available,layer,picked,original,
-    sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,getSelection,replaceSelection,onTrace}) {
+    sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,getSelection,replaceSelection,onTrace,exportData,isDraft}) {
     const win = doc.defaultView;
     const panel = el('details','swb-particle-selection');
     const title = el('summary','','原子选择集与属性着色');
     const badge = cardStatus(title,el);
     const {tr}=researchUI(doc);
     help.add(title,()=>tr(
-        '条件筛选和拖选直方图会替换画布与原子表的当前选择。手动改选会暂停随帧筛选，不会改写已保存的选择集。周期镜像只计一次。',
-        'Filters and histogram drags replace the current canvas and table selection. Manual changes pause live rules without changing saved sets. Periodic images count only once.'));
+        '筛选或拖选直方图会替换当前选择。手动改选会暂停随帧筛选，保留已保存的选择集。同一原子的多个周期镜像只选中一个原子。',
+        'Filters and histogram drags replace the selection. Manual selections pause live rules and preserve saved sets. Selecting periodic copies of the same atom selects just one atom.'));
     const elements = input('text',{placeholder:'全部元素，例如 Li, O',maxLength:120});
     const onlyLayer = input('checkbox');
     const property=choices([['none','元素与晶层'],['displacement','相对参考帧位移'],['coordination','局部配位数'],
@@ -44,7 +44,9 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         field('确认参考帧原子顺序一致',order,'文件没有显式原子 ID 时，按确认过的原子顺序匹配。'));
     const cutoff = input('number',{min:0,step:'any',value:'3',required:true}), neighbor = input('text',{placeholder:'任意元素',maxLength:3});
     const coord = el('div','swb-toolbar');
-    coord.append(field('着色配位截断',cutoff,'最大邻居距离，使用当前结构长度单位。周期镜像也计入配位。'),field('配位邻居元素',neighbor));
+    coord.append(field('着色配位截断',cutoff,'最大邻居距离，使用当前结构长度单位。周期镜像也计入配位。'),
+        field('配位邻居元素',neighbor,()=>tr('只限制邻居元素，所有原子都作为中心。留空统计全部元素。',
+            'Only neighbors are filtered. Every atom is a center. Leave blank to count all elements.')));
     const computeButton = button('计算原子属性',computeProperty,'swb-primary');
     const apply = button('应用原子选择条件',()=>select());
     const clear = button('清空当前选择',() => {
@@ -99,8 +101,20 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     onSubmit(form,saveNamed);
     const status = el('p','swb-measure'); status.setAttribute('role','status');
     const progress = el('p','swb-hint');
+    const resultBar = el('div','swb-toolbar swb-displacement-result');
+    const summary=el('span','rd-key'),receipt=el('span','swb-hint');
+    const download=button('导出位移 DAT',saveProperty);
+    download.hidden=!exportData;resultBar.hidden=true;
+    summary.setAttribute('aria-live','polite');
+    receipt.setAttribute('aria-live','polite');
+    help.add(download,()=>shown?.kind==='coordination'
+        ? tr('导出全部中心的配位数、截断距离、邻居元素与周期边界。筛选和色标不改变导出内容。',
+            'Export every center’s count, the cutoff, neighbor element and periodic boundaries. Filters and colors do not change the data.')
+        : tr('导出当前帧全部原子，未匹配或无法求值的位移记为 NaN。筛选和色标不影响原始数值。',
+        'Export every atom in the current frame. Unmatched or unavailable values are NaN. Filters and colors do not alter the data.'));
+    resultBar.append(summary,download,receipt);
     const next = el('div','swb-toolbar'); next.append(status,trace);
-    panel.append(title,filters,disp,coord,measured,action,appearance,limits,hist,range,next,progress,form);
+    panel.append(title,filters,disp,coord,measured,action,resultBar,appearance,limits,hist,range,next,progress,form);
     const legend = el('div','swb-particle-key'); legend.hidden = true;
     legend.setAttribute('aria-label','逐原子属性色标');
     const colorCaption = el('span','');
@@ -314,14 +328,66 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         refreshSelectionVisuals();
         onChange?.();
     }
+    let exporting=false,shown;
+    function describeProperty(){
+        if (!shown) return;
+        if (shown.kind==='coordination') {
+            const {neighbor,neighborCount,cutoff,lengthUnit,pairs}=shown;
+            download.textContent=tr('导出逐原子配位数 DAT','Export per-atom coordination DAT');
+            summary.textContent=(neighbor ? (neighborCount ? neighbor+' × '+neighborCount :
+                tr('当前帧没有 '+neighbor,'No '+neighbor+' in this frame')) : tr('全部元素','All elements'))+
+                ' · ≤ '+cutoff+' '+lengthUnit;
+            summary.title=tr('数量为当前帧中可作邻居的原子数。每个中心分别统计截断内的所有周期镜像，排除中心自身的零平移。',
+                'The element count is for this frame. Each center counts all periodic images within the cutoff, excluding itself at zero shift.')+
+                (pairs?.classified ? tr(' Rust/Wasm 判定 '+pairs.classified+'/'+pairs.total+' 对，其他逐对精算。',
+                    ' Rust/Wasm classified '+pairs.classified+'/'+pairs.total+' pairs. The rest used exact enumeration.') : '');
+            summary.setAttribute('aria-label',summary.textContent+' · '+summary.title);
+            return;
+        }
+        download.textContent=tr('导出位移 DAT','Export displacement DAT');
+        const {mode,images,valid,values}=shown;
+        const method=mode==='mic'?tr('最小镜像','Minimum image'):
+            mode==='file'?tr('文件解缠','Unwrapped from file'):tr('原始坐标','Raw coordinates');
+        const kernel=images?.classified?'Rust/Wasm':'JS';
+        summary.textContent=method+' · '+tr('有效 ','Valid ')+valid+'/'+values.length+(mode==='mic'?' · '+kernel:'');
+        summary.title=tr('当前帧相对参考帧的位移长度，不是累计路程。','Distance from the reference frame, not total distance traveled.')+
+            (images?.classified ? tr(' Rust 核对了 '+images.classified+' 个最近镜像，其余匹配项逐个精算。',
+                ' Rust verified '+images.classified+' nearest images. The remaining matches were solved individually.') : '');
+        summary.setAttribute('aria-label',summary.textContent+' · '+summary.title);
+    }
+    win.addEventListener('rdt-language-change',describeProperty);
+    async function saveProperty(){
+        const snapshot=shown;
+        if (disposed || exporting || !exportData || !snapshot || snapshot!==result || !validResult(frame())) return;
+        exporting=download.disabled=true;
+        receipt.textContent='';
+        try {
+            const coord=snapshot.kind==='coordination';
+            const outcome=await (coord ? exportData('atom-coordination',coordinationData(snapshot)) :
+                exportData('displacements',displacementData(snapshot)));
+            if (!disposed && snapshot===shown) receipt.textContent=outcome?.cancelled ? tr('已取消导出。','Export cancelled.') :
+                coord ? tr('已保存逐原子配位数 DAT。','Per-atom coordination DAT saved.') : tr('已保存位移 DAT。','Displacement DAT saved.');
+        } catch (error) {
+            if (!disposed && snapshot===shown) receipt.textContent=error.message;
+        } finally {
+            exporting=false;
+            if (!disposed) download.disabled=!shown;
+        }
+    }
     async function computeProperty() {
         const current = frame(), kind = property.value;
         if (!current || busy || kind === 'none' || !compute) return;
+        // A retry can fail or be cancelled. Never leave a previous result
+        // available for coloring or applying a filter during that retry.
+        if (result) {
+            result=undefined;
+            updateControls(current);changed();
+        }
         const token = ++serial;
         const other = neighbor.value.trim();
         const options = {property:kind,reference:refFrame.valueAsNumber-1,coordinates:coordinates.value,
             assumeOrder:order.checked || sourceFormat === 'xdatcar',cutoff:cutoff.valueAsNumber,
-            neighbor:other.charAt(0).toUpperCase()+other.slice(1).toLowerCase(),component:component.value,outcar:outcarPath.value.trim()};
+            neighbor:other,component:component.value,outcar:outcarPath.value.trim()};
         attemptedFrame = current;
         if (kind === 'displacement' && (!Number.isSafeInteger(options.reference) || options.reference < 0 || options.reference >= available())) {
             progress.textContent = '请选择一个已索引的位移参考帧。'; return;
@@ -332,11 +398,11 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             const data = await compute(current,options);
             if (disposed || token !== serial) return;
             if (frame() !== current) { progress.textContent = '帧已切换，可计算当前帧的属性。'; return; }
-            let min = Infinity, max = -Infinity;
-            for (const n of data.values) if (Number.isFinite(n)) { min = Math.min(min,n); max = Math.max(max,n); }
+            let min = Infinity, max = -Infinity,valid=0;
+            for (const n of data.values) if (Number.isFinite(n)) { min = Math.min(min,n); max = Math.max(max,n);valid++; }
             if (!Number.isFinite(min)) throw Error(kind==='force' || kind==='moment' ?
                 '这一帧缺少所选分量的逐原子记录。' : '这一帧没有与参考帧匹配的原子。');
-            result = {...data,frame:current,kind,min,max};
+            result = {...data,frame:current,kind,min,max,valid,reference:options.reference,ordinal:ordinal(),draft:isDraft?.()};
             if (lock.checked) {
                 if (colorMin.value === '') colorMin.value = String(min);
                 if (colorMax.value === '') colorMax.value = String(max);
@@ -370,10 +436,18 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             changed();scheduleProperty();
         }
     }
-    function resetProperty(clearScale = true) {
+    function invalidateProperty() {
         serial++; result = attemptedFrame = undefined;
+        progress.textContent='';cancelled=false;
+        if (busy && !stop.disabled && cancel) {
+            stop.disabled=true;
+            void cancel().catch(()=>{});
+        }
+    }
+    function resetProperty(clearScale = true) {
+        invalidateProperty();
         if (clearScale) colorMin.value = colorMax.value = '';
-        progress.textContent = ''; update(); changed(); scheduleProperty();
+        update(); changed(); scheduleProperty();
     }
     function scale() {
         const min = colorMin.valueAsNumber, max = colorMax.valueAsNumber;
@@ -467,9 +541,19 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         progress.textContent = ''; changed();
     });
     for (const control of [color,isolate]) control.addEventListener('change',changed);
-    for (const control of [property,refFrame,coordinates,order,cutoff,neighbor,component,outcarPath]) control.addEventListener('change',()=>{
-        pauseRule(); resetProperty(control === property);
-    });
+    for (const control of [property,refFrame,coordinates,order,cutoff,neighbor,component,outcarPath]) {
+        const reset=()=>{pauseRule();resetProperty(control===property);};
+        // Text and number inputs may retain focus while the user inspects the
+        // plot. Invalidate on edit, not a second time on the following blur.
+        let edited;
+        if (control.type==='text'||control.type==='number') control.addEventListener('input',()=>{
+            edited=control.value;reset();
+        });
+        control.addEventListener('change',()=>{
+            if (edited!==control.value) reset();
+            edited=undefined;
+        });
+    }
     panel.addEventListener('toggle',repaint);
     const observe = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(repaint) : null;
     observe?.observe(plot);
@@ -478,6 +562,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         const frameChanged = current !== displayed;
         if (frameChanged) {
             displayed = current;drag=null;
+            invalidateProperty();
             if (rule) refreshRule();
             else {
                 if (working && current) replaceSelection([...match(current,working)],null);
@@ -498,6 +583,16 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         measured.hidden=property.value!=='force' && property.value!=='moment';
         computeButton.hidden = property.value === 'none';
         computeButton.disabled = busy || !current || !compute;
+        const nextResult=validResult(current) && (result.kind==='displacement' || result.kind==='coordination') ? result : undefined;
+        resultBar.classList.toggle('swb-displacement-result',property.value!=='coordination');
+        resultBar.classList.toggle('swb-coordination-result',property.value==='coordination');
+        if (shown!==nextResult) {
+            shown=nextResult;
+            resultBar.hidden=!shown;
+            download.disabled=!shown || exporting;
+            receipt.textContent='';
+            describeProperty();
+        }
         apply.disabled = !current || property.value !== 'none' && !validResult(current);
         lock.disabled = property.value === 'none';
     }
@@ -523,6 +618,20 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     syncChoices();
     trace.disabled = true;
     return {panel,colorPanel,legend,pickedInfo,update,settingsFields,syncPicks,manualSelectionChanged,
+        showProperty(kind) {
+            if (kind!=='displacement' && kind!=='coordination') return false;
+            // Opening a catalog shortcut must not cancel a running job, replace
+            // an active rule or start a frame read through a locked scale.
+            if (property.value!==kind) {
+                if (busy || rule || lock.checked || property.value!=='none') return false;
+                property.value=kind;
+                updateControls(frame());refreshSelectionVisuals();
+            }
+            const field=kind==='coordination' ? cutoff : refFrame;
+            field.focus({preventScroll:true});
+            field.scrollIntoView({block:'nearest'});
+            return true;
+        },
         captureColors:()=>overrides,captureSelection,
         restoreSelection(state) {
             working=state.working;rule=state.rule;appliedCriteria=state.appliedCriteria;
@@ -530,7 +639,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             if (criteria) {
                 const propertyInputs=['property','refFrame','coordinates','order','cutoff','neighbor','component','outcarPath'];
                 if (propertyInputs.some(key=>fieldValue(filterFields[key])!==criteria[key])) {
-                    serial++;result=attemptedFrame=undefined;
+                    invalidateProperty();
                 }
                 for (const [key,node] of Object.entries(filterFields)) setField(node,criteria[key]);
             }
@@ -593,5 +702,6 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
                 } : undefined};
         },
         tracked,
-        dispose(){disposed = true; serial++; win.clearTimeout(timer); observe?.disconnect();}};
+        dispose(){disposed = true; serial++; win.clearTimeout(timer); observe?.disconnect();
+            win.removeEventListener('rdt-language-change',describeProperty);}};
 }

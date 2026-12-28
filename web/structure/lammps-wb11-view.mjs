@@ -26,7 +26,6 @@ function ui(doc,tr,role,title){
 }
 export function stageAuditCard(doc,tr,report){
     const {details,p,control,button,result,n,read,el}=ui(doc,tr,'stage-audit',tr('NVT → NVE 核对','NVT → NVE checks'));
-    details.append(p(tr('按日志中明确的积分器切换识别相邻段。不根据温度猜测。','Uses adjacent runs supported by echoed integrator changes. Temperature alone is not evidence.')));
     const select=el('select');select.dataset.la='stage-transition';select.setAttribute('aria-label',tr('选择切换','Select transition'));
     const transitions=inspectStageTransitions(report);
     if(!transitions.length){
@@ -34,25 +33,59 @@ export function stageAuditCard(doc,tr,report){
             'No proven adjacent NVT → NVE transition in this log. Retain echoed fix, unfix and run commands.')));
         return details;
     }
-    transitions.forEach((value,i)=>{const o=el('option',value.before+' → '+value.after);o.value=String(i);select.append(o);});
-    const evidence=el('div');
+    transitions.forEach((value,i)=>{const o=el('option','NVT '+value.before+' → NVE '+value.after);o.value=String(i);select.append(o);});
+    const evidence=el('div'),badge=el('strong'),source=el('details'),sourceLines=p('');
+    badge.dataset.la='stage-verdict';
+    details.querySelector('summary').append(badge);
+    evidence.className='la-stage-measures';
+    evidence.setAttribute('aria-live','polite');
+    source.className='la-raw-details';
+    source.append(el('summary',tr('如何核对','How this is checked')),sourceLines,
+        p(tr('按原始日志中的 fix、unfix 和 run 确认相邻两段。相同步号还要核对已打印的时间，容差取较粗一侧的打印精度。手动映射不改变原始证据。',
+            'Echoed fix, unfix and run commands identify adjacent runs. At a shared step, printed times must agree within the coarser precision. Manual mappings leave this check unchanged.')));
+    const measure=(title,value,role)=>{
+        const row=el('div');row.dataset.la=role;
+        row.append(el('span',title),el('strong',value));
+        return row;
+    };
     const before=control(tr('切换前速度帧','Velocity frame before switch'),'stage-velocity-before');
     const after=control(tr('切换后速度帧','Velocity frame after switch'),'stage-velocity-after');
     let generation=0;
     function show(){
         generation++;result.replaceChildren();
         const s=transitions[+select.value],t=s.temperature,d=s.drift;
+        const same=s.steps==='same'&&s.completeBefore;
+        const status=!same?'step':s.timeStatus;
+        badge.dataset.state=status;
+        badge.textContent=({
+            step:s.steps==='same'?tr('前段结束未确认','NVT end unverified'):tr('步号未对齐','Steps unaligned'),
+            same:tr('步号与时间一致','Step and time match'),
+            different:tr('时间不一致','Time mismatch'),
+            ambiguous:tr('时间列存疑','Ambiguous time'),
+            units:tr('单位待核对','Check units'),
+            unreported:tr('仅按步号','Step only')
+        })[status];
+        sourceLines.textContent=tr('原始日志行 ','Log lines ')+s.lines.join(', ');
+        const timeText=s.sampledTimes.map((value,i)=>value===null?tr('未报告','Unreported'):
+            String(value)+' '+(s.timeUnits[i]||'?')).join(' → ');
+        const clockReason=({
+            different:tr('请核对时间重置或重启来源。','Check for a clock reset or a different restart.'),
+            ambiguous:tr('时间列重名或来源不明，请检查 thermo_style 和 colname。','The Time column is duplicated or ambiguous. Check thermo_style and colname.'),
+            units:tr('需核实两段的单位制。','Verify the unit styles of both runs.'),
+            unreported:tr('时间不全，无法核实是否为同一时刻。','Missing times prevent a clock check.'),
+            step:s.steps==='same'?tr('请核对 NVT 是否完整结束。','Check whether NVT finished.'):tr('请选择切换前后同一步的记录。','Use records at the same switch step.')
+        })[status];
         evidence.replaceChildren(
-            p(tr('证据行：','Evidence lines: ')+s.lines.join(', ')),
-            p(tr('切换前后步号：','Steps at the switch: ')+s.sampledSteps.map(n).join(' → ')+' · '+
-                (s.steps==='same'&&s.completeBefore?tr('端点相同','Same verified endpoint'):tr('未核实为同一步','Not verified as the same step'))),
-            p(t?tr('温差（后 - 前）：','Temperature difference (after − before): ')+n(t.delta)+' '+t.unit+
-                ' ('+n(t.before)+' → '+n(t.after)+')':tr('温度不可同点比较。','Temperature cannot be compared at a common point.')),
-            p(d?tr('仅 NVE 能量变化：','NVE energy change only: ')+n(d.delta)+' '+d.unit+
-                ' · '+tr('最大绝对偏差：','Maximum absolute deviation: ')+n(d.maximum)+' '+d.unit+
-                ' · '+n(d.perStep)+' '+d.unit+tr('/步','/step')+(d.perTime===null?'':' · '+n(d.perTime)+' '+d.unit+'/'+d.timeUnit)+
-                ' · '+d.firstStep+'–'+d.lastStep+(s.productionComplete?'':tr('（仅已有样本）',' (observed samples only)')):
-                tr('缺少兼容的 NVE 能量记录，不报告漂移。','Compatible NVE energy records are missing; no drift reported.')));
+            measure(tr('切换步号','Switch steps'),s.sampledSteps.map(v=>v===null?'—':String(v)).join(' → '),'stage-steps'),
+            measure(tr('模拟时间','Simulation time'),s.timeStatus==='ambiguous'?tr('无法唯一确定','Ambiguous'):timeText,'stage-clock'),
+            ...(clockReason?[p(clockReason)]:[]),
+            measure(tr('温差（后 − 前）','ΔT (after − before)'),t?n(t.delta)+' '+t.unit+
+                ' ('+n(t.before)+' → '+n(t.after)+')':tr('不可比较','Unavailable'),'stage-temperature'),
+            measure(tr('NVE 段内能量变化','Energy change within NVE'),d?n(d.delta)+' '+d.unit+
+                ' · '+d.firstStep+'–'+d.lastStep+(s.productionComplete?'':tr('（已有样本）',' (observed samples)')):
+                tr('缺少兼容记录','No compatible records'),'stage-energy'));
+        if(d)evidence.append(p(tr('最大绝对偏差 ','Max. absolute deviation ')+n(d.maximum)+' '+d.unit+
+            ' · '+n(d.perStep)+' '+d.unit+tr('/步','/step')+(d.perTime===null?'':' · '+n(d.perTime)+' '+d.unit+'/'+d.timeUnit)));
     }
     const check=button(tr('核对两幅速度帧','Compare velocity frames'),'stage-compare-velocity',async()=>{
         const token=++generation,s=transitions[+select.value];
@@ -62,17 +95,25 @@ export function stageAuditCard(doc,tr,report){
             const v=compareBoundaryVelocity(s,readBoundaryVelocity(a),readBoundaryVelocity(b));
             result.textContent=v.status==='matched'?tr('用户选定帧：最大速度矢量差 ','User-selected frames: largest velocity-vector difference ')+
                 n(v.maximum)+' · '+v.unitStyle+' · '+v.count+tr(' 原子',' atoms')+(v.atom===null?'':' · ID '+v.atom)+
-                (v.timeChecked?tr(' · 两帧打印时间一致',' · Printed frame times match'):tr(' · 缺少双侧时间，未核对时钟',' · Time not reported in both frames; clock unverified')):
-                tr('无法核对两帧的步号、打印时间、单位或原子 ID／类型。','Could not reconcile frame step, printed time, units or atom IDs/types.')+' ('+v.status+')';
+                (v.timeChecked?tr(' · 两帧时间一致',' · Frame times match'):tr(' · 两帧时间不全',' · Incomplete frame times')):
+                ({step:tr('请核对切换步号与 NVT 结束记录。','Check the switch step and the end of NVT.'),
+                    time:s.timeStatus==='ambiguous'?tr('日志时间列存疑，无法核对速度。','The log time is ambiguous. Velocities cannot be checked.'):
+                        tr('帧或日志时间不一致，请重新选择同一时刻的速度帧。','Frame or log times disagree. Select frames at the same time.'),
+                    units:tr('日志和两帧须有相同的已知单位制。','The log and both frames must report the same unit style.'),
+                    atoms:tr('请核对原子数、ID 与类型。','Check atom counts, IDs and types.'),
+                    overflow:tr('速度差超出数值范围。','Velocity difference out of range.')})[v.status];
         }catch(e){if(details.isConnected&&token===generation)result.textContent=tr(
             '需要两个完整的单帧 LAMMPS dump：每份 ≤8 MiB，显式单位和 id/type/vx/vy/vz。',
             'Choose two complete single-frame LAMMPS dumps: ≤8 MiB each, explicit units, and id/type/vx/vy/vz.')+' ('+e.message+')';}
     });
     before.input.onchange=after.input.onchange=()=>{generation++;result.replaceChildren();};
     select.onchange=()=>{before.input.value=after.input.value='';show();};
-    details.append(select,evidence,p(tr('如没有切换前后同一步的完整 dump，速度连续性无法核对；文件由你明确配对。',
-        'If both complete dumps at the same switch step are unavailable, velocities cannot be checked. You select the pair explicitly.')),
+    const velocity=el('details');velocity.className='la-raw-details';velocity.dataset.la='stage-frames';
+    velocity.append(el('summary',tr('对比速度帧','Compare velocities')),
+        p(tr('各选一份同一步的单帧 dump，需含单位和 id/type/vx/vy/vz，每份至多 8 MiB。',
+            'Choose two single-frame dumps at the same step, each with units and id/type/vx/vy/vz. Limit 8 MiB per file.')),
         before.wrap,after.wrap,check,result);
+    details.append(select,evidence,velocity,source);
     show();return details;
 }
 export function heatAuditCard(doc,tr,segment){

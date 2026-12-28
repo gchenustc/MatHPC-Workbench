@@ -3,6 +3,7 @@
 // Actual Features → CP2K input route with isolated fixture state. No writes
 // to user data or exports; a local synthetic fixture supplies the structure.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,screenshot})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
   await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});
   const q=JSON.stringify,query=s=>'document.querySelector('+q(s)+')';
   const run=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
@@ -104,11 +105,11 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
       await set(field('ldosGroups'),'1\n2 3');await encoded(preview,/LIST 2 3\s+COMPONENTS TRUE/);
       if(screenshot)await screenshot(en?'wb10-ldos-en':'wb10-ldos-zh',dialog);
       await mouse(field('ldos'));await encoded(preview,/&LDOS/,true);
-      await selectTab(field('run'));await set(field('run'),'ENERGY');
+      await selectTab(field('run'));await chooseTask('cp2k','ENERGY');
       await open('tddfpt');await mouse(field('tddfpt'));
       await set(field('tddfptStates'),'0');await invalid('tddfptStates');
       await set(field('tddfptStates'),'2');await encoded(preview,/&TDDFPT\s+NSTATES 2/);
-      await mouse(field('tddfpt'));await selectTab(field('run'));await set(field('run'),'GEO_OPT');
+      await mouse(field('tddfpt'));await selectTab(field('run'));await chooseTask('cp2k','GEO_OPT');
       await selectTab(field('optimizer'));await set(field('optimizer'),'CG');
       await open('dimer');await mouse(field('dimer'));await invalid('dimerVector');
       await set(field('dimerVector'),'0 0 0\n.2 0 0\n-.2 0 0');
@@ -116,7 +117,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
       await finish();
 
       await prepare('WB10-OHH-pair.xyz');
-      await selectTab(field('run'));await set(field('run'),'BSSE');
+      await selectTab(field('run'));await chooseTask('cp2k','BSSE');
       await open('bsse');
       await set(field('bsseA'),'1 2 3');await set(field('bsseB'),'3 4 5 6');
       await mouse(field('bsseNeutral'));await wait('no preview for overlap',query(preview)+'?.value===""');
@@ -125,13 +126,13 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
 
       await prepare('WB10-B-slab.vasp');
       const periodic=await previewText();
-      await selectTab(field('run'));await set(field('run'),'ENERGY');
+      await selectTab(field('run'));await chooseTask('cp2k','ENERGY');
       const sccs=await open('sccs');assert.equal(await label(sccs),en?'SCCS implicit solvent':'SCCS 隐式溶剂');
       await mouse(field('sccs'));await encoded(preview,/&SCCS ON[^]*RELATIVE_PERMITTIVITY 78.36/);
       await set(field('sccsPermittivity'),101);await invalid('sccsPermittivity');
       await set(field('sccsPermittivity'),78.36);await encoded(preview,/RELATIVE_PERMITTIVITY 78.36/);
       await mouse(field('sccs'));
-      await selectTab(field('run'));await set(field('run'),'ENERGY_FORCE');await encoded(preview,/RUN_TYPE ENERGY_FORCE/);
+      await selectTab(field('run'));await chooseTask('cp2k','ENERGY_FORCE');await encoded(preview,/RUN_TYPE ENERGY_FORCE/);
       const slab=await open('slab-dipole');assert.equal(await label(slab),en?'Asymmetric slab dipole correction':'非对称薄膜偶极修正');
       await mouse(field('slabDipole'));await invalid('slabConfirm');
       await mouse(field('slabConfirm'));await encoded(preview,/SURFACE_DIPOLE_CORRECTION TRUE\s+SURF_DIP_DIR Z/);

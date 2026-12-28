@@ -21,13 +21,36 @@ module.exports=async function evolution(ctx){
         await open(name);
         const button='[data-md-log="'+key+'"]:enabled';
         try{
-            await seen(button);await click(button);await seen('[data-rs=md-summary] strong');
+            await seen(button);
+            if(key==='lammps')await exec(()=>{
+                for(const [k,v] of [['x-axis','step'],['y-axis','2']]){
+                    const select=document.querySelector('[data-la='+k+']');
+                    select.value=v;select.dispatchEvent(new Event('change',{bubbles:true}));
+                }
+            });
+            await click(button);
+            if(key==='vasp'){
+                // Three ionic records but only two actual temperatures. Do not silently
+                // analyze energy or a target in place of the checked series.
+                await wait('two measured temperatures',`document.querySelector('[data-rs=md-status]')?.textContent.includes('3 个有效')`);
+                assert.equal(await exec(()=>document.querySelector('[data-rs=md-channel]').value),'temperature');
+                assert.ok(await exec(()=>document.querySelector('[data-rs=md-dat]').disabled));
+                await field('md-channel','energy');
+            }
+            await seen('[data-rs=md-summary] strong');
             await press('md-dat');await wait('MD data for '+name,'window.fixture.saves.at(-1)?.text.includes('+JSON.stringify(name)+')');
+            if(key==='lammps'){
+                const text=await exec(()=>window.fixture.saves.at(-1).text);
+                assert.match(text,/axis=step unit=step/);
+                assert.deepEqual(text.trim().split('\n').filter(s=>!s.startsWith('#')).map(s=>s.split('\t').map(Number))
+                    .map(r=>[r[1],r[2],r.at(-1)]),[[0,298.3,0],[100,303.1,100],[200,301.6,200],[300,297.9,300]]);
+            }
             await press('md-locate');await no('.ne-study');
-        }catch(e){console.error(name,await exec(()=>document.querySelector('.ne-study,.vout-status,.la-message,.cp2k-note')?.innerText));throw e;}
+        }catch(e){console.error(name,await exec(()=>document.querySelector('.ne-study')?.innerText||document.querySelector('.vout-status,.la-message,.cp2k-note')?.innerText));throw e;}
         await cdp.eval('leaveStructure()');
         await wait('return to local files','document.querySelector(\'.local-name[title="networks.xyz"]\')?.offsetWidth && !document.querySelector(".local-desk").inert');
     }
+    await checkCpRange(ctx);
     await open('networks.xyz');await seen('.swb-canvas');
     const site=k=>'.swb [data-net="'+k+'"]';
     const tap=k=>click(site(k));
@@ -89,11 +112,15 @@ module.exports=async function evolution(ctx){
         await fold('summary-dat');await tap('summary-dat');await saved('temperature');
         await tap('species-dat');await saved('label\tcount');
         await tap('plot');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
+        await set('channel','log-temperature');
         await tap('md');await seen('[data-rs=md-summary] strong');
+        assert.equal(await exec(()=>document.querySelector('[data-rs=md-channel]').value),'log-temperature');
         await screenshot('equilibration-zh','.ne-study',true);await fit('.ne-study');
         await field('md-view','acf');await press('md-dat');await saved('lag_samples');
         await field('md-view','blocks');await press('md-dat');await saved('block_mean');
         await field('md-view','raw');await press('md-dat');await saved('trailing_mean');
+        const table=await exec(()=>window.fixture.saves.at(-1).text);
+        assert.match(table,/source_frame\tsource_step/);assert.match(table.trim().split('\n').at(-1),/\t150\t1490$/);
         await press('md-plot');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
         await press('close','.ne-study');await no('.ne-study');
         await lang('en');await wait('localized network','document.querySelector(".ne-title").innerText.startsWith("Frame")');
@@ -141,3 +168,63 @@ module.exports=async function evolution(ctx){
     }
     console.log('PASS networks, rings, clusters, trajectory events, lifetimes, log links, MD statistics, figures, DAT and bilingual layouts');
 };
+
+async function checkCpRange({assert,open,click,wait,exec,seen,settle,press,cdp,clickText,no,fit,lang,screenshot}){
+    await open('run-1.ener');
+    const button='[data-md-log=cp2k]:enabled',chart='.cp2k-output .vout-chart canvas.vout-plot';
+    await seen(button);
+    await exec(()=>{
+        const set=(label,value)=>{
+            const control=[...document.querySelectorAll('.cp2k-output label')].find(n=>n.firstElementChild?.textContent===label)?.control;
+            if(!control)throw Error('Missing '+label);
+            control.value=value;if(control.value!==value)throw Error(label+' cannot select '+value);
+            control.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+        set('绘图项目','temperature');set('横轴','ps');
+    });
+    await seen(chart);await exec(s=>document.querySelector(s).scrollIntoView({block:'center'}),chart);await settle();
+    const {x,y,end}=await exec(s=>{
+        const b=document.querySelector(s).getBoundingClientRect();
+        return {x:b.left+b.width*.35,end:b.left+b.width*.85,y:b.top+b.height*.45};
+    },chart);
+    const mouse=(type,position,buttons)=>cdp.send('Input.dispatchMouseEvent',{type,x:position,y,button:'left',buttons,clickCount:1});
+    await mouse('mousePressed',x,1);await mouse('mouseMoved',end,1);await mouse('mouseReleased',end,0);
+    const saved=async action=>{
+        const n=await exec(()=>window.fixture.saves.length);
+        await action();await wait('new interval DAT','window.fixture.saves.length>'+n);
+        return exec(()=>window.fixture.saves.at(-1).text);
+    };
+    const graph=await saved(()=>clickText('.cp2k-output button','导出可见区间 DAT'));
+    const records=graph.trim().split('\n').filter(s=>s && !s.startsWith('#')).slice(1).map(s=>s.split('\t'));
+    assert.ok(records.length>35 && records.length<125);
+    const first=+records[0][2]/10+1,last=+records.at(-1)[2]/10+1;
+    await click(button);await seen('[data-rs=md-summary] strong');
+    const inputs=()=>exec(()=>['md-first','md-last','md-channel'].map(k=>document.querySelector('[data-rs='+k+']').value));
+    assert.deepEqual(await inputs(),[String(first),String(last),'temperature']);
+    const report=await saved(()=>press('md-dat'));
+    assert.match(report,/axis=file unit=ps/);
+    const rows=report.trim().split('\n').filter(s=>!s.startsWith('#')).map(s=>s.split('\t'));
+    assert.equal(rows.length,records.length);
+    for(const [i,r] of records.entries()){
+        assert.equal(+rows[i][0],first+i);assert.equal(+rows[i].at(-1),+r[2]);
+        assert.ok(Math.abs(+rows[i][1]-Number(r[3])/1000)<1e-12);
+        assert.ok(Math.abs(+rows[i][2]-Number(r[6]))<1e-9);
+    }
+    await fit('.ne-study',[[1360,830,1],[720,540,1],[390,680,1],[320,620,1]]);
+    await press('md-locate');await no('.ne-study');
+    const cursor=await exec(()=>+document.querySelector('.cp2k-output .vout-chart input[type=range]').value);
+    assert.equal(cursor,first-1);
+    await lang('en');await seen(button);await click(button);await seen('[data-rs=md-summary] strong');
+    assert.deepEqual(await inputs(),[String(first),String(last),'temperature']);
+    await click('.ne-study details summary');
+    assert.doesNotMatch(await exec(()=>document.querySelector('.ne-study').innerText),/[\u4e00-\u9fff]/);
+    await fit('.ne-study',[[1360,830,1],[720,540,1],[390,680,1.5],[320,620,1]]);
+    await click('.ne-study details summary');
+    await screenshot('46-cp-range-en','.ne-study',true);
+    await press('md-reset');await wait('reset MD report','document.querySelector("[data-rs=md-summary]")?.innerText.includes("150 / 0")');
+    assert.deepEqual(await inputs(),['1','150','temperature']);
+    await press('close','.ne-study');await no('.ne-study');await lang('zh-CN');
+    await cdp.eval('leaveStructure()');
+    await seen('.local-name[title="networks.xyz"]');
+    console.log('CP2K MD · drag selected samples '+first+'–'+last+' of 150, all measured rows + time + return passed');
+}

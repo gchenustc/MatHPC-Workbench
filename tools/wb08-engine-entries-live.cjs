@@ -1,6 +1,7 @@
 'use strict';
 // Tests the existing three catalog buttons, not alternate direct generator APIs.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const q=JSON.stringify,node=s=>'document.querySelector('+q(s)+')';
     const exec=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
     const visible=s=>wait(s,'!!'+node(s)+'?.getClientRects().length');
@@ -74,7 +75,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                     await tap(cp('dispersion'));await set(cp('dispersionModel'),'DFTD3');
                     await matches(output,/TYPE DFTD3\s*$/m); // F01
                     await tap(rs('ig-slot-b'));await tap(rs('ig-pin')); // F07
-                    await ctab(cp('run'));await set(cp('run'),'GEO_OPT');
+                    await ctab(cp('run'));await chooseTask('cp2k','GEO_OPT');
                     await ctab(cp('optimizer'));await set(cp('optimizer'),'BFGS');await set(cp('bfgsTrustRadius'),0.32);
                     await matches(output,/TRUST_RADIUS(?:\s+\[[^\]]+\])?\s+0\.32\b/); // F02
                     await tap(rs('ig-compare'));await visible(rs('ig-diff-filter'));
@@ -85,9 +86,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                     await set(rs('ig-diff-query'),'DFTD3');await visible(rs('ig-diff')+' [data-match=true] mark');
                 }else if(engine==='vasp'){
                     const output=rs('vg-preview');
-                    await tap(rs('vg-model'));await set(rs('vg-symmetry'),'2');await set(rs('vg-symprec'),0.000002);
+                    await tap(rs('vg-electronic'));await tap(rs('vg-model'));await set(rs('vg-symmetry'),'2');await set(rs('vg-symprec'),0.000002);
                     await matches(output,/ISYM\s*=\s*2\b/);await matches(output,/SYMPREC\s*=/); // F03
-                    await set(rs('vg-job'),'phonon');await tap(rs('vg-calculation'));
+                    await chooseTask('vasp','phonon');await tap(rs('vg-calculation'));
                     await set(rs('vg-phononMethod'),'5');await set(rs('vg-phononNfree'),'4');await set(rs('vg-displacement'),0.015);
                     await matches(output,/IBRION\s*=\s*5\b/);await matches(output,/NFREE\s*=\s*4\b/);await visible(rs('vg-phononEstimate')); // F04
                 }else{
@@ -96,7 +97,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                     await tap(rs('lg-tab-force'));await set(rs('lg-ljMode'),'byType');
                     await set(rs('lg-epsilonByType'),'1 0.25');await set(rs('lg-sigmaByType'),'1 1.2');
                     await set(rs('lg-ljCross'),'1 2 0.4 0.95');await matches(output,/pair_coeff 1 2 0\.4 0\.95/); // F05
-                    await tap(rs('lg-tab-run'));await set(rs('lg-job'),'nve');await set(rs('lg-dump'),100);
+                    await tap(rs('lg-tab-run'));await chooseTask('lammps','nve');await set(rs('lg-dump'),100);
                     await set(rs('lg-dumpCoords'),'scaled');await matches(output,/id type xs ys zs ix iy iz/); // F06
                 }
                 await key('Escape',27);await wait(engine+' editor closed','!'+node(dialog));

@@ -20,7 +20,7 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
             },computeMsd(settings){return computeMsd(source,settings);}};
             const save=(name,text)=>window.rdtNative.saveStructure(name,text);
             window.closeDynamics=mountWorkbench(host,{path:'review.xyz',sessionKey:'review-'+initialFocus,
-                initialFocus,source,onClose(){},onExportAnalysis:save,onChart:g=>{window.currentChart=g;},
+                initialFocus:{kind:'catalog',featureId:initialFocus},source,onClose(){},onExportAnalysis:save,onChart:g=>{window.currentChart=g;},
                 onExport:({text})=>save('event.xyz',text),onExportMsd:text=>save('msd.dat',text)});
         };
         window.openDynamics('events');

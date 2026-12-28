@@ -1,3 +1,4 @@
+import {confirmedScf,ediffSetting,scfChange,vaspFailure,vaspLimit} from './vasp-scf-check.mjs';
 import {printedRadius,withinPrint} from './reported-cutoff.mjs';
 import {scanLines} from './md-stream.mjs';
 
@@ -16,9 +17,10 @@ const latticeKinetic = atStart('kin\\.\\s+lattice\\s+EKIN_LAT\\s*=\\s*('+NUM+')(
 const etotal = atStart('total\\s+energy\\s+ETOTAL\\s*=\\s*('+NUM+')');
 const temperature = new RegExp('\\(\\s*temperature\\s+('+NUM+')\\s*K\\s*\\)','i');
 const delta = atStart('total\\s+energy-change\\s*\\(2\\.\\s*order\\)\\s*:\\s*('+NUM+')\\s*\\(\\s*('+NUM+')');
-const setting = new RegExp('\\b(IBRION|NSW|NIONS|NWRITE|ISIF|ISPIN|LORBIT|NELM|EDIFFG|EDIFF|POTIM|PSTRESS|TEBEG|TEEND|MDALGO|SMASS|NBLOCK|ENCUT|ISMEAR|SIGMA|NELECT)\\s*=\\s*('+NUM+')(?=$|[\\s;,!#])','g');
+const setting = new RegExp('\\b(IBRION|NSW|NIONS|NWRITE|ISIF|ISPIN|LORBIT|NELM|EDIFFG|EDIFF|POTIM|PSTRESS|TEBEG|TEEND|MDALGO|SMASS|NBLOCK|KBLOCK|ENCUT|ISMEAR|SIGMA|NELECT)\\s*=\\s*('+NUM+')(?=$|[\\s;,!#])','g');
 // Only settings used for static-run comparisons, not unrelated logging controls.
 const comparedSettings=new Set(['NIONS','NSW','IBRION','NELM','EDIFF','ISPIN','ISMEAR','SIGMA','NELECT','ISIF','PSTRESS']);
+const mdSettings=new Set(['POTIM','TEBEG','TEEND','MDALGO','SMASS','NBLOCK','KBLOCK']);
 const iterator = /^-+\s*Iteration\s+(\d+)\s*\(\s*(\d+)\s*\)/i;
 const separator = /^-{4,}$/;
 const axisMark = /^magnetization\s*\(\s*([xyz])\s*\)\s*$/i;
@@ -44,6 +46,7 @@ function kind(settings) {
 const location = (line,start,end) => ({line,start,end});
 const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,species:run.species,saxis:run.saxis,
     cutoffRadius:run.cutoffRadius,conflictingHeader:run.conflictingHeader,
+    conflictingMdHeader:run.conflictingMdHeader,irregularSteps:run.irregularSteps,
     potentials:run.potentials,functional:run.functional,headerVolume:run.headerVolume,headerLattice:run.headerLattice,
     kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
     partial:run.partial,missingSteps:run.missingSteps,failed:run.failed,failureLine:run.failureLine});
@@ -137,6 +140,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             pending.push({id:step.id,run:step.run,step:step.step,data:step.data,refs:step.refs,
                 tables:Object.keys(step.tables),scfConverged:step.scfConverged,partial:step.partial,
                 staticPositions:step.staticPositions});
+            if (step.step!==run.count+1) run.irregularSteps=true;
             run.count++;
         } else if (step.scfCount || step.md || Object.keys(step.data).length) {
             run.partial = true;
@@ -264,6 +268,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             const title=/^TITEL\s*=\s*(.{1,180})$/i.exec(line);
             if(title && (run.potentials?.length||0)<256)(run.potentials??=[]).push(title[1].trim().replace(/\s+/g,' '));
             const fields=line.split(/[!#]/,1)[0];
+            if(/\bEDIFF\s*=/i.test(fields))run.scfTolerance=ediffSetting(fields,run.scfTolerance);
             // LEXCH labels a potential and need not equal an explicit GGA.
             const xc=/^(GGA|LEXCH)\s*=\s*([^\s;,]+)/i.exec(fields);
             if (xc) {
@@ -288,6 +293,8 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
                 }
                 if (comparedSettings.has(key) && run.settings[key]!=null && value!==run.settings[key])
                     run.conflictingHeader=true;
+                if (mdSettings.has(key) && run.settings[key]!=null && value!==run.settings[key])
+                    run.conflictingMdHeader=true;
                 run.settings[key]=value;
             }
             // Entire logical tokens only; LDAUTYPE and values such as TRUEISH are not flags.
@@ -329,7 +336,15 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             return;
         }
         if (!step) return;
-        if (/aborting loop because EDIFF is reached/i.test(line)) { step.scfConverged = true; return; }
+        if (vaspLimit.test(line)||vaspFailure.test(line)) {
+            step.scfFailed=true;
+            step.scfConverged=false;
+            return;
+        }
+        if (/aborting loop because EDIFF is reached/i.test(line)) {
+            step.scfConverged=!step.scfFailed&&confirmedScf(run.scfTolerance??run.settings.EDIFF,run.settings.NELM,electronic?.iteration,electronic?.changes);
+            return;
+        }
         if (/^LOOP\+\s*:/i.test(line)) {
             step.loopComplete = true;
             const real=/\breal time\s+(\S+)/i.exec(line);
@@ -390,9 +405,10 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             step.lastFermi = {value:number(saved[1]),sub:step.scfCount,ref};
             return;
         }
-        saved = delta.exec(line);
-        if (saved && phase==='scf' && electronic) {
-            electronic.delta=number(saved[1]); electronic.eigenDelta=number(saved[2]); return;
+        if (phase==='scf' && electronic && /^total\s+energy-change\b/i.test(line)) {
+            electronic.changes=scfChange(line);
+            if(electronic.changes)[electronic.delta,electronic.eigenDelta]=electronic.changes;
+            return;
         }
         if (phase==='thermo') {
             saved = ekin.exec(line);

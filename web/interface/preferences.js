@@ -57,6 +57,10 @@
         const time=new Intl.DateTimeFormat(window.rdtLocale?.language||'zh-CN',{hour:'numeric',minute:'2-digit',month:'numeric',day:'numeric'}).format(release.retryAt);
         return lang('可于 '+time+' 后再查。','Check again after '+time+'.');
     }
+    function releaseOffer(tag){
+        if(tag==='v0.1.0')return lang('新版从 '+tag+' 重新编号','Version numbering restarts at '+tag);
+        return lang('发现新版本 ','New version: ')+tag;
+    }
     function statusText(){
         const {tag,status,received,total}=release;
         const mib=bytes=>(bytes/1048576).toFixed(2)+' MiB';
@@ -66,7 +70,7 @@
         case 'checking':return lang('正在检查正式版…','Checking stable releases…');
         case 'checkCancelled':return lang('已取消等待检查结果。','Stopped waiting for the update check.');
         case 'available': {
-            const found=lang('发现新版本 ','New version: ')+tag;
+            const found=releaseOffer(tag);
             if(total)return found+' · '+edition+' · '+mib(total);
             const message=release.packageStatus==='unavailable'?
                 lang('。未找到与当前安装类型匹配的可校验更新包。','. No verifiable package matches this installation.'):
@@ -200,7 +204,7 @@
         release=checkedRelease(result);
         refreshRelease();
         if(automatic&&autoEnabled()&&release.status==='available')
-            notify(lang('发现新版本 ','Update available: ')+release.tag+lang('，请在「设置 → 关于」查看。','. See Settings → About.'));
+            notify(releaseOffer(release.tag)+lang('。请在「设置 → 关于」查看。','. See Settings → About.'));
     }
     async function applyRelease(manual=false){
         if(!canApply())return;
@@ -271,11 +275,12 @@
         }catch{return;}
         void checkRelease(true);
     }
+    const help=(label,text,details=false)=>window.rdtReading.markup(label,text,details);
     function settings(db){
         const profiles=panel('server','我的连接',`<div id="settingsServers"></div>
             ${db.servers.length ? '' : '<p class="muted">尚未添加服务器。可使用右上方的按钮添加 SSH 连接。</p>'}
             <div class="rdt-connection-tools">
-              <p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p>
+              <div class="rd-reading-line"><span>断开将停止终端和文件浏览，保留配置。</span>${help('校园网络','需要校园网络的超算，请先连接学校 VPN。')}</div>
               <button id="disconnect" data-glyph="stop">断开当前连接</button>
             </div>`,'rdt-accounts');
         const appearance=panel('sliders','外观与语言',`<div class="rdt-setting-choice">
@@ -288,22 +293,19 @@
               <button id="themeDark" data-glyph="moon">深色</button>
               <button id="themeAuto" data-glyph="local">跟随系统</button>
             </div>
-            <p class="muted">界面配色。选择会记住，下次打开沿用。</p>
-            <label class="rdt-motion-pref" for="rdtReduceMotion">
-              <span>减少界面动效</span><input id="rdtReduceMotion" type="checkbox"></label>
-            <p class="muted">取消勾选时遵循系统设置。轨迹播放和手动旋转不受影响。</p>`);
+            <div class="rdt-motion-pref rd-motion-row">
+              <label for="rdtReduceMotion">减少界面动效</label>
+              ${help('适用范围','取消勾选时遵循系统设置。轨迹播放和手动旋转不受影响。')}
+              <input id="rdtReduceMotion" type="checkbox"></div>`);
         const reminders=panel('clock','提醒与后台检查',`<section>
-            <h3>密钥提醒</h3>
-            <p class="muted">默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p>
+            <div class="rd-reading-actions"><h3>密钥提醒</h3>${help('提醒时间','默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。',true)}</div>
             <div class="rdt-setting-choice"><span class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</span>
               <button id="notify" data-glyph="settings">设置通知权限</button></div></section>
-            <section><h3>后台作业提醒</h3>
-            <p class="muted">仅检查当前连接服务器上已关注的 Slurm 和 PBS 作业。前台约每 30 秒检查，开启后台检查后，最小化或隐藏到托盘时约每分钟检查一次。完全退出后停止。</p>
+            <section><div class="rd-reading-actions"><h3>后台作业提醒</h3>${help('检查范围与频率','仅检查当前连接服务器上已关注的 Slurm 和 PBS 作业。前台约每 30 秒检查，开启后台检查后，最小化或隐藏到托盘时约每分钟检查一次。完全退出后停止。',true)}</div>
             <div class="rdt-setting-choice"><span class="badge">${db.backgroundJobs?'已开启':'已关闭'}</span>
               <button id="bgJobs" data-glyph="jobs" aria-pressed="${!!db.backgroundJobs}">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button>
             </div></section>
-            <section><h3>Windows 作业通知</h3>
-            <p class="muted">当关注的作业完成、失败、超时、取消或异常停止时，在本机通知。通知只含作业号和状态。系统勿扰设置可能隐藏通知。</p>
+            <section><div class="rd-reading-actions"><h3>Windows 作业通知</h3>${help('通知内容','当关注的作业完成、失败、超时、取消或异常停止时，在本机通知。通知只含作业号和状态。系统勿扰设置可能隐藏通知。',true)}</div>
             <div class="rdt-setting-choice"><button id="jobNotify" data-glyph="clock" aria-pressed="${!!db.jobNotifications}">${db.jobNotifications?'关闭作业通知':'开启作业通知'}</button>
               <button id="jobNotifyTest">测试通知</button>
             </div></section>`);
@@ -311,7 +313,8 @@
             <p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p>
             <div class="toolbar"><button id="backupExport" data-glyph="download">导出</button><button id="backupImport" data-glyph="history">恢复</button></div>
             </section><section><h3>导出到 SSH config</h3>
-            <p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p>
+            <div class="rd-reading-line"><code>~/.ssh/config</code><span>不覆盖同名 Host，不写入密码或私钥内容。</span>
+              ${help('如何使用','保存后可在系统终端运行 ssh 别名。密钥通过路径引用。')}</div>
             <div class="rdt-config-fields">
               <input id="rdAlias" placeholder="Host 别名，如 island-hpc" aria-label="Host 别名">
               <select id="rdCfgServer" aria-label="选择服务器"></select>
@@ -339,7 +342,7 @@
               <div><label for="mode">登录方式</label><select id="mode"><option value="password">账号密码</option><option value="key">私钥文件</option></select></div>
             </div>
             <div id="passwordFields">
-              <label for="password">账号密码（留空时连接时输入）</label><input type="password" id="password" autocomplete="off">
+              <label for="password">账号密码（留空则连接时输入）</label><input type="password" id="password" autocomplete="off">
               <label class="check"><input type="checkbox" id="remember" ${s.remember?'checked':''}>在本机加密保存密码</label>
             </div>
             <div id="keyFields">
@@ -348,19 +351,19 @@
               <p class="muted" id="oldFingerprint">${s.hasKey&&s.keyPath?'当前私钥文件：'+esc(s.keyPath):(s.hasKey?'当前私钥：'+esc(s.keyFingerprint||'暂不可用'):'尚未选择私钥')}</p>
               ${s.hasKey?'<button id="inspectOldKey" data-glyph="shield">查看当前私钥指纹</button>':''}
               <p class="muted" id="newFingerprint">${s.hasKey?'新私钥尚未选择':''}</p>
-              <label for="keyPath">或私钥路径（可手填，如 C:\\Users\\你\\.ssh\\id_rsa）</label>
+              <div class="rd-reading-actions"><label for="keyPath">或填写私钥路径</label>${help('路径优先级','填写路径后，连接将直接使用该文件；优先级低于上方选择的私钥文件。')}</div>
               <div class="row"><input id="keyPath" autocapitalize="off" placeholder="私钥文件的完整路径" value="${esc(s.keyPath||s.rdKeyPath||'')}">
                 <button id="keyBrowse" data-glyph="folderOpen" class="small">浏览…</button></div>
-              <p class="muted">填写路径后，连接将直接使用该文件；优先级低于上方选择的私钥文件。</p>
               <div class="rdt-connection-fields">
                 <div><label for="expires">更换 / 到期时间（可留空）</label><input type="datetime-local" id="expires"></div>
-                <div><label for="reminderDays">提前提醒天数（逗号分隔，0 为到期时）</label>
-                  <input id="reminderDays" value="${esc(s.reminderDays||'7,1,0')}" placeholder="30,14,7,1,0"></div>
+                <div><label for="reminderDays">提前提醒天数</label>
+                  <input id="reminderDays" value="${esc(s.reminderDays||'7,1,0')}" placeholder="30,14,7,1,0">
+                <small class="rd-caption">逗号分隔，0 为到期时</small></div>
               </div>
-              <p class="muted">时区 ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)} · 可自定义提前提醒的天数</p>
+              <p class="muted">时区 <b data-rdt-verbatim>${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</b></p>
               <label class="check"><input type="checkbox" id="stopExpired" ${s.stopExpired?'checked':''}>到期后，本机停止用此密钥发起新登录</label>
-              <p class="muted">此时间仅管理本机提醒及登录。超算端的授权有效期请以管理员配置为准。</p>
-              <p class="muted">更换私钥会先验证新连接，验证成功后保存。私钥口令将在连接时单独询问。</p>
+              <div class="rd-reading-line">${help('本机到期规则','此时间仅管理本机提醒及登录。超算端的授权有效期请以管理员配置为准。')}
+                ${help('更换私钥','更换私钥会先验证新连接，验证成功后保存。私钥口令将在连接时单独询问。')}</div>
             </div>
             <label for="startPath">启动目录（可留空）</label>
             <input id="startPath" placeholder="默认进入账号主目录" value="${esc(s.start||'')}">

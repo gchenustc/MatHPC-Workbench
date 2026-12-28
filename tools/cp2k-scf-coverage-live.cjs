@@ -66,7 +66,8 @@ module.exports=async({cdp,f,wait,nav,assert,click,sid,root})=>{
         const row=await exec(()=>document.querySelector('.rs-cases .rs-file').closest('tr').innerText);
         assert.match(row,/-12 Ha/);assert.match(row,/未核实.*FORCE_EVAL.*SCF.*1/);
         await tap('.rs-cases','close');
-        await click('.rs-open-flow');
+        assert.equal(await cdp.eval('!!document.querySelector(".rs-open-flow")'),false);
+        await cdp.eval('openWorkflow(serverId,path).then(()=>true)');
         await wait('stored receipt','!!document.querySelector("[data-rs=flow-step-first]")');
         for(const [index,output] of [log(true,false),log(true,true),log(false,true)].entries()){
             await exec(value=>{fixture.scf.output=value;},output);

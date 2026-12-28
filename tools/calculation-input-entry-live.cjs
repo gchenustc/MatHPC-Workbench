@@ -58,6 +58,7 @@ module.exports=async function calculationInputEntry({cdp,f,wait,nav,assert,click
     async function save(engine,scope){
         const before=await cdp.eval('fixture.entryArchives.length');
         if(engine==='cp2k'){
+            await textButton(scope,'[role=tab]','其他');
             await textButton(scope,'[role=tab]','项目导出');
             await textButton(scope,'button','导出完整项目 ZIP');
         }else await enter(scope+' [data-rs='+({vasp:'vg-save',lammps:'lg-save'})[engine]+']');
@@ -168,10 +169,14 @@ module.exports=async function calculationInputEntry({cdp,f,wait,nav,assert,click
             if(engine==='vasp'){
                 await enter(scope+' [data-rs=vg-potential]');
                 await visible(scope+' [data-rs=vg-read]','real project still offers explicit folder checks');
+                await enter(scope+' [data-rs=vg-other]');
                 await enter(scope+' [data-rs=vg-lessons]');
             }else if(engine==='lammps'){
                 await enter(scope+' [data-rs=lg-tab-learn]');
-            }else await textButton(scope,'[role=tab]','Parameter lessons');
+            }else {
+                await textButton(scope,'[role=tab]','Other');
+                await textButton(scope,'[role=tab]','Parameter lessons');
+            }
             const lesson=scope+' [data-rs=ig-guide]';
             await visible(lesson,'bilingual teaching panel reached through '+engine+' shortcut');
             assert.match(await exec(s=>document.querySelector(s+' [data-rs=ig-search]').placeholder,lesson),/Search/i);

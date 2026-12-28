@@ -18,6 +18,32 @@ function operation(frame,options) {
         if (!d.some(Boolean)) throw Error('unchanged');
         return {point:p=>p.map((x,i)=>x+d[i]),direction:v=>v};
     }
+    if (mode==='directional') {
+        const kind=options.directionKind;
+        let vector;
+        if (kind==='xyz') {
+            if (!XYZ.includes(options.directionAxis)) throw Error('axis');
+            vector=XYZ.map(key=>Number(key===options.directionAxis));
+        } else if (kind==='abc') {
+            const index={A:0,B:1,C:2}[options.directionAxis];
+            if (index===undefined || !Array.isArray(frame?.cell)) throw Error('cell');
+            vector=check(frame.cell[index]);
+        } else if (kind==='vector') vector=check(options.directionVector);
+        else if (kind==='atoms') {
+            const byNumber=n=>{
+                if (!Number.isSafeInteger(n) || n<1 || n>frame.atoms.length) throw Error('ordinal');
+                return check(frame.atoms[n-1].position);
+            };
+            vector=sub(byNumber(options.directionB),byNumber(options.directionA));
+        } else throw Error('axis');
+        const scale=length(vector),distance=options.distance;
+        if (!Number.isFinite(scale) || scale<1e-12) throw Error('axis');
+        if (!Number.isFinite(distance)) throw Error('distance');
+        if (distance===0) throw Error('unchanged');
+        const unit=vector.map(x=>x/scale),delta=unit.map(x=>x*distance);
+        if (!delta.every(Number.isFinite)) throw Error('vector');
+        return {unit,delta,point:p=>p.map((x,i)=>x+delta[i]),direction:v=>v};
+    }
     if (mode!=='rotate' || !Number.isFinite(angle)) throw Error('angle');
     if (!(angle%360)) throw Error('unchanged');
     const byNumber=n=>{
@@ -45,7 +71,7 @@ export function previewRigid(frame,selection,options={}) {
         indices.some(i=>!Number.isSafeInteger(i) || i<0 || i>=frame.atoms.length)) throw Error('selection');
     const cutoff=options.cutoff??0.7;
     if (!(Number.isFinite(cutoff) && cutoff>0)) throw Error('cutoff');
-    const {point,direction,start,unit}=operation(frame,options);
+    const {point,direction,start,unit,delta}=operation(frame,options);
     const pbc=knownPeriodicAxes(frame),periodic=pbc.some(Boolean);
     const lattice=periodic ? coordinateTransform(frame.cell,frame.origin??[0,0,0]) : null;
     const lo=[Infinity,Infinity,Infinity],hi=lo.map(n=>-n);
@@ -81,6 +107,6 @@ export function previewRigid(frame,selection,options={}) {
     const uncertain=Boolean(frame.cell && [0,1,2].some(i=>typeof frame.pbc?.[i]!=='boolean' ||
         frame.pbcKnown?.[i]===false || (frame.lammps && frame.pbcKnown?.[i]!==true)));
     return {frame:result,indices,ids:indices.map(i=>atoms[i].id??null),moved,fixed,pbc,contacts,cutoff,
-        start,unit,split,uncertain,outside,needsFixed:fixed.length>0,
+        start,unit,delta,split,uncertain,outside,needsFixed:fixed.length>0,
         needsRisk:split || uncertain || !contacts.complete || contacts.count>0 || Boolean(contacts.self)};
 }

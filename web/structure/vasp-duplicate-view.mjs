@@ -84,8 +84,8 @@ export function vaspDuplicateReview(doc,api,entries,signal,approve,send){
     signal.addEventListener('abort',stop,{once:true});
     folder.oninput=extra.oninput=edit;
     panel.append(el('h3','',tr('VASP 重复计算核对','VASP duplicate check')),
-        note(tr('只比较本次目录的 INCAR、POSCAR、KPOINTS、POTCAR、声明的输入与依赖产物、识别到的续算文件（SHA-256）。不核实脚本、环境或旧作业结果。提示不会跳过或提交任务。',
-            'SHA-256 for INCAR, POSCAR, KPOINTS, POTCAR, declared inputs, prerequisite products and recognized restart files in these folders only. Scripts, environment and past outcomes are not compared. No automatic skip or submission.')),
+        note(tr('按 SHA-256 比较 INCAR、POSCAR、POTCAR、KPOINTS（可用 KSPACING 替代）、声明输入、依赖产物及已识别的续算文件。仅核对字节，不判断内容可用性、脚本、环境或旧结果。不会自动跳过或提交。',
+            'Compare SHA-256 for INCAR, POSCAR, POTCAR, KPOINTS (or KSPACING in INCAR), declared inputs, prerequisites and recognized restart files. Byte checks do not verify usability, scripts, environment or prior results. No automatic skip or submission.')),
         summary,results,box);
     edit();
     return {panel,dispose(){stop();signal.removeEventListener('abort',stop);}};

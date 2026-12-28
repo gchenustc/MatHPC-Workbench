@@ -129,13 +129,26 @@ test('CP2K input lab · WSL, real isolated engine', {skip:process.env.RDT_CP2K_L
     ['MD',md.replace('CUTOFF [Ry] 90','CUTOFF [Ry] 500'),'timeout',1]
   ]) await t.test('06 · '+task+' '+expected,async()=>{
     const source=await draft(text),copy=await trialDraft(source,task,task==='MD' && expected==='success'?2:1);
-    const a=trialOutcome(task,await probe('trial',copy,{seconds}));
+    const returned=await probe('trial',copy,{seconds}),a=trialOutcome(task,returned);
+    assert.equal(returned.expected.task,task);
+    assert.equal(returned.expected.project,'WBPROBE');
     assert.equal(stringOf(source.files),text);
-    assert.equal(a.state,expected,a.context);
+    assert.equal(a.state,expected,JSON.stringify(a.issue)+'\n'+a.context);
     if (a.state!=='success') return;
     assert.ok(a.energies.length && a.energies.every(Number.isFinite));
+    assert.deepEqual(a.identity,{task:true,project:true});
+    const other=task==='MD'?'ENERGY_FORCE':'MD';
+    const swapped=trialOutcome(other,{...returned,expected:{...returned.expected,task:other}});
+    assert.equal(swapped.state,'mismatch');
+    assert.equal(swapped.issue.reason,'task');
+    assert.ok(swapped.issue.line>0);
     if (task==='ENERGY_FORCE') assert.equal(a.forces.length,3);
     if (task==='MD') {
+      assert.equal(returned.expected.dt,.5);
+      assert.equal(returned.expected.steps,2);
+      const wrongDt=trialOutcome(task,{...returned,expected:{...returned.expected,dt:.75}});
+      assert.equal(wrongDt.state,'mismatch');
+      assert.ok(['timestep','time'].includes(wrongDt.issue.reason));
       for (const frames of [a.position,a.velocity]) {
         assert.deepEqual(frames.slice(-2).map(f=>[f.time,f.step]),[[0.5,1],[1,2]]);
         assert.deepEqual(frames.at(-1).atoms.map(a=>a.element),['O','H','H']);
@@ -227,13 +240,19 @@ test('CP2K generated project smoke tests', {skip:process.env.RDT_CP2K_LAB_WSL!==
     assert.deepEqual(r.issues,[]);
     assert.deepEqual(r.links,[[1,3]]);
     const out=await runFixture(profile,new Map([...r.files,['water.psf',psf],['water.prm',prm]]));
-    const energy=out.match(/ENERGY\| Total FORCE_EVAL \(\s*QMMM\s*\) energy \[hartree\]\s+([-+\d.Ee]+)/);
+    const energy=out.match(/^[ \t]*ENERGY\| Total FORCE_EVAL \(\s*QMMM\s*\) energy (?:\[hartree\]|\[a\.u\.\]:)[ \t]+([-+\d.Ee]+)[ \t]*$/m);
     assert.ok(energy && Number.isFinite(+energy[1]));
     assert.match(out,/SCF run converged/);
     assert.match(out,/MM ATOM:\s+3.*CHARGE:\s+0\.4000/);
-    const forces=[...out.matchAll(/^\s*FORCES\|\s+(\d+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)/gm)];
+    const current=/^[ \t]*FORCES\|\s+(\d+)[ \t]+([-+\d.Ee]+)[ \t]+([-+\d.Ee]+)[ \t]+([-+\d.Ee]+)/gm;
+    const legacy=/^[ \t]*(\d+)[ \t]+\d+[ \t]+[A-Za-z]\w*[ \t]+([-+\d.Ee]+)[ \t]+([-+\d.Ee]+)[ \t]+([-+\d.Ee]+)[ \t]*$/gm;
+    const forceBlock=out.match(/ATOMIC FORCES in \[a\.u\.\]([\s\S]*?)SUM OF ATOMIC FORCES/i);
+    const forces=forceBlock?[...forceBlock[1].matchAll(legacy)]:[...out.matchAll(current)];
     assert.deepEqual(forces.map(x=>+x[1]),[1,2,3]);
     assert.ok(forces.every(x=>x.slice(2).every(v=>Number.isFinite(+v))));
+    const observed=cp2kProbeTables(out);
+    assert.deepEqual(observed.energies,[+energy[1]]);
+    assert.deepEqual(observed.forces.map(f=>[f.id,...f.vector]),forces.map(f=>f.slice(1).map(Number)));
     t.diagnostic(axes+' QM/MM energy (Ha) '+energy[1]+'. Synthetic parameters for execution checks only.');
   });
   await t.test('28 · a single DIIS step through all replicas, not a convergence test',async()=>{

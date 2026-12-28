@@ -64,10 +64,10 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                     if(!firstElementChild.offsetWidth||lastElementChild.scrollWidth>lastElementChild.clientWidth+1)faults.push(lastElementChild.textContent);
             }
             if(document.documentElement.scrollWidth>innerWidth+1||host.scrollWidth>host.clientWidth+1)faults.push('page width');
-            if(groups.length!==4||buttons.length!==(loaded?8:17))faults.push(['actions',buttons.length]);
+            if(groups.length!==4||buttons.length!==(loaded?8:19))faults.push(['actions',buttons.length]);
             if(fixture.controls.some(n=>!n||visible(n)||!n.isConnected||document.querySelectorAll('#'+n.id).length!==1))faults.push('commands');
             if(host.querySelector('button button'))faults.push('nested controls');
-            if(en&&/[\u4e00-\u9fff]/.test([bar.innerText,...[...bar.querySelectorAll('[title],[aria-label]')].map(n=>n.title+n.getAttribute('aria-label'))].join(' ')))faults.push('mixed language');
+            if(en&&/[\u4e00-\u9fff]/.test([bar.innerText,...[...bar.querySelectorAll('[title],[aria-label]')].map(n=>n.title+n.getAttribute('aria-label'))].join(' ')))faults.push(['mixed language',[bar.innerText,...[...bar.querySelectorAll('[title],[aria-label]')].map(n=>n.title+' '+n.getAttribute('aria-label'))].filter(s=>/[一-龥]/.test(s))]);
             for(const node of buttons){
                 const b=node.getBoundingClientRect();
                 if(!b.width||b.left<0||b.right>innerWidth+1||node.scrollWidth>node.clientWidth+1||node.scrollHeight>node.clientHeight+1)
@@ -112,8 +112,8 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                         assert(state[0] && state[1],task+' '+w+' '+JSON.stringify(state));
                         if(en)assert.doesNotMatch(state[2],/[\u4e00-\u9fff]/);
                         assert.deepEqual(state[3],{
-                            structure:['localNewStructure','localOpenStructureFiles','localTrajectoryStitch','localVaspNeb'],
-                            results:['localOpenOutput','localCompareCases','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn'],
+                            structure:['localNewStructure','localOpenStructureFiles','localPotentialWorkbench','localTrajectoryStitch','localVaspNeb'],
+                            results:['localOpenOutput','localPotentialResults','localCompareCases','localOutputAudit','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn'],
                             inputs:['localGenerateCp2k','localGenerateVasp','localGenerateLammps','localEditInput','localOpenCase','localArtifactHandoff','localHandoffAudit'],
                             plots:['localImportTable','localOpenPlot','localReactionFreeEnergy']
                         }[task],task+' at '+w+'px');
@@ -259,5 +259,5 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
         assert.equal(await cdp.eval('fixture.picks.length'),before);
     }
     assert.deepEqual(cdp.errors,[]);
-    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eleven shortcuts, seven specialized tools, keys, cancel, filter, close and TXT modes passed.');
+    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, thirteen shortcuts, seven specialized tools, keys, cancel, filter, close and TXT modes passed.');
 };

@@ -46,11 +46,13 @@ export function buildCp2kNeb(start,plan,options,{type='CI-NEB',spring=.02,proces
   if (options.restartFile || options.collective?.length) throw Error('请先清除生成器里的结构续跑文件和集体约束，再生成 NEB。');
   if (knownPeriodicAxes(start).some((yes,i)=>yes!==options.periodic.includes('XYZ'[i])))
     throw Error('生成器设置的周期边界与插值端点不同，请在「体系」中统一。');
-  const base=buildCp2kInput(start,{...options,run:'ENERGY_FORCE'},{constraintBasis});
+  const replicaName=i=>'replica-'+String(i+1).padStart(2,'0')+'.xyz';
+  const base=buildCp2kInput(start,{...options,run:'ENERGY_FORCE'},{constraintBasis,
+    runFiles:[options.project+'.inp','README.txt',...Array.from({length:plan.count},(_,i)=>replicaName(i))]});
   const decimals=decimalFormatter(+options.precision);
   const files=[],replicas=[];
   for (let i=0;i<plan.count;i++) {
-    const name='replica-'+String(i+1).padStart(2,'0')+'.xyz';
+    const name=replicaName(i);
     const frame=plan.frameAt(i);
     files.push({name,text:frame.atoms.length+'\nNEB image '+(i+1)+'\n'+frame.atoms.map(atom=>
       cp2kKindLabel(atom)+' '+atom.position.map((n,j)=>decimals(n-(frame.origin?.[j] ?? 0))).join(' ')).join('\n')+'\n'});

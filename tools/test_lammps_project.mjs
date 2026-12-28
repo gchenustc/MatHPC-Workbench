@@ -1,9 +1,10 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
+import {runLammps} from './lammps-test-runner.mjs';
 import {buildLammpsProject as build,lammpsDefaults,lammpsJobs,lammpsTypeHints} from '../web/structure/lammps-project.mjs';
 import {createThermoParser,parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
@@ -82,6 +83,56 @@ test('checkpoint workflow restores state, never embeds a binary or reinitializes
     assert.match(next,/fix integrate all npt temp 1.2 1.2 0.5 iso 1 1 5/);
     assert.match(next,/trajectory\.continue\.lammpstrj/);
     assert.equal(p.files.some(f=>f.name.startsWith('restart.')),false);
+});
+
+const sampling={dump:1,rdfEnabled:true,rdfEvery:1,rdfRepeat:2,rdfFrequency:2,
+    msdEnabled:true,msdEvery:1,vacfEnabled:true,vacfEvery:1};
+const continuationOutputs=['restart.continued','trajectory.continue.lammpstrj',
+    'rdf.continue.dat','msd.continue.dat','vacf.continue.dat'];
+
+test('single-job continuation checks the original checkpoint before reconfiguration or output',()=>{
+    for(const [version,probe,clock] of [['',false,false],['7Apr2021',false,false],['8Apr2021',true,false],
+        ['22Jun2022',true,false],['23Jun2022',true,true],['30Sep2026',true,true]]){
+        for(const [units,job,dt] of [['lj','nve',.002],['metal','nvt',.0001],['real','npt',.1]]){
+            const settings={units,job,version,dt:String(dt),steps:'7',restart:3,...sampling};
+            const {files,outputSchedule:s,script}=build(sample(units),settings);
+            assert.match(script,new RegExp('^units '+units+'$','m'));
+            assert.deepEqual(script.match(/^(?:run|timestep|reset_timestep) .*$/gm),['timestep '+dt,'run 7']);
+            assert.deepEqual([s.resumeStep,s.resumeDt,s.resumeTime,s.resumeFileProbe,s.resumeClock],[7,dt,7*dt,probe,clock]);
+            assert.deepEqual(s.resumeFiles,continuationOutputs);
+            const next=files.find(f=>f.name==='in.continue').text;
+            const lines=next.split('\n');
+            assert.equal(lines[1],'read_restart restart.final');
+            assert.ok(lines[2].startsWith('if "$(step) != 7 || $(atoms) != 8"'));
+            if(clock){
+                assert.ok(lines[3].includes('$(abs(time-'+7*dt+'))'));
+                assert.ok(lines[3].includes('$(abs(dt-'+dt+'))'));
+            }else assert.doesNotMatch(next,/clock mismatch|\$\((abs\()?(time|dt)\b/);
+            const probes=[...next.matchAll(/is_file\(([^)]+)\)/g)].map(m=>m[1]);
+            assert.deepEqual(probes,probe?continuationOutputs:[]);
+            for(const line of lines.slice(2,3+Number(clock)+probes.length))assert.match(line,/^if .*"quit 1"$/);
+            const checklist=files.at(-1).text;
+            assert.equal(checklist.includes('dt in native units'),clock);
+            assert.equal(checklist.includes('readable files: '+continuationOutputs.join(', ')),probe);
+            assert.match(checklist,/Back up restart\.step\.\*/);
+        }
+    }
+});
+
+test('only active continuation outputs are guarded and unrelated jobs stay unchanged',()=>{
+    for(const job of ['run0','minimize']){
+        const settings={...lj,job};
+        assert.deepEqual(build(sample(),{...settings,...sampling,restart:4}),build(sample(),settings));
+    }
+    const options={...lj,job:'nve'};
+    const plain=build(sample(),options);
+    assert.equal(plain.outputSchedule.resumeFiles,undefined);
+    assert.doesNotMatch(plain.files.at(-1).text,/Continuation checks/);
+    for(const [i,key] of ['dump','rdfEnabled','msdEnabled','vacfEnabled'].entries()){
+        const p=build(sample(),{...options,restart:4,[key]:sampling[key]});
+        assert.equal(p.data,plain.data);
+        assert.deepEqual(p.outputSchedule.resumeFiles,[continuationOutputs[0],continuationOutputs[i+1]]);
+    }
 });
 
 test('complete Velocities are kept, explicit creation omits the old section, partial sets block',()=>{
@@ -270,7 +321,9 @@ test('legacy fields, runtime files and opt-in columns stay synchronized across a
     assert.deepEqual(base.outputSchedule,{
         thermo:3,dump:7,restart:13,thermoColumns:legacyThermo.split(' '),dumpColumns:legacyDump.split(' '),
         dumpFiles:['trajectory.lammpstrj','trajectory.continue.lammpstrj'],
-        restartFiles:['restart.step.*','restart.final','restart.continued']
+        restartFiles:['restart.step.*','restart.final','restart.continued'],
+        resumeStep:11,resumeDt:.005,resumeTime:.055,resumeClock:true,resumeFileProbe:true,
+        resumeFiles:['restart.continued','trajectory.continue.lammpstrj']
     });
     assert.ok(base.script.includes('trajectory.lammpstrj '+legacyDump+'\n'));
     assert.ok(base.script.includes('thermo_style custom '+legacyThermo+'\n'));
@@ -402,22 +455,89 @@ test('only a complete system block gives a standalone restart log units and dime
 });
 
 // Optional real engine checks. Supply an absolute path to a trusted local
-// executable. Potential files are resolved by LAMMPS_POTENTIALS, never bundled.
+// executable or use RDT_LMP_WSL=1 for lmp-latest on Windows. For the optional
+// many-body cases set LAMMPS_POTENTIALS to the engine's own potentials directory
+// (a Linux path under WSL). No potential files are bundled.
 // No GUI, MPI launcher, scheduler, network or private production data required.
 const executable=process.env.RDT_LMP_EXE;
+const wsl=!executable&&process.platform==='win32'&&process.env.RDT_LMP_WSL==='1';
+const potentialDir=process.env.LAMMPS_POTENTIALS;
+
+// This fixture needs a recent lmp-latest for "reset_timestep ... time".
+// Make genuine variant binaries, changing a single checkpoint property at a time.
+test('WSL LAMMPS: in.continue accepts its checkpoint once and preserves earlier results on refusal',{skip:!wsl},t=>{
+    const root=mkdtempSync(join(tmpdir(),'mathpc-single-'));
+    t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+    const {files}=build(sample(),{...lj,version:'30Sep2026',job:'nve',steps:7,dt:.002,restart:3,thermo:1,...sampling});
+    const run=(cwd,name,reason)=>{
+        const {status,stdout,stderr,error}=runLammps(['-in',name,'-log','none'],{cwd,encoding:'utf8',timeout:30000});
+        const context=[name,error,stderr,stdout].join('\n');
+        assert.equal(status,reason?1:0,context);
+        if(reason){
+            assert.ok(stdout.includes(reason),context);
+            assert.doesNotMatch(stdout,/Loop time|ERROR:/);
+            t.diagnostic(stdout.split('\n').find(line=>line.includes(reason)));
+        }
+        return stdout;
+    };
+    const main=mkdtempSync(join(root,'main-'));
+    for(const {name,text} of files)writeFileSync(join(main,name),text);
+    const log=run(main,'in.workbench');
+    t.diagnostic(log.split('\n')[0]);
+    const steps=text=>parseLammpsThermo(text).segments[0].rows.map(r=>r.step);
+    assert.deepEqual(steps(log),[0,1,2,3,4,5,6,7]);
+    const variant=['read_restart restart.final','timestep 0.004','write_restart changed-dt',
+        'timestep 0.002','reset_timestep 7 time 0.4','write_restart changed-time',
+        'reset_timestep 6 time 0.014','write_restart changed-step',
+        'reset_timestep 7 time 0.014','group drop id 8','delete_atoms group drop','write_restart changed-atoms'];
+    writeFileSync(join(main,'in.variants'),variant.join('\n')+'\n');
+    run(main,'in.variants');
+    const snapshot=cwd=>Object.fromEntries(readdirSync(cwd).map(name=>[name,readFileSync(join(cwd,name))]));
+    const refuse=(checkpoint,prior,reason)=>{
+        const cwd=mkdtempSync(join(root,'negative-'));
+        writeFileSync(join(cwd,'restart.final'),readFileSync(join(main,checkpoint)));
+        writeFileSync(join(cwd,'in.continue'),readFileSync(join(main,'in.continue')));
+        for(const name of prior)writeFileSync(join(cwd,name),'existing '+name+'\n');
+        const before=snapshot(cwd);
+        const output=run(cwd,'in.continue',reason);
+        assert.deepEqual(snapshot(cwd),before);
+        return output;
+    };
+    for(const key of ['step','atoms','time','dt']){
+        const clock=key==='time'||key==='dt';
+        const log=refuse('changed-'+key,continuationOutputs,'MatHPC checkpoint '+(clock?'clock ':'')+'mismatch');
+        if(clock){
+            const observed=/found time (\S+) and dt (\S+)\./.exec(log);
+            assert.deepEqual(observed?.slice(1).map(Number),key==='dt'?[.014,.004]:[.4,.002]);
+        }else assert.ok(log.includes(key==='step'?'found step 6 and 8 atoms':'found step 7 and 7 atoms'));
+    }
+    for(const name of continuationOutputs)refuse('restart.final',[name],'MatHPC output exists. Move '+name);
+    assert.deepEqual(steps(run(main,'in.continue')),[7,8,9,10,11,12,13,14]);
+    const saved=snapshot(main);
+    for(const name of continuationOutputs)assert.ok(saved[name]?.length,name);
+    run(main,'in.continue','MatHPC output exists. Move restart.continued');
+    assert.deepEqual(snapshot(main),saved);
+});
+
 function smoke(p){
     const cwd=mkdtempSync(join(tmpdir(),'mathpc-lmp-'));
     try{
         for(const {name,text} of p.files)writeFileSync(join(cwd,name),text);
         for(const {name} of p.files.filter(f=>f.name.startsWith('in.'))){
-            const result=spawnSync(executable,['-in',name,'-log','none'],{cwd,encoding:'utf8',timeout:30000});
+            const args=['-in',name,'-log','none'];
+            if(wsl)args.unshift('--cd',cwd,'-e','env','OMP_NUM_THREADS=1',
+                ...(potentialDir?['LAMMPS_POTENTIALS='+potentialDir]:[]),'lmp-latest');
+            const result=spawnSync(wsl?'wsl.exe':executable,args,{cwd,encoding:'utf8',timeout:30000,windowsHide:true});
             assert.equal(result.status,0,[name,result.error,result.stdout,result.stderr].filter(Boolean).join('\n'));
             assert.match(result.stdout,/Loop time|Minimization stats/);
         }
-    }finally{rmSync(cwd,{recursive:true,force:true});}
+    }finally{
+        // On Windows the WSL process can briefly retain the working directory after exit.
+        rmSync(cwd,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+    }
 }
 
-test('optional LAMMPS: run synthetic jobs, checkpoints, sparse IDs, labels, and charged bonds',{skip:!executable},()=>{
+test('optional LAMMPS: run synthetic jobs, checkpoints, sparse IDs, labels, and charged bonds',{skip:!(executable||wsl)},()=>{
     for(const job of lammpsJobs)smoke(build(sample(),{...lj,job,steps:6,dump:3,restart:3}));
     smoke(build(sample(),{...lj,job:'npt',steps:7,thermo:3,dump:2,restart:4,dumpCoords:'unwrapped',
         dumpVelocity:false,dumpForce:true,thermoCell:true,thermoPressureTensor:true}));
@@ -432,7 +552,7 @@ test('optional LAMMPS: run synthetic jobs, checkpoints, sparse IDs, labels, and 
     smoke(build(molecule(),{...harmonic,job:'nvt',dt:.01,steps:4,restart:2}));
 });
 test('optional LAMMPS: stock EAM, Tersoff and SW files, including binary continuation',
-    {skip:!(executable&&process.env.LAMMPS_POTENTIALS)},()=>{
+    {skip:!((executable||wsl)&&potentialDir)},()=>{
         for(const args of potentials){
             const [f,c]=manyBodyCase(args);
             smoke(build(f,{...c,job:'nve',steps:4,restart:2}));

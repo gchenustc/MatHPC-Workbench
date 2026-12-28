@@ -3,8 +3,9 @@
 // reaction assignments. All internal frame indices are zero-based.
 import {nearestImageSolver,sub,isAngstrom,insideDistanceBand} from './periodic-distance.mjs';
 import {knownPeriodicAxes} from './geometry-edit.mjs';
-import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,scaledTime,sampleInterval,sustainedSince,stepTimeAxis} from './trajectory-clock.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
+import {createDistanceKernel,tryDistanceKernel,distanceMetric,bandCapacity,classifyChunk} from './trajectory-kernel.mjs';
 
 const finite=Number.isFinite;
 const idPattern=/^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,79}$/;
@@ -20,6 +21,7 @@ const errors={
     geometry:['无法求得可靠距离。请检查晶胞和原子坐标。','Unreliable distance. Check the cell and atom coordinates.'],
     time:['缺少连续可核实的物理时间。请核对单位或明确改用步号、帧间隔。','No consistent verified clock. Check units or explicitly use steps or frame intervals.'],
     step:['需要原始步号及正的 fs/step。','Recorded steps and positive fs/step are required.'],
+    precision:['步号跨度过大，无法区分相邻时间。请缩小帧范围。','Adjacent times cannot be distinguished across this many steps. Shorten the frame range.'],
     limit:['扫描量过大。请缩短帧范围或限定邻居 ID。','Scan too large. Shorten the frame range or specify neighbor IDs.']
 };
 function fail(key,index){
@@ -41,26 +43,38 @@ function normalize(s) {
         periodic:s.periodic===true,assumeOrder:s.assumeOrder===true};
 }
 
+// Keep the original ID order for output. Rows may move, including rows not
+// selected as neighbors. Verify every identity before using any distance.
 function identify(frame,index,s,identity) {
     const byId=frame.explicitIds===true;
     if (!byId&&!s.assumeOrder) fail('ids',index);
     if (identity&&(byId!==identity.byId||frame.atoms.length!==identity.keys.size)) fail('identity',index);
-    const atoms=new Map(), keys=identity?.keys??new Map();
-    for (const [i,atom] of frame.atoms.entries()) {
-        const id=byId ? String(atom.id??'') : String(i+1);
-        if (!idPattern.test(id)||atoms.has(id)||typeof atom.id==='number'&&!Number.isSafeInteger(atom.id)) fail('ids',index);
-        const key=JSON.stringify([atom.element,atom.type,atom.label]);
-        if (identity&&keys.get(id)!==key) fail('identity',index);
-        if (!identity) keys.set(id,key);
-        atoms.set(id,atom);
+    const keys=identity?.keys??new Map(),order=identity?.order??[];
+    for (let i=0;i<frame.atoms.length;i++) {
+        const atom=frame.atoms[i],token=byId?atom.id:i+1;
+        if(typeof atom.id==='number'&&!Number.isSafeInteger(atom.id))fail('ids',index);
+        let item=order[i];
+        if (!identity || item.token!==token) {
+            const id=String(token??'');
+            if(!idPattern.test(id))fail('ids',index);
+            item=keys.get(id);
+            if(!identity){
+                if(item)fail('ids',index);
+                item={id,token,element:atom.element,type:atom.type,label:atom.label};
+                keys.set(id,item);order.push(item);
+            }else if(!item)fail('identity',index);
+        }
+        if(item.seen===index)fail('ids',index);
+        if((item.element??null)!==(atom.element??null)||(item.type??null)!==(atom.type??null)||
+            (item.label??null)!==(atom.label??null))fail('identity',index);
+        item.seen=index;item.position=atom.position;
     }
-    if (!identity) {
-        const ids=s.ids.length ? s.ids : [...atoms].filter(([id,atom])=>
-            id!==s.center && atom.element?.toLowerCase()===s.element.toLowerCase()).map(([id])=>id);
-        if (!atoms.has(s.center)||!ids.length||ids.some(id=>!atoms.has(id))) fail('missing',index);
-        identity={keys,byId,ids};
-    }
-    return {identity,atoms};
+    if(identity)return identity;
+    const element=s.element.toLowerCase();
+    const ids=s.ids.length ? s.ids : order.filter(atom=>
+        atom.id!==s.center && atom.element?.toLowerCase()===element).map(atom=>atom.id);
+    if (!keys.has(s.center)||!ids.length||ids.some(id=>!keys.has(id))) fail('missing',index);
+    return {keys,order,byId,ids,center:keys.get(s.center),neighbors:ids.map(id=>keys.get(id))};
 }
 
 // A sample between thresholds leaves established membership unchanged, but
@@ -71,16 +85,18 @@ function tracker(segment,s,record) {
     function interval(id,site,end,right) {
         const {start,left}=site;
         record();
-        segment.intervals.push({id,start,end,left,right,duration:end.time-start.time});
+        segment.intervals.push({id,start,end,left,right,duration:sampleInterval(start,end,s.dt)});
     }
     function finishAttempt(site,status,last) {
         const item=site.pending;
         item.status=status;item.end=last;
         site.pending=undefined;
     }
-    function sample(id,distance,row,previous) {
-        const state=insideDistanceBand(distance,s.inner,s.outer);
-        let site=sites.get(id);
+    function sample(atom,band,row,previous,measure) {
+        const id=atom.id;
+        let site=sites.get(id),distance;
+        const state=band===3 ? insideDistanceBand(distance=measure(atom),s.inner,s.outer) :
+            band===2 ? undefined : band===1;
         if (!site) {
             if (state===undefined) return; // no prior state to carry through the gap
             sites.set(id,{inside:state,start:row,left:true});
@@ -94,17 +110,22 @@ function tracker(segment,s,record) {
         }
         if (!site.pending) {
             record();
-            site.pending={id,action:state?'in':'out',start:row,distance};
+            // Every first crossing retains a measured distance, including
+            // brief and pending visits. Never export a filter bound.
+            site.pending={id,action:state?'in':'out',start:row,distance:distance??measure(atom)};
             segment.events.push(site.pending);
         }
         const onset=site.pending.start;
-        if (!reachedDwell(onset.time,row.time,s.dwell)) return;
+        if (!sustainedSince(onset,row,s.dwell,s.dt)) return;
         finishAttempt(site,'confirmed',row);
         if (!state) interval(id,site,onset,false);
         onset.delta+=state ? 1 : -1;
         site.start=onset;site.left=false;site.inside=state;
     }
     function finish(last) {
+        const axis=stepTimeAxis(segment.rows,s.dt);
+        if (axis==='ambiguous') fail('precision',last.index);
+        segment.elapsed=axis==='elapsed';
         for (const [id,site] of sites) {
             if (site.pending) finishAttempt(site,'pending',last);
             if (site.inside) interval(id,site,last,true);
@@ -131,8 +152,9 @@ function tracker(segment,s,record) {
     return {sample,finish};
 }
 
-export async function scanSolventShell(read,settings,{signal,onProgress,segments=[]}={}) {
-    const s=normalize(settings), runs=[],boundary=scanRunBoundaries(segments,s.start,s.end);
+export async function scanSolventShell(read,settings,{signal,onProgress,segments=[],loadKernel=createDistanceKernel}={}) {
+    const s=normalize(settings), runs=[],boundary=scanRunBoundaries(segments,s.start,s.end,{stepClock:s.clock==='step'});
+    let kernel,attempted=false,classified=0,total=0;
     let previous,run,sites,identity,axes,origin,work=0,records=0,yieldAt=performance.now()+25;
     const record=()=>{if (++records>100000) fail('limit');};
     for (let index=s.start;index<=s.end;index++) {
@@ -140,10 +162,9 @@ export async function scanSolventShell(read,settings,{signal,onProgress,segments
         signal?.throwIfAborted();
         if (!isAngstrom(frame)) fail('unit',index);
         if ((work+=frame.atoms.length)>25000000 || frame.atoms.length>250000) fail('limit',index);
-        const mapped=identify(frame,index,s,identity);
-        identity=mapped.identity;
-        const {raw,step,fs,origin:clock}=trajectoryClock(frame);
-        const time=s.clock==='recorded' ? fs : s.clock==='step' ? s.dt*step : index+1;
+        identity=identify(frame,index,s,identity);
+        const {raw,step,fs,style,origin:clock}=trajectoryClock(frame);
+        const time=s.clock==='recorded' ? fs : s.clock==='step' ? scaledTime(step,s.dt) : index+1;
         if (s.clock==='step'&&(!Number.isSafeInteger(step)||!finite(time))) fail('step',index);
         if (!finite(time) || s.clock==='recorded'&&origin&&clock!==origin) fail('time',index);
         origin=clock;
@@ -152,7 +173,7 @@ export async function scanSolventShell(read,settings,{signal,onProgress,segments
             axes?.some((v,i)=>v!==periodic[i]))) fail('pbc',index);
         axes=periodic;
         const sourceSegment=frame.segmentId??frame.segment;
-        const row={index,step,time,raw,sourceSegment,identified:0,delta:0};
+        const row={index,step,time,raw,style,sourceSegment,identified:0,delta:0};
         const reset=boundary(row,clock);
         if (reset) {
             if (runs.length>=1000) fail('limit',index);
@@ -160,22 +181,46 @@ export async function scanSolventShell(read,settings,{signal,onProgress,segments
             run={id:runs.length+1,reason:reset,neighbors:identity.ids.length,rows:[],events:[],intervals:[]};
             runs.push(run);sites=tracker(run,s,record);
         }
-        const solve=nearestImageSolver(frame.cell,axes);
-        const center=mapped.atoms.get(s.center).position;
-        for (const id of identity.ids) {
-            const distance=solve(sub(mapped.atoms.get(id).position,center))?.length;
+        const center=identity.center.position,neighbors=identity.neighbors;
+        let solve;
+        const measure=atom=>{
+            solve??=nearestImageSolver(frame.cell,axes);
+            const distance=solve(sub(atom.position,center))?.length;
             if (!finite(distance)) fail('geometry',index);
-            sites.sample(id,distance,row,previous);
+            return distance;
+        };
+        const metric=loadKernel && neighbors.length>=64 && Array.isArray(center) && center.length===3 &&
+            center.every(finite) && distanceMetric(frame.cell,axes,s.outer);
+        if(metric&&!attempted){
+            attempted=true;
+            kernel=await tryDistanceKernel(loadKernel,signal);
+        }
+        const batch=bandCapacity(kernel,metric);
+        total+=neighbors.length;
+        for(let k=0;k<neighbors.length;){
+            const n=Math.min(batch||neighbors.length,neighbors.length-k);
+            let bands;
+            if(batch&&kernel){
+                try{
+                    if(classifyChunk(kernel,neighbors,k,n,center,metric,s.inner,s.outer))bands=kernel.bands;
+                }catch{kernel=undefined;} // fallback before this chunk changes any site
+            }
+            for(let j=0;j<n;j++){
+                const band=bands?bands[j]:3;
+                if(band!==3)classified++;
+                sites.sample(neighbors[k+j],band,row,previous,measure);
+            }
+            k+=n;
         }
         run.rows.push(row);previous=row;
         if (performance.now()>=yieldAt||index===s.end) {
             onProgress?.(index-s.start+1,s.end-s.start+1);
-            await new Promise(resolve=>setTimeout(resolve,0));yieldAt=performance.now()+25;
+            if(index<s.end){await new Promise(resolve=>setTimeout(resolve,0));yieldAt=performance.now()+25;}
         }
     }
     signal?.throwIfAborted();
     sites.finish(previous);
-    return {settings:s,runs,byId:identity.byId,ids:identity.ids,axes,
+    return {settings:s,runs,byId:identity.byId,ids:identity.ids,axes,distances:{classified,total},
         unit:s.clock==='frame'?'frame_intervals':'fs',clock:s.clock==='recorded'?origin:s.clock};
 }
 
@@ -188,14 +233,14 @@ export function shellDat(result,run) {
         '# inner_A='+s.inner+' outer_A='+s.outer+' dwell='+s.dwell+' '+unit+
         ' metric='+(s.periodic?'MIC':'direct')+' axes='+result.axes.map(Number).join(''),
         '# clock='+result.clock+(s.clock==='step'?' fs_per_step='+s.dt:'')+' segment='+run.id+' start_reason='+run.reason+
-        ' selected_frames='+(s.start+1)+'..'+(s.end+1),
+        (run.elapsed?' origin_step='+run.rows[0].step:'')+' selected_frames='+(s.start+1)+'..'+(s.end+1),
         '# Confirmed at sustained threshold; same-onset in/out groups only. Times measured between samples.',
         '# mean_complete_only='+(run.mean??'NA')+' '+unit+' n='+run.complete];
     function table(header,items,values) {
         lines.push('',header);
         for (const item of items) lines.push(values(item).join('\t'));
     }
-    const t=s.clock==='frame'?'frame':'time_fs';
+    const t=s.clock==='frame'?'frame':run.elapsed?'elapsed_fs':'time_fs';
     table('frame_1based\traw_step\t'+t+'\tshell_count\tundecided',run.rows,
         r=>[r.index+1,r.step,r.time,r.count,r.unknown]);
     table('status\taction\tneighbor\tfirst_frame\tconfirmed_or_last_frame\tfirst_'+t+'\tconfirmed_or_last_'+t+'\tfirst_distance_A',

@@ -133,7 +133,8 @@ module.exports=async({cdp,f,wait,nav,assert,click,sid})=>{
             assert.ok(unknown.some(t=>t.includes('/fixture/step2')&&t.includes('WAVECAR')));
             for(const id of ['bands','phonon','step1'])assert.ok(different.join(' ').includes(folder+'/'+id));
         };
-        await click('.rs-open-flow');await seen('.sc-flow');
+        assert.equal(await cdp.eval('!!document.querySelector(".rs-open-flow")'),false);
+        await cdp.eval('openWorkflow(serverId,path).then(()=>true)');await seen('.sc-flow');
         // Make independent ready nodes with actual controls, not saved receipts.
         for(const [id,dep] of [['static','relax'],['bands','static'],['dos','static'],['phonon','relax']]){
             await tap('flow-step-'+id);await tap('flow-need-'+dep);

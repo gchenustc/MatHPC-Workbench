@@ -156,7 +156,8 @@ export function repairAdvice(p,log='',profile) {
   }
   if(/(?:RESTART|WFN|WAVEFUNCTION).*(?:MISSING|NO SUCH|CANNOT|FAILED|NOT FOUND)|(?:NOT FOUND|CANNOT OPEN|NO SUCH).*(?:WFN|RESTART)/i.test(text)&&scf){
     push(['从原子初猜重新开始','Restart from atomic guess'],['清除波函数引用，核对磁态和几何来源。','Remove WFN references and check the spin and geometry sources.'],
-      [one(scf,'SCF_GUESS'),one(scf.parent,'WFN_RESTART_FILE_NAME')],()=>plan(p).set(scf,'SCF_GUESS','ATOMIC').set(scf.parent,'WFN_RESTART_FILE_NAME',null).finish(),40,true);
+      [one(scf,'SCF_GUESS'),one(scf.parent,'WFN_RESTART_FILE_NAME','RESTART_FILE_NAME')],
+      ()=>plan(p).set(scf,'SCF_GUESS','ATOMIC').set(scf.parent,'WFN_RESTART_FILE_NAME',null,['RESTART_FILE_NAME']).finish(),40,true);
   }
   for(const [rx,route,zh,en] of [
     [/BASIS|POTENTIAL|GTH|D3\.DAT/i,14,'查找库文件和元素条目','Verify library entries'],

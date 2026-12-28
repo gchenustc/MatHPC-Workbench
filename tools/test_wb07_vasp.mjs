@@ -120,7 +120,14 @@ test('Electronic seeds distinguish required inputs from outputs; no restart file
         assert.equal(/Provide a compatible WAVECAR/.test(check(p)),i>0);
         assert.deepEqual(en(p).exported,['INCAR','KPOINTS','POSCAR','POTCAR.spec','CHECKLIST.txt']);
     }
-    assert.match(en(build({restart:'charge',additional:'METAGGA=SCAN'})).needs.join(' '),/TAUCAR/);
+    for(const version of ['5.4.4','6.5.0']){
+        const needs=en(build({version,restart:'charge',additional:'METAGGA=SCAN'})).needs.join(' ');
+        assert.doesNotMatch(needs,/TAUCAR/);
+    }
+    for(const version of ['6.6.0','6.6.1']){
+        const needs=en(build({version,restart:'charge',additional:'METAGGA=SCAN'})).needs.join(' ');
+        assert.match(needs,/TAUCAR · Optional seed\./);
+    }
     deny({restart:'basis'},'invalidOption');
     deny({restart:'both',job:'bands'},'invalidOption');
     deny({restart:'both',job:'nvt'},'invalidOption');

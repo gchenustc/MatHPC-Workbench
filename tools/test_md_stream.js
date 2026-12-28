@@ -25,13 +25,14 @@ test('XYZ streaming random access, complete-tail policy and warnings', async () 
 
 test('ExtXYZ streaming frame reads preserve PBC, cell and IDs', async () => {
   const fixture = [
-    '2', 'Properties=species:S:1:pos:R:3:id:I:1 Lattice="4 0 0 0 5 0 0 0 6" pbc="T F T" step=19',
+    '2', 'Properties=species:S:1:pos:R:3:id:I:1 Lattice="4 0 0 0 5 0 0 0 6" pbc="T F T" step=19 time_fs=2.5',
     'Si 0 0 0 10', 'O 1 2 3 20', ''
   ].join('\n');
   const source = byteReader(fixture);
   const parsed = await openMdStream({...source, format:'extxyz'});
   assert.equal(parsed.count, 1); const frame = await parsed.getFrame(0);
   assert.equal(frame.step, 19); assert.deepEqual(frame.pbc,[true,false,true]);
+  assert.equal(frame.timeFs,2.5);assert.equal(frame.velocityUnit,undefined);
   assert.deepEqual(frame.cell,[[4,0,0],[0,5,0],[0,0,6]]);
   assert.deepEqual(frame.atoms.map(a=>a.id),[10,20]);
 });
@@ -47,6 +48,106 @@ test('LAMMPS stream retains inherited UNITS and exact configuration IDs', async 
   assert.equal(parsed.count,2); assert.equal(parsed.lammps,true); assert.equal(parsed.findStep('20'),1);
   assert.equal((await parsed.getFrame(0)).units,'angstrom');
   assert.deepEqual((await parsed.getFrame(1)).atoms[0].position,[4,5,6]);
+});
+
+test('early and complete stream views never share mutable geometry or atom metadata', async () => {
+  const dump = [
+    'ITEM: UNITS', 'metal', 'ITEM: TIMESTEP', '20', 'ITEM: NUMBER OF ATOMS', '1',
+    'ITEM: BOX BOUNDS pp pp pp', '0 5', '0 6', '0 7',
+    'ITEM: ATOMS id element x y z ix iy iz vx vy vz fx fy fz c_extra',
+    '1 C 1 2 3 1 0 0 4 5 6 7 8 9 .12', ''
+  ].join('\n');
+  const xyz = [
+    '1', 'Properties=species:S:1:pos:R:3:id:I:1:move_mask:L:3 Lattice="5 0 0 0 6 0 0 0 7" pbc="T F T" step=20',
+    'C 1 2 3 1 T T F', ''
+  ].join('\n');
+  for (const [format, text] of [['lammps-dump', dump], ['extxyz', xyz]]) {
+    const views = [];
+    let reads = 0;
+    const bytes = byteReader(text.repeat(2), {onRead:() => reads++});
+    const final = await openMdStream({...bytes,format,indexed:view => views.push(view)});
+    const before = reads, early = views[0];
+    assert.equal(early.count, 1);
+    assert.equal(final.count, 2);
+    const frame = await early.getFrame(0);
+    const expected = structuredClone(frame);
+    const atom = frame.atoms[0];
+    atom.position[0] = 99;
+    atom.element = 'Xe';
+    for (const field of ['velocity','force','unwrappedPosition','imageFlags','movable']) {
+      if (atom[field]) atom[field][0] = 99;
+    }
+    frame.pbc[0] = false;
+    frame.cell[0][0] = 99;
+    frame.origin[0] = 99;
+    frame.warnings.push('test');
+    if (frame.lammpsProperties) frame.lammpsProperties[0] = 'changed';
+    if (early.dumpColumns) early.dumpColumns[0] = 'changed';
+    assert.deepEqual(await final.getFrame(0), expected);
+    assert.deepEqual(await early.getFrame(0), expected);
+    assert.equal(reads, before, 'the first frame stays available without a second byte read');
+    if (format === 'lammps-dump') {
+      assert.equal(final.dumpColumns[0], 'id');
+      assert.deepEqual((await final.getFrame(0, {dumpFields:['c_extra']})).atoms[0].dumpValues, [.12]);
+    }
+  }
+});
+
+test('step lookup respects a partial index and invalid frame numbers do not throw', async () => {
+  const xyz = '1\nstep=10\nC 0 0 0\n1\nstep=20\nC 1 0 0\n';
+  let first;
+  const source = await openMdStream({...byteReader(xyz),format:'xyz',indexed:view => first ??= view});
+  assert.equal(first.stepAt(0), 10);
+  assert.equal(first.stepAt(1), undefined);
+  assert.equal(source.stepAt(1), 20);
+  for (const index of [-1, .5, 2, Infinity, NaN]) {
+    assert.equal(source.stepAt(index), undefined);
+    await assert.rejects(source.getFrame(index), RangeError);
+  }
+});
+
+test('a stream reread validates changed rows at their original lines even with inherited units', async () => {
+  const block = [
+    'ITEM: TIMESTEP', '10', 'ITEM: NUMBER OF ATOMS', '2',
+    'ITEM: BOX BOUNDS pp pp pp', '0 4', '0 4', '0 4',
+    'ITEM: ATOMS id type xs ys zs ix iy iz vx vy vz c_val',
+    '2 1 .5 .25 .0 1 0 0 1D-2 0 0 3.5',
+    '1 1 .2 .25 .5 0 0 0 2D-2 0 0 8.0', ''
+  ].join('\r\n');
+  const text = 'ITEM: UNITS\r\nmetal\r\n' + block + block;
+  let bytes = Buffer.from(text);
+  const src = await openMdStream({size:bytes.length,format:'lammps-dump',read:async (offset,n) => bytes.subarray(offset,offset+n)});
+  const options = {dumpFields:['c_val','vx','unknown']};
+  const frame = await src.getFrame(1, options);
+  assert.equal(frame.sourceUnits, 'metal');
+  assert.deepEqual(frame.atoms.map(a => a.id), [1,2]);
+  assert.deepEqual(frame.atoms[0].dumpValues, [8,.02,NaN]);
+  assert.deepEqual(frame.atoms[1].unwrappedPosition, [6,1,0]);
+  frame.atoms[1].velocity[0] = 100;
+  assert.deepEqual((await src.getFrame(1)).atoms[1].velocity, [.01,0,0]);
+  for (const [from, to, error] of [
+    ['1 1 .2', '2 1 .2', /Line 24: Duplicate atom ID 2/],
+    ['1 1 .2', '1 1 -x', /Line 24: Invalid position/],
+    ['1D-2', '1D--', /Line 23: Invalid velocity/]
+  ]) {
+    bytes = Buffer.from(text.slice(0, -block.length) + block.replace(from, to));
+    await assert.rejects(src.getFrame(1, options), error);
+  }
+  bytes = Buffer.from(text);
+  assert.deepEqual((await src.getFrame(1)).atoms[1].position, [2,1,0]);
+});
+
+test('a replaced XYZ range cannot masquerade as a single frame by appending a partial or second frame', async () => {
+  const first = '1\nstart\nH 0 0 0\n';
+  const row = '1\nstep=5\nHe 1 2 3\n';
+  const stored = row.replace('step=5', 'step=5'.padEnd(60, ' '));
+  let bytes = Buffer.from(first + stored);
+  const src = await openMdStream({size:bytes.length,format:'xyz',read:async (offset,n) => bytes.subarray(offset,offset+n)});
+  assert.equal((await src.getFrame(1)).step, 5);
+  for (const extra of [row, '3\nmissing atoms\n']) {
+    bytes = Buffer.from(first + (row + extra).padEnd(stored.length, ' '));
+    await assert.rejects(src.getFrame(1), /Line 4: Expected exactly one complete XYZ frame/);
+  }
 });
 
 test('MD stream indexes over 24 MiB without retaining text and rereads only requested frame', async () => {

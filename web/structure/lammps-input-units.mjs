@@ -36,8 +36,8 @@ export function unitEquivalent(style,kind,value){
 export function potentialUnitGuide(style,r,tr){
     if(!Object.hasOwn(lammpsInputUnits,style))return '';
     const u=lammpsInputUnits[style];
-    if(!u.toGPa)return tr('lj 为约化单位。内置势按 Å 计算，不将试算值换成约化数值。',
-        'lj uses reduced units. The built-in potential requires Å. Results are not converted to reduced values.');
+    if(!u.toGPa)return tr('lj 为约化单位。通用势按 Å 计算，不将试算值换成约化数值。',
+        'lj uses reduced units. ML potentials require Å. Results are not converted to reduced values.');
     const energyScale=style==='real'?1.602176634e-19*6.02214076e23/4184:1;
     const fmt=x=>Number(x.toPrecision(6));
     const terms=[];

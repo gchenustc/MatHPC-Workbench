@@ -1,6 +1,7 @@
 import {sub,knownPeriodicAxes,nearestImageSolver} from './visual/bonds.mjs';
-import {trajectoryClock,scanRunBoundaries,reachedDwell,clockInterval} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,scaledTime,sampleInterval,sustainedSince,stepTimeAxis} from './trajectory-clock.mjs';
 import {coordinationImagesWithinSolver,coordinationLimit,coordinationDistanceSolver,insideDistanceBand} from './periodic-distance.mjs';
+import {createDistanceKernel,tryDistanceKernel,distanceMetric,bandCapacity,classifyChunk} from './trajectory-kernel.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {periodicAxisGuard,requireIdentityMode} from './trajectory-continuity.mjs';
 
@@ -41,7 +42,7 @@ export function eventLabel(item,tr,text) {
 
 // Dwell is measured between observations. Never carry pending states through
 // an indexed restart, equal clocks or an explicitly selected sampling gap.
-function geometryDetector({kind,jump,dwell=0,ids},events) {
+function geometryDetector({kind,jump,dwell=0,ids},events,stepDuration) {
   let stable,pending;
   return (row,last,groups)=>{
     if (row.breakBefore) stable=pending=undefined;
@@ -56,7 +57,7 @@ function geometryDetector({kind,jump,dwell=0,ids},events) {
       if (pending && (row.value-pending.base)*pending.direction<=0) pending=undefined;
       const delta=row.value-last.value;
       if (!pending && hits(delta)) pending={row,base:last.value,direction:Math.sign(delta)};
-      if (pending && reachedDwell(pending.row.time,row.time,dwell)) {
+      if (pending && sustainedSince(pending.row,row,dwell,stepDuration)) {
         const change=pending.row.value-pending.base;
         events.push({kind:change>0?'距离增大':'距离减小',detail:(+change.toPrecision(6))+' Å',
           before:pending.row.index-1,start:pending.row,confirmed:row});
@@ -67,7 +68,7 @@ function geometryDetector({kind,jump,dwell=0,ids},events) {
     const key=groups ? groups.join(';') : row.value;
     if (stable?.key===key) {pending=undefined;return;}
     if (pending?.key!==key) pending={key,groups,row};
-    if (!reachedDwell(pending.row.time,row.time,dwell)) return;
+    if (!sustainedSince(pending.row,row,dwell,stepDuration)) return;
     if (stable) {
       const item={before:pending.row.index-1,start:pending.row,confirmed:row};
       if (groups) {
@@ -84,7 +85,65 @@ function geometryDetector({kind,jump,dwell=0,ids},events) {
   };
 }
 
-export async function trajectoryEvents(read,settings,{signal,onProgress,segments=[]}={}) {
+// Distance classification is sufficient outside the cutoff. A point strictly
+// inside needs a uniqueness proof. Orthogonal cells use a diameter check;
+// tilted cells certify individual hits in the kernel. Enumerate all other
+// cases exactly, including translated self images.
+function coordinationScanner({element},limit,signal,loadKernel) {
+  const distances={classified:0,total:0},filter=element?.toLowerCase();
+  let kernel,attempted=false,searches=0;
+  const spend=()=>{
+    if (++searches>20_000_000) throw Error('配位搜索量过大，请缩小帧范围或截断半径。');
+  };
+  async function count(frame,axes,center) {
+    const neighbors=coordinationImagesWithinSolver(frame.cell,axes);
+    const sites=frame.atoms,p=center.position;
+    let total=0;
+    const hit=()=>{total++;},self=image=>{if(image.length>1e-8)total++;};
+    const metric=loadKernel && sites.length>=64 && Array.isArray(p) && p.length===3 &&
+      p.every(finite) && distanceMetric(frame.cell,axes,limit);
+    // The exact solver recovers some decimal differences that a direct
+    // subtraction loses. Widen only the *fallback* band for shifted data.
+    const guard=metric && 128*Number.EPSILON*Math.max(limit,metric.scale,Math.abs(p[0]),Math.abs(p[1]),Math.abs(p[2]));
+    const fast=metric && guard>0 && guard<limit/2;
+    const single=fast && (!metric.box || metric.box.every(side=>!side || side>2*(limit+guard)));
+    if(fast && !attempted){
+      attempted=true;
+      kernel=await tryDistanceKernel(loadKernel,signal);
+    }
+    const batch=fast && bandCapacity(kernel,metric);
+    let yieldAt=performance.now()+25;
+    for(let k=0;k<sites.length;){
+      const n=Math.min(batch||8192,sites.length-k);
+      let bands;
+      if(batch && kernel){
+        try{
+          if(classifyChunk(kernel,sites,k,n,p,metric,limit-guard,limit+guard))bands=kernel.bands;
+        }catch{kernel=undefined;}
+      }
+      for(let j=0;j<n;j++){
+        const atom=sites[k+j];
+        if(filter && atom.element?.toLowerCase()!==filter)continue;
+        distances.total++;
+        const band=bands?.[j];
+        if(band===0 || (single && band===1)){
+          distances.classified++;
+          if(band===1 && atom!==center)total++;
+        }else neighbors(atom.position,p,limit,atom===center?self:hit,spend);
+      }
+      k+=n;
+      if(k<sites.length && performance.now()>=yieldAt){
+        await new Promise(resolve=>setTimeout(resolve,0));
+        signal?.throwIfAborted();
+        yieldAt=performance.now()+25;
+      }
+    }
+    return total;
+  }
+  return {distances,count};
+}
+
+export async function trajectoryEvents(read,settings,{signal,onProgress,segments=[],loadKernel=createDistanceKernel}={}) {
   const {start,end,kind,ids,clock,dt,near,far,dwell,cutoff,element,periodic,assumeOrder,jump,minimum=2,maxGap}=settings;
   const cluster=kind==='clusters', geometric=cluster || kind==='coordination' || kind==='jump';
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || end<=start || end-start>50000)
@@ -102,11 +161,13 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     throw Error('请给出正的成键距离、较大的断键距离和有效的最短持续时间。');
   if ((kind==='coordination' || cluster) && (!finite(cutoff) || cutoff<=0)) throw Error('配位截断必须大于零。');
   if (clock==='step' && (!finite(dt) || dt<=0)) throw Error('请输入正的 fs/step。');
-  const rows=[],events=[],boundary=scanRunBoundaries(segments,start,end);
+  const stepDuration=clock==='step' ? dt : undefined;
+  const rows=[],events=[],boundary=scanRunBoundaries(segments,start,end,{stepClock:clock==='step'});
   const limit=kind==='coordination' || cluster ? coordinationLimit(cutoff) : undefined;
-  const detect=geometric && geometryDetector(settings,events);
+  const coordination=kind==='coordination' && coordinationScanner(settings,limit,signal,loadKernel);
+  const detect=geometric && geometryDetector(settings,events,stepDuration);
   const checkAxes=periodic && periodicAxisGuard();
-  let reference,identity,last,stable,pending,searches=0,yieldAt=performance.now()+25;
+  let reference,identity,last,lastClock,stable,pending,yieldAt=performance.now()+25;
   for (let index=start;index<=end;index++) {
     const frame=await scanInput(signal,()=>read(index));
     signal?.throwIfAborted();
@@ -135,15 +196,18 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     if (periodic) checkAxes(axes,index);
     if (periodic && (!frame.cell || frame.pbcKnown?.some(known=>!known) || !axes.some(Boolean)))
       throw Error('最小镜像需要已知的周期晶胞。无周期分析请选择直接距离。');
-    const closest=nearestImageSolver(frame.cell,axes);
+    const closest=!geometric && nearestImageSolver(frame.cell,axes);
     const delta=(a,b)=>closest(sub(a.position,b.position)).delta;
     const [a,b,c]=atoms;
-    const {step,raw,fs,origin}=trajectoryClock(frame);
-    const time=clock==='frame' ? index+1 : clock==='step' ? step*dt : clock==='cp2k' && frame.lammps ? undefined : fs;
+    const {step,raw,fs,origin,style}=trajectoryClock(frame);
+    const time=clock==='frame' ? index+1 : clock==='step' ? (Number.isSafeInteger(step)?scaledTime(step,dt):undefined)
+      : clock==='cp2k' && origin!=='CP2K' ? undefined : fs;
     if (!finite(time)) throw Error('第 '+(index+1)+' 帧没有所选时间信息。');
-    const row={index,step,time,raw,sourceSegment:frame.segmentId??frame.segment};
-    const gap=last && maxGap!==undefined ? (clock==='step' ? (step-last.step)*dt : clockInterval(last.time,time)) : undefined;
-    const reset=boundary(row,origin) || (gap!==undefined && gap>coordinationLimit(maxGap));
+    const row={index,step,time,raw,style,sourceSegment:frame.segmentId??frame.segment};
+    const gap=last && maxGap!==undefined ? sampleInterval(last,row,stepDuration) : undefined;
+    const reset=boundary(row,origin) || (clock==='source' && lastClock!==origin) ||
+      (gap!==undefined && gap>coordinationLimit(maxGap));
+    lastClock=origin;
     row.segment=last ? last.segment+(reset ? 1 : 0) : 1;
     if (last && reset) {stable=pending=undefined;row.breakBefore=true;}
     if (cluster) {
@@ -155,14 +219,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
       if (!finite(row.value)) throw Error('距离无效。');
       detect(row,last);
     } else if (kind==='coordination') {
-      const neighbors=coordinationImagesWithinSolver(frame.cell,axes);
-      let total=0;
-      for (const atom of frame.atoms) if (!element || atom.element?.toLowerCase()===element.toLowerCase()) {
-        neighbors(atom.position,a.position,limit,image=>{if (atom!==a || image.length>1e-8) total++;},()=>{
-          if (++searches>20_000_000) throw Error('配位搜索量过大，请缩小帧范围或截断半径。');
-        });
-      }
-      row.value=total;detect(row,last);
+      row.value=await coordination.count(frame,axes,a);detect(row,last);
     } else if (kind==='angle') {
       const left=delta(a,b),right=delta(c,b),product=Math.hypot(...left)*Math.hypot(...right);
       if (!product) throw Error('第 '+(index+1)+' 帧存在重合原子，无法计算键角。');
@@ -178,7 +235,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
       if (!state || state===stable) pending=undefined;
       else {
         if (pending?.state!==state) pending={state,row};
-        if (reachedDwell(pending.row.time,time,dwell)) {
+        if (sustainedSince(pending.row,row,dwell,stepDuration)) {
           if (stable) events.push({kind:kind==='transfer' ? state==='acceptor' ? '转移到受体' : '返回供体' :
             state==='bound' ? '成键候选' : '断键候选',before:pending.row.index-1,start:pending.row,confirmed:row});
           stable=state;pending=undefined;
@@ -188,15 +245,19 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     rows.push(row);last=row;
     if (performance.now()>=yieldAt || index===end) {
       onProgress?.(index-start+1,end-start+1);
-      await new Promise(resolve=>setTimeout(resolve,0));yieldAt=performance.now()+25;
+      if(index<end){await new Promise(resolve=>setTimeout(resolve,0));yieldAt=performance.now()+25;}
     }
   }
   signal?.throwIfAborted();
+  const axis=stepTimeAxis(rows,stepDuration);
+  if (axis==='ambiguous') throw Error('步号跨度过大，无法区分相邻时间。请缩小帧范围。');
   const criteria=[detects && 'enter_A='+near+' exit_A='+far,kind==='jump' && 'jump_A='+jump,
     limit && 'cutoff_A='+cutoff,cluster && 'min_atoms='+minimum+' value=largest_component',
     kind==='coordination' && 'neighbors='+(element || '*'),kind!=='angle' && 'dwell='+(dwell??0)+(clock==='frame'?'_intervals':'_fs'),
-    clock==='step' && 'fs_per_step='+dt,maxGap && 'max_gap_fs='+maxGap,'periodic='+!!periodic,'geometry_only'].filter(Boolean).join(' ');
-  return {rows,events,kind,clock,ids,criteria,unit:kind==='angle' ? 'degree' : kind==='coordination' || cluster ? 'count' : 'Å'};
+    clock==='step' && 'fs_per_step='+dt,axis==='elapsed' && 'origin_step=first_raw_step_of_each_segment',
+    maxGap && 'max_gap_fs='+maxGap,'periodic='+!!periodic,'geometry_only'].filter(Boolean).join(' ');
+  return {rows,events,kind,clock,ids,criteria,...(coordination && {distances:coordination.distances}),
+    elapsed:axis==='elapsed',unit:kind==='angle' ? 'degree' : kind==='coordination' || cluster ? 'count' : 'Å'};
 }
 
 // A clock value alone cannot identify a frame after a restart. Keep absolute
@@ -232,7 +293,7 @@ export function trajectoryEventDat(result) {
   const {rows,events,kind,clock,ids,unit}=result;
   const eventMap=new Map(events.map(item=>[item.start.index,item]));
   return ['# '+kind+' · atoms '+ids.join(' ')+' · clock '+clock+' · value unit '+unit+' · '+(result.criteria??''),
-    ['frame','raw_step',clock==='frame' ? 'sample_frame' : 'time_fs','value','distance_A_Angstrom','distance_B_Angstrom','event','confirmed_frame',...(kind==='clusters'?['cluster_count']:[]),'segment'].join('\t'),
+    ['frame','raw_step',clock==='frame' ? 'sample_frame' : result.elapsed?'elapsed_fs':'time_fs','value','distance_A_Angstrom','distance_B_Angstrom','event','confirmed_frame',...(kind==='clusters'?['cluster_count']:[]),'segment'].join('\t'),
     ...rows.map(row=>{const event=eventMap.get(row.index);return [row.index+1,row.step,row.time,row.value,row.distanceA,row.distanceB,
       event && eventLabel(event,(_,en)=>en,v=>v),event && event.confirmed.index+1,...(kind==='clusters'?[row.clusterCount]:[]),row.segment].join('\t');}),''].join('\n');
 }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {inputLessons,findInputLessons} from '../web/structure/input-guide.mjs';
 import {vaspExtraLessons,vaspOutputGuide} from '../web/structure/vasp-lessons.mjs';
 import {vaspDefaults,buildVaspProject} from '../web/structure/vasp-project.mjs';
+import {vaspGeneratedInventory} from '../web/structure/vasp-project-inventory.mjs';
 
 const all=[...inputLessons('vasp'),...vaspExtraLessons];
 test('VASP case studies extend the shared course without overriding existing topics',()=>{
@@ -41,6 +42,98 @@ const frame={units:'angstrom',cell:[[5,0,0],[0,5,0],[0,0,5]],origin:[0,0,0],pbc:
 const english=(_,en)=>en, chinese=zh=>zh;
 const plan=(options,tr=english)=>vaspOutputGuide(buildVaspProject(frame,options),tr);
 const rows=p=>Object.fromEntries(p.outputs);
+
+test('ISTART = 3 requires both prediction files, regardless of output switches or task',()=>{
+    for(const job of ['static','relax','cell','nve','nvt','dos','phonon','bands']){
+        for(const value of ['0','1','2','3','+03']){
+            const p=buildVaspProject(frame,{job,additional:'istart = '+value,writeWave:value==='3',path:'0 0 0 ! G\n.5 0 0 ! X'});
+            const inv=vaspGeneratedInventory(p),full=Number(value)===3;
+            const required=inv.required.map(r=>r.name);
+            assert.equal(required.includes('WAVECAR'),Number(value)>0);
+            assert.equal(required.includes('TMPCAR'),full);
+            assert.equal(required.includes('CHGCAR'),job==='bands');
+            assert.equal(inv.expected.some(r=>r.name==='TMPCAR'),false);
+            assert.ok(!p.files.some(f=>['WAVECAR','TMPCAR'].includes(f.name)));
+            const checklist=p.files.find(f=>f.name==='CHECKLIST.txt').text;
+            assert.equal(checklist.includes('TMPCAR'),full);
+            if(full)assert.match(checklist,/ISTART = 3.*WAVECAR.*TMPCAR.*stop/i);
+            for(const tr of [english,chinese]){
+                const {needs}=vaspOutputGuide(p,tr);
+                assert.equal(needs.some(s=>s.includes('TMPCAR')),full);
+                if(full)assert.match(needs.join('\n'),tr===english?/WAVECAR.*TMPCAR.*stop/i:/WAVECAR.*TMPCAR.*中止/);
+            }
+        }
+    }
+});
+
+test('Manual LPARD survives as postprocessing only, never as an ionic run or a separate workflow',()=>{
+    const additional='lpard = .True. ! postprocessing\nIBAND = 4\nLSEPB = .FALSE.';
+    for(const job of ['relax','cell','nve','nvt','dos','bands','phonon']){
+        const opts={job,path:'0 0 0 ! G\n.5 0 0 ! X'};
+        assert.throws(()=>buildVaspProject(frame,{...opts,additional}),e=>e.field==='extra'&&e.subject==='LPARD');
+        assert.match(buildVaspProject(frame,{...opts,additional:'LPARD=False'}).incar,/LPARD\s*=\s*False/);
+    }
+    for(const opts of [{job:'nvt',mdThermal:'rescale',mdStages:true},{job:'static',meshMode:'manual',pairMode:'strain'}])
+        assert.throws(()=>buildVaspProject(frame,{...opts,additional}),e=>e.field==='extra'&&e.subject==='LPARD');
+});
+
+test('Extra LPARD catches unusable selections and still accepts one-ended and reversed energy intervals',()=>{
+    const project=(selection,settings={})=>buildVaspProject(frame,{...settings,additional:'LPARD=T\n'+selection});
+    for (const [key,values] of [
+        ['IBAND',['0','-1','1.5','1 2 0','0*4','2*X','9007199254740993']],
+        ['KPUSE',['0 5','1 -1','3a','1.0']],
+        ['NBMOD',['-4','0.5','bogus','-1 2','1.0']],
+        ['EINT',['1 nan','Inf','1d999','1 2 3','3*1.5','1, ,2']]
+    ])for(const value of values)
+        assert.throws(()=>project(key+'='+value),e=>e.field==='extra'&&e.subject===key,key+'='+value);
+    assert.throws(()=>project('NBMOD=-3'),e=>e.field==='extra'&&e.subject==='EINT');
+    assert.throws(()=>project('NBMOD=2'),e=>e.field==='extra'&&e.subject==='IBAND');
+    assert.throws(()=>project('IBAND=1 7\nNBANDS=6'),e=>e.field==='extra'&&e.subject==='IBAND');
+    for(const selection of ['EINT=0.5','EINT=+1d-1, -1.5','EINT=2*1','NBMOD=-3\nEINT=0.1',
+        'NBMOD=0','IBAND=1 2\nNBMOD=-1','IBAND=3*1 +2\nNBMOD=+02','IBAND=1\nNBMOD=-3'])
+        assert.equal(project(selection).manualPartial,'PARCHG',selection);
+    const kp=project('KPUSE=1 4 7\nIBAND=1 2');
+    assert.match(kp.files.find(f=>f.name==='CHECKLIST.txt').text,/KPUSE.*ISYM/);
+    for(const t of [chinese,english])assert.match(vaspOutputGuide(kp,t).needs.join(' '),/KPUSE.*ISYM/);
+    assert.equal(project('KPUSE=1').manualPartial,'CHGCAR');
+    assert.equal(buildVaspProject(frame,{additional:'LPARD=F\nNBMOD=-3'}).manualPartial,undefined);
+});
+
+test('Partial postprocessing cannot silently replace a selected property calculation',()=>{
+    for(const [field,value] of [['projection',true],['locpot','total'],['aecharge',true],['elf',true],['optics',true]]){
+        const settings={[field]:value,optBands:12};
+        assert.throws(()=>buildVaspProject(frame,{...settings,additional:'LPARD=T\nIBAND=1'}),
+            e=>e.issue==='responseConflict'&&e.field==='extra'&&e.subject.includes('LPARD'),field);
+        assert.doesNotThrow(()=>buildVaspProject(frame,{...settings,additional:'LPARD=F'}));
+    }
+});
+
+test('Handwritten LPARD lists WAVECAR and the relevant density output without promising a new SCF',()=>{
+    for(const restart of ['fresh','wave','charge','both']){
+        const p=buildVaspProject(frame,{restart,additional:'LPARD=T\nIBAND=4'});
+        assert.doesNotMatch(p.files.find(f=>f.name==='CHECKLIST.txt').text,/No WAVECAR|fresh start|SCF seed/);
+        assert.equal(vaspGeneratedInventory(p).required.filter(r=>r.name==='WAVECAR').length,1);
+    }
+    const h5={additional:'LPARD=T\nIBAND=4\nLPARDH5=T'};
+    assert.throws(()=>buildVaspProject(frame,{...h5,version:'6.4.3'}),e=>e.issue==='version'&&e.subject.includes('LPARDH5'));
+    assert.throws(()=>buildVaspProject(frame,{...h5,version:'6.5.0',hdf5:'no'}),e=>e.issue==='dependency');
+    const valence=buildVaspProject(frame,{version:'6.5.0',additional:'LPARD=T\nNBMOD=-1\nLPARDH5=T'});
+    assert.deepEqual(vaspGeneratedInventory(valence).expected.map(r=>r.name),['OUTCAR','CHGCAR']);
+    for(const [extra,name] of [['','CHGCAR'],['\nIBAND=4','PARCHG'],['\nIBAND=4\nLSEPK=T','PARCHG.*.*'],['\nEINT=-2 1\nLPARDH5=T','vaspout.h5']]){
+        const p=buildVaspProject(frame,{version:'6.5.0',additional:'LPARD=T'+extra,writeWave:true});
+        const inv=vaspGeneratedInventory(p);
+        assert.deepEqual(inv.required.map(r=>r.name),['POTCAR','WAVECAR']);
+        assert.deepEqual(inv.expected.map(r=>r.name),['OUTCAR',name]);
+        assert.match(p.incar,/LPARD\s+= T/);
+        assert.match(p.files.find(f=>f.name==='CHECKLIST.txt').text,/LPARD.*postprocessing.*WAVECAR/);
+        for(const tr of [english,chinese]){
+            const g=vaspOutputGuide(p,tr);
+            assert.match(g.needs.join(' '),/WAVECAR/);
+            assert.deepEqual(g.outputs.map(([n])=>n),[name]);
+            assert.match(g.outputs[0][1],tr===english?/postprocessing/i:/后处理/);
+        }
+    }
+});
 
 test('Hand example: referenced window + matching Fermi energy → manual bounds, nominal samples and no ZIP results',()=>{
     const lesson=id=>all.find(item=>item.id===id);
@@ -92,4 +185,103 @@ test('Legacy charge and wave files are not promised when HDF5 output is requeste
     const mixed=rows(plan({...opts,additional:'LCHARGH5 = T'}));
     assert.match(mixed.CHGCAR,/LCHARGH5.*version and build/);
     assert.doesNotMatch(mixed.WAVECAR,/vaspwave/);
+});
+
+const modern={version:'6.6.1',hdf5:'yes'};
+const names=items=>items.map(r=>r.name).sort();
+// https://vasp.at/wiki/Restart_and_output_files_cheat_sheet#Overview_table
+// LWAVE LCHARG LH5 LCHARGH5  →  WAVECAR CHGCAR /wave /charge (in wiki order).
+const outputMatrix=[
+    ['1100','1100'],['1101','1101'],['1000','1000'],['1001','1001'],
+    ['0100','0100'],['0101','0101'],['0000','0000'],['0001','0001'],
+    ['1110','0010'],['1111','0011'],['1010','0010'],['1011','0011'],
+    ['0110','0000'],['0111','0001'],['0010','0000'],['0011','0001']
+];
+const flags=bits=>Array.from(bits,b=>b==='1');
+const tag=(name,on)=>name+'='+(on?'.TRUE.':'.FALSE.');
+const noTau=/no legacy|not requested|not written|未请求|未写|不生成/i;
+test('VASP 6.5 and 6.6 output tables include implicit HDF5 defaults and SCAN kinetic density',()=>{
+    for(const version of ['6.5.0','6.6.1'])for(const [input,result] of outputMatrix){
+        const [writeWave,writeCharge,h5,chargeH5]=flags(input);
+        const [wave,charge,waveGroup,chargeGroup]=flags(result);
+        const tau=version==='6.6.1';
+        const files=['OUTCAR',wave&&'WAVECAR',charge&&'CHGCAR',tau&&charge&&'TAUCAR',
+            (waveGroup||chargeGroup)&&'vaspwave.h5'].filter(Boolean).sort();
+        const groups=[waveGroup&&'/wave',chargeGroup&&'/charge',tau&&chargeGroup&&'/kinetic_energy_density'].filter(Boolean).sort();
+        const format=[tag('LH5',h5)],density=[tag('LCHARGH5',chargeH5)];
+        if(!h5)format.push('');
+        if(chargeH5===(h5&&writeCharge))density.push('');
+        for(const f of format)for(const d of density){
+            const additional=['METAGGA=SCAN',f,d].filter(Boolean).join('\n');
+            const p=buildVaspProject(frame,{version,hdf5:'yes',writeWave,writeCharge,additional});
+            const label=[version,input,f,d].join(' ');
+            assert.deepEqual(names(vaspGeneratedInventory(p).expected),files,label);
+            for(const tr of [english,chinese]){
+                const out=rows(vaspOutputGuide(p,tr));
+                assert.deepEqual((out['vaspwave.h5']?.match(/\/\w+/g)??[]).sort(),groups,label);
+                assert.equal('vaspwave.h5' in out,groups.length>0,label);
+                assert.match(out.CHGCAR,charge?/LCHARG\s*=\s*\.TRUE\./:writeCharge?/LH5/:/\.FALSE\./,label);
+                assert.match(out.WAVECAR,wave?/LWAVE\s*=\s*\.TRUE\./:writeWave?/LH5|vaspwave\.h5/:/\.FALSE\./,label);
+                if(!tau)assert.equal(out.TAUCAR,undefined,label);
+                else if(charge)assert.match(out.TAUCAR,/kinetic.energy density|动能密度/i,label);
+                else if(out.TAUCAR)assert.match(out.TAUCAR,noTau,label);
+            }
+        }
+    }
+});
+
+test('Explicit LTAU = F suppresses both forms of SCAN kinetic density without suppressing charge',()=>{
+    const p=buildVaspProject(frame,{...modern,additional:'METAGGA=SCAN\nLTAU=F\nLCHARGH5=T'});
+    assert.deepEqual(names(vaspGeneratedInventory(p).expected),['CHGCAR','OUTCAR','vaspwave.h5']);
+    for(const tr of [english,chinese]){
+        const out=rows(vaspOutputGuide(p,tr));
+        assert.deepEqual(out['vaspwave.h5'].match(/\/\w+/g),['/charge']);
+        if(out.TAUCAR)assert.match(out.TAUCAR,noTau);
+    }
+});
+
+test('Bader can retain CHGCAR alongside HDF5 charge, but cannot redirect it',()=>{
+    for(const version of ['6.5.0','6.6.1']){
+        const opts={version,hdf5:'yes',aecharge:true,additional:'LCHARGH5=T'};
+        const p=buildVaspProject(frame,opts);
+        assert.match(p.incar,/LAECHG\s+= \.TRUE\./);
+        const files=names(vaspGeneratedInventory(p).expected);
+        assert.ok(files.includes('CHGCAR')&&files.includes('vaspwave.h5'));
+        assert.match(rows(vaspOutputGuide(p,english))['vaspwave.h5'],/\/charge/);
+        assert.throws(()=>buildVaspProject(frame,{...opts,additional:'LH5=T'}),e=>e.issue==='baderH5');
+    }
+});
+
+test('LWAVEH5 has no effect on legacy or HDF5 wavefunction output from 6.4.3',()=>{
+    for(const version of ['6.4.3','6.5.0','6.6.1']){
+        const opts={version,hdf5:'yes',writeWave:true,writeCharge:false,additional:'LWAVEH5=F'};
+        const p=buildVaspProject(frame,opts);
+        assert.ok(names(vaspGeneratedInventory(p).expected).includes('WAVECAR'));
+        const h5=buildVaspProject(frame,{...opts,additional:'LH5=T\nLWAVEH5=F'});
+        assert.deepEqual(names(vaspGeneratedInventory(h5).expected),['OUTCAR','vaspwave.h5']);
+        assert.match(rows(vaspOutputGuide(h5,english))['vaspwave.h5'],/\/wave/);
+    }
+});
+
+test('HDF5 wave restart and SCAN charge seed distinguish required files from optional TAUCAR',()=>{
+    const p=buildVaspProject(frame,{...modern,restart:'both',additional:'METAGGA=SCAN\nLH5=T'});
+    assert.match(p.incar,/ISTART\s+= 1\b/);
+    assert.match(p.incar,/ICHARG\s+= 1\b/);
+    assert.deepEqual(names(vaspGeneratedInventory(p).required),['CHGCAR','POTCAR','vaspwave.h5']);
+    for(const tr of [english,chinese]){
+        const {needs}=vaspOutputGuide(p,tr);
+        assert.match(needs.join('\n'),/vaspwave\.h5/);
+        assert.match(needs.join('\n'),/CHGCAR/);
+        assert.match(needs.find(s=>s.includes('TAUCAR')),/optional|可选/i);
+    }
+});
+
+test('Hybrid MD warns about extrapolated charge and rules out fixed-density bands',()=>{
+    const p=buildVaspProject(frame,{...modern,job:'nvt',writeCharge:true,additional:'LHFCALC=T'});
+    const checklist=p.files.find(f=>f.name==='CHECKLIST.txt').text;
+    for(const text of [checklist,...[english,chinese].map(tr=>rows(vaspOutputGuide(p,tr)).CHGCAR)]){
+        assert.match(text,/extrapolat|外推/i);
+        assert.match(text,/ICHARG\s*=\s*11|zero.weight|零权重|KPOINTS_OPT/i);
+        assert.doesNotMatch(text,/For fixed.density bands,\s*(first|run|converge)/i);
+    }
 });

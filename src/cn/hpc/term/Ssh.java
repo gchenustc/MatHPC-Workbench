@@ -19,10 +19,19 @@ public final class Ssh implements AutoCloseable {
     private Session session;
     private ChannelSftp sftp;
     private volatile String serverId = "";
-    private final Map<String,String> tempSecrets = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String,String> tempSecrets;
     private volatile boolean uploadCancelled, downloadCancelled, analysisCancelled;
 
-    public Ssh(Store store) { this.store = store; }
+    public Ssh(Store store) { this(store, new java.util.concurrent.ConcurrentHashMap<>()); }
+
+    private Ssh(Store store, Map<String,String> secrets) {
+        this.store = store;
+        this.tempSecrets = secrets;
+    }
+
+    // A tab owns its transport, decoder, working directory and history. The
+    // normal in-memory password cache is shared, never persisted by a tab.
+    Ssh terminalConnection() { return new Ssh(store, tempSecrets); }
 
     public String connectedId() { return serverId; }
     public boolean connected() { return session != null && session.isConnected() && sftp != null && sftp.isConnected(); }
@@ -99,12 +108,7 @@ public final class Ssh implements AutoCloseable {
         next.setServerAliveCountMax(2);
         try {
             next.connect(20000);
-            HostKey[] keys = jsch.getHostKeyRepository().getHostKey();
-            StringBuilder hosts = new StringBuilder();
-            if (keys != null) for (HostKey k : keys)
-                hosts.append(k.getHost()).append(' ').append(k.getType()).append(' ').append(k.getKey()).append('\n');
-            store.db().put("knownHosts", hosts.toString());
-            store.save();
+            rememberHost(next.getHostKey());
             return next;
         } catch (Exception e) {
             next.disconnect();
@@ -112,6 +116,22 @@ public final class Ssh implements AutoCloseable {
             // JSch's "Auth cancel for methods ..." message.
             if (passwordMode && pwd.isEmpty()) throw new Exception(NEED_PASSWORD);
             throw e;
+        }
+    }
+
+    // Parallel logins can start from the same known_hosts snapshot. Check the
+    // accepted peer against the latest list and append just this new key.
+    private void rememberHost(HostKey peer) throws Exception {
+        synchronized (store) {
+            String latest = Json.opt(store.db(), "knownHosts");
+            JSch current = new JSch();
+            current.setKnownHosts(new ByteArrayInputStream(latest.getBytes(StandardCharsets.UTF_8)));
+            int match = current.getHostKeyRepository().check(peer.getHost(), Base64.getDecoder().decode(peer.getKey()));
+            if (match == HostKeyRepository.CHANGED) throw new IOException("服务器主机密钥已变化，已中止连接。");
+            if (match == HostKeyRepository.OK) return;
+            String separator = latest.isEmpty() || latest.endsWith("\n") ? "" : "\n";
+            store.db().put("knownHosts", latest + separator + peer.getHost() + " " + peer.getType() + " " + peer.getKey() + "\n");
+            store.save();
         }
     }
 

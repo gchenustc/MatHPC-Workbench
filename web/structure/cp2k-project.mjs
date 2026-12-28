@@ -1,6 +1,6 @@
 import {requireCp2kOccupancy} from './site-occupancy.mjs';
-import {readCp2kInput,exportCp2kPair} from './cp2k-input.mjs';
-import {cp2kArchivePath,cp2kCollectiveText} from './cp2k-workflows.mjs';
+import {readCp2kInput,exportCp2kPair,cp2kFileMode,cp2kFileArgument,cp2kFileRisk} from './cp2k-input.mjs';
+import {cp2kArchivePath,cp2kCollectiveText,cp2kDependencyKey} from './cp2k-workflows.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {decimalFormatter} from './precision.mjs';
 
@@ -32,6 +32,18 @@ export function indexCp2kSchema(schema) {
   return byPath;
 }
 
+// Review the source that will be saved, not just the expanded dependency
+// list. An input can contain two references to the same physical file.
+export function cp2kFileAlerts(index) {
+  const alerts=new Map();
+  for (const node of index?.sections ?? []) {
+    if (!['TOPOLOGY','CELL','DFT','FRAME','REPLICA'].includes(node.key)) continue;
+    for (const row of node.rows) if (cp2kFileRisk(row,node.key))
+      alerts.set(row.id,{row,mode:cp2kFileMode(node.key,row.key)});
+  }
+  return [...alerts.values()];
+}
+
 export function indexCp2kProject(project) {
   if (project.error) throw Error(project.error);
   const root={id:'root',key:'',path:'',args:[],rows:[],children:[],parent:null}, stack=[root];
@@ -43,7 +55,7 @@ export function indexCp2kProject(project) {
       if (stack.length===1 || args[0] && upper(args[0])!==parent.key)
         throw Error(line.name+':'+(line.index+1)+' 的结束区块与起始不一致。');
       parent.end=line;parent.endIndex=index;stack.pop();
-    } else if (/^&[A-Z0-9_]+$/.test(line.key)) {
+    } else if (/^&[A-Z0-9_][A-Z0-9_-]*$/.test(line.key)) {
       const key=line.key.slice(1);
       const item={key,args,parent,open:line,openIndex:index,rows:[],children:[],
         id:line.id+'\t'+index,path:parent.path ? parent.path+'/'+key : key};
@@ -206,6 +218,10 @@ export function stageCp2kSnippet(project,section,snippet,{replace}={}) {
 export function stageCp2kParameter(project,index,spec,target,text,{occurrence,addAnother=false}={}) {
   if (!cp2kParameterTargets(index,spec).includes(target)) throw Error('请指定此参数所在的区块。');
   const input=primitiveParameter(text,spec);
+  const mode=cp2kFileMode(spec.path.split('/').at(-1),spec.name);
+  if (mode==='literal' && /^["']/.test(input))
+    throw Object.assign(Error(spec.name+' 请直接填写文件名，可含空格，不要加引号。'),
+      {english:'Enter the '+spec.name+' file name without quotes. Spaces are allowed.'});
   const patches=makePatches(project);
   const names=[spec.name,...spec.aliases];
   const suffix=target.path===spec.path ? [] : spec.path.slice(target.path ? target.path.length+1 : 0).split('/');
@@ -223,7 +239,9 @@ export function stageCp2kParameter(project,index,spec,target,text,{occurrence,ad
       const trailing=comment(old.raw);
       const name=/^\s*(\S+)/.exec(old.raw)?.[1];
       if (!name || /^[&@$]/.test(name) || old.expanded.endsWith('\\')) throw Error('此行需通过原文编辑。');
-      patches.set(old,[indent(old.raw)+name+' '+input+(trailing ? '  '+trailing : '')]);
+      const pad=indent(old.raw);
+      patches.set(old,mode && trailing ? [pad+trailing,pad.replace(/^\uFEFF/,'')+name+' '+input] :
+        [pad+name+' '+input+(trailing ? '  '+trailing : '')]);
     } else patches.insert(target,line);
   }
   return patches.files();
@@ -329,10 +347,14 @@ export async function stageCp2kGeometry({project,index,system,frame,baseline,rea
     throw Error('新增 KIND 或几何约束需要同步坐标与原子顺序。');
   const source=targetModel(project,system);
   if (source.model.replicated) throw Error('输入声明了 MULTIPLE_UNIT_CELL，请先使用已展开的实际结构。');
-  if (options.coordinates && source.model.coordinate &&
-      index.systems.some(node=>node!==system && value(first(only(node,'TOPOLOGY'),'COORD_FILE_NAME'))[0]?.replace(/^(?:\.\/)+/,'')===
-        source.model.coordinate.replace(/^(?:\.\/)+/,'')))
-    throw Error('多个 SUBSYS 共用该 XYZ 文件，请先为目标区块设置独立的坐标路径。');
+  if (options.coordinates && source.model.coordinate) {
+    const path=name=>name?.replace(/^(?:\.\/)+/,'').toLowerCase();
+    const target=path(source.model.coordinate),topology=only(system,'TOPOLOGY');
+    const shared=index.sections.find(node=>node!==topology && ['TOPOLOGY','REPLICA','FRAME'].includes(node.key) &&
+      node.rows.some(row=>cp2kDependencyKey(row.key,node.key)==='COORD_FILE_NAME' && path(cp2kFileArgument(row.expanded))===target));
+    if (shared) throw Object.assign(Error('多个区块共用该 XYZ 文件，请先为目标区块设置独立的坐标路径。'),
+      {english:'Multiple sections share this XYZ file. Give the target section a separate coordinate path.'});
+  }
   const old=options.coordinates || writeFixed ? await getOriginalAtoms(source,project,read) : [];
   const mapping=options.replaceTemplate ? [] : old.length ? originalMap(old,baseline,frame,options.confirmed) : [];
   if (!options.coordinates && writeFixed && (!old.length || old.length!==frame.atoms.length || mapping.some((next,i)=>next!==i+1)))

@@ -96,26 +96,41 @@ export function compareWorkingCopy({original,frame,replicaIds,removedIds},{perio
     return {...result,draftChanges:{before,after,counts}};
 }
 
-export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save,workingCopy,offline=false,getSegments,indexing=()=>false}) {
+export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,readClocks,getClockUnits,openExternal,openFile,stepAt,nearestStep,adjustExternal,save,workingCopy,offline=false,sourceIsLammps=false,getSegments,indexing=()=>false,indexError=()=>undefined}) {
+    const fileOnly=Boolean(openFile && !openExternal);
     const panel = el('details','swb-compare');
     const name = el('summary','','结构与轨迹对比');
-    help.add(name,offline ? '对比当前文件的两帧或本机的其他结构。' : '对比此文件的两帧，也可与本机文件或同一服务器上的结构对比。');
+    help.add(name,fileOnly ? ()=>tr('将建模结果或原始结构与选中的本机文件对比。','Compare the working copy or original model with a local file you select.') : offline ? '对比当前文件的两帧或本机的其他结构。' : '对比此文件的两帧，也可与本机文件或同一服务器上的结构对比。');
     const open = button('打开结构对比',show);
     panel.append(name,open);
     const openDraft=button('对照原始结构',()=>showDraft());
     panel.append(openDraft);
-    const dialog = el('dialog','swb-result-dialog swb-compare-dialog');
+    // The inspector collapses on narrow screens and can be hidden when
+    // the working-copy comparison opens from the export panel.
+    const dialog = el('dialog','swb-result-dialog swb-compare-dialog swb-compare');
     const {tr,win}=researchUI(dialog.ownerDocument);
     const head = el('header','swb-toolbar');
-    head.append(el('h3','','结构与轨迹对比'),button('关闭结构对比',() => dialog.close()));
+    head.append(el('h3','','结构与轨迹对比'),button('关闭结构对比',dismiss));
     const form = el('form','swb-form'), controls = el('div','swb-toolbar');
     help.add(head.firstElementChild,()=>form.hidden
         ? tr('A 为原始结构，B 为当前工作副本。','A is the original structure. B is the current working copy.')
+        : fileOnly ? tr('选择本机文件作为 B。切换 A 来源后重新载入，查看位移。',
+            'Choose a local file for B. Reload after switching A to inspect displacements.')
         : tr('先选 A 的帧和 B 的来源，再选择分别选帧或联动。载入后可切换并排、叠加，并查看位移表。',
             'Select frame A and source B. Pick frames independently or link them. Load the comparison to switch between split and overlay views and inspect displacements.'));
     const frameA = input('number',{min:1,step:1,required:true});
     const frameB = input('number',{min:1,step:1,required:true});
-    const target = choices([['current','同一文件'],['local','本机文件'],['remote',offline ? '本地工作区' : '同服务器文件']]);
+    const sourceA=choices([['draft','当前工作副本'],['source','原始结构']]);
+    sourceA.dataset.rs='compare-source-a';
+    sourceA.disabled=true;
+    const usingCopy=()=>!sourceA.disabled && sourceA.value==='draft';
+    const aFrame=field('A 帧序号',frameA),aSource=field('A 来源',sourceA,()=>fileOnly
+        ? tr('选择编辑前或编辑后的结构。','Use the original or edited model.')
+        : tr('副本使用当前编辑结果。切回原始结构后可选帧、按时间联动。',
+            'The working copy includes your edits. Select the original for frame and time alignment.'));
+    const targets=fileOnly ? [['local','本机文件']] : [['current','同一文件']];
+    if(openExternal)targets.push(['local','本机文件'],['remote',offline ? '本地工作区' : '同服务器文件']);
+    const target = choices(targets);
     const link = choices([['manual','分别选帧'],['step','按原始步号联动'],['physical',''],['time','按经过时间联动']]);
     link.dataset.rs='comparison-link';
     const physical=physicalAlignment({el,field,choices,button,input,tr,link,frameA,frameB,save,load,invalidate:invalidateSettings});
@@ -124,9 +139,12 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const timeA = field('A 步长 (fs/step)',dtA,'按各自第一帧的原始步号作为零点。默认 1 fs/step，请以模拟设置为准。');
     const timeB = field('B 步长 (fs/step)',dtB,'按 B 的原始步号和模拟步长匹配与 A 最接近的时刻。');
     const local = input('file');
-    const remote = input('text',{placeholder:'CONTCAR 或 /目录/文件',maxLength:4096});
-    const localField = field('对比文件',local);
+    const remote = input('text',{placeholder:tr('CONTCAR、input.inp 或 /目录/文件','CONTCAR, input.inp or /path/to/file'),maxLength:4096});
+    const localField = field(fileOnly?'B 本机文件':'对比文件',local,()=>tr(
+        '选择一个结构或轨迹文件。带有配套文件的 CP2K 输入请从工作区打开。',
+        'Select a structure or trajectory. Open the folder in the workspace for a CP2K input that needs companion files.'));
     const remoteField = field('对比路径',remote,offline ? '填写同目录文件名或工作区内的路径。' : '可填写同一目录下的文件名，也可填写服务器上的绝对路径。');
+    remoteField.classList.add('swb-compare-path');
     const order = input('checkbox');
     const alignment = choices(Object.entries(alignments));
     const anchor = input('number',{min:1,step:1,value:'1',required:true});
@@ -149,15 +167,35 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const inherit = input('checkbox');
     const inheritField = field('B 沿用 A 的 LAMMPS 设置',inherit,'只有两个文件使用相同单位、周期边界和原子类型映射时才勾选。');
     const submit = el('button','swb-primary','载入对比'); submit.type = 'submit';
-    controls.append(field('A 帧序号',frameA),field('B 来源',target),localField,remoteField,field('B 帧序号',frameB),
-        field('帧联动',link,'按步号匹配 B 中最接近的帧，或根据各自的模拟步长按经过时间匹配。'),timeA,timeB,inheritField,
+    const sourceHelp=()=>tr('切换 B 文件后从第一帧开始，原子顺序需重新确认。A 的帧号保持不变。',
+        'Changing file B starts at frame 1 and clears the atom-order confirmation. Frame A stays selected.');
+    const bSource=field('B 来源',target,sourceHelp);
+    const linkField=field('帧联动',link,'按步号匹配 B 中最接近的帧，或根据各自的模拟步长按经过时间匹配。');
+    bSource.hidden=targets.length===1;
+    let originalLink='manual';
+    controls.append(aSource,aFrame,bSource,localField,remoteField,field('B 帧序号',frameB),
+        linkField,timeA,timeB,inheritField,
         field('对齐方式',alignment,'原始坐标按文件直接比较。晶胞原点或参考原子对齐只平移 B，保留各自的晶格方向。'),anchorField,
         targetAnchorField,field('按元素和距离配对',byElement,pairingHelp),
         orderField,periodicField,cutoffField,toleranceField,submit);
     byElement.addEventListener('change',() => { syncFields(); invalidateSettings(); });
-    target.addEventListener('change',() => { closeSecondary(true); frameB.value = '1'; syncFields(); });
-    local.addEventListener('change',() => { closeSecondary(true); syncFields(); });
-    remote.addEventListener('input',() => { closeSecondary(true); syncFields(); });
+    function changeSource() {
+        closeSecondary(true);
+        frameB.value = '1';
+        targetAnchor.value = '1';
+        if (alignment.value === 'anchor') alignment.value = 'coordinates';
+        syncFields();
+    }
+    sourceA.addEventListener('change',()=>{
+        physical.clear(true);
+        order.checked=periodic.checked=false;
+        anchor.value=targetAnchor.value='1';
+        if(alignment.value==='anchor')alignment.value='coordinates';
+        syncFields();invalidateSettings();
+    });
+    target.addEventListener('change',changeSource);
+    local.addEventListener('change',changeSource);
+    remote.addEventListener('input',changeSource);
     alignment.addEventListener('change',() => { syncFields(); invalidateSettings(); });
     link.addEventListener('change',() => { syncFields(); invalidateSettings(true); });
     for (const node of [frameA,dtA,dtB]) node.addEventListener('change',() => {
@@ -189,7 +227,18 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const status = el('p','swb-measure'); status.setAttribute('role','status');
     const draftLegend=el('ul','swb-compare-changes');draftLegend.hidden=true;
     const indexingStatus = el('p','swb-hint swb-compare-index'); indexingStatus.setAttribute('role','status');
-    const matchingStatus = el('p','swb-hint swb-compare-match');
+    const sourceStatus=el('div','swb-toolbar swb-compare-source');
+    const reloadB=button(tr('重读 B','Reload B'),()=>{
+        if(target.value!=='remote'||!secondary?.info)return;
+        closeSecondary();syncFields();
+        void load();
+    });
+    reloadB.dataset.rs='reloadComparisonB';
+    help.add(reloadB,()=>tr('从原路径重读 B 和配套文件，保留帧号。若按顺序配对，请重新确认原子顺序。',
+        'Reload B and its companion files at the same frame number. Confirm atom order again before pairing by order.'));
+    sourceStatus.append(indexingStatus,reloadB);
+    sourceStatus.hidden=reloadB.hidden=true;
+    const matchingStatus = el('p','swb-hint swb-compare-match rd-key');
     const summary = el('p','swb-hint');
     summary.dataset.match = 'summary';
     summary.setAttribute('role','status');
@@ -197,14 +246,19 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const excludedTitle=el('summary','','查看歧义和未匹配原子');
     help.add(excludedTitle,()=>tr('序号从 1 开始，箭头后是另一侧的候选序号和距离 (Å)。',
         'Indices start at 1. Arrows point to candidate indices and distances (Å) on the other side.'));
-    const excludedWarning=el('p','swb-hint');
+    const excludedWarning=el('p','swb-hint rd-caution');
     function localizeWarnings() {
         physical.localize();
+        reloadB.textContent=tr('重读 B','Reload B');
+        if(secondary)renderIndex(secondary);
+        if(currentResult){
+            labelViews();
+            if(!currentResult.draftChanges && !currentResult.correspondence) showDisplacementStatus(currentResult);
+        }
         matchHint.textContent=tr('两结构应已同向，不推断旋转或应变。','Orient both structures alike. Rotation and strain are not inferred.');
         excludedWarning.textContent=tr('以下原子不计入 RMS 和位移箭头。','These atoms are excluded from RMS and displacement arrows.');
     }
     win.addEventListener('rdt-language-change',localizeWarnings);
-    localizeWarnings();
     exclusions.dataset.match = 'issues';
     summary.hidden = exclusions.hidden = true;
     const movement = el('section','swb-compare-data');
@@ -229,6 +283,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
             '; minimum image: '+data.periodic+'; unit: '+data.units,
             'A_ordinal\tA_id\tB_ordinal\tB_id\telement\tdx\tdy\tdz\tdistance'];
         if (!data.correspondence) for (const row of ordered()) rows.push([row.i+1,row.id,row.j+1,row.targetId,row.element,...row.delta,row.distance].join('\t'));
+        if (data.sources) rows[0]+='; '+data.sources;
         try {
             const outcome = await save('displacement',rows.join('\n')+'\n');
             if (currentResult === data) selectionStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存逐原子位移。';
@@ -242,13 +297,25 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const rows = el('tbody'); table.append(header,rows);
     const selectionStatus = el('p','swb-hint'); selectionStatus.setAttribute('role','status');
     movement.append(dataTools,selectionStatus,table);
-    dialog.append(head,form,indexingStatus,physical.results,matchingStatus,summary,exclusions,tools,draftLegend,stage,status,movement); panel.append(dialog);
+    dialog.append(head,form,sourceStatus,physical.results,matchingStatus,summary,exclusions,tools,draftLegend,stage,status,movement);
     const changedHint = '对比参数已更改，请重新载入对比。';
     let currentResult, serial = 0, picked, page = 0, requested = false;
     let secondary, waiting, retry;
+    localizeWarnings();
     const pageSize = 12;
     tools.hidden = stage.hidden = true;
-    dialog.addEventListener('close',() => { if (!dialog.open) closeSecondary(); });
+    // The native close event is queued. Cancel before a late read can
+    // schedule another worker or restore a result on the hidden dialog.
+    function dismiss() {
+        closeSecondary();
+        dialog.close();
+    }
+    dialog.addEventListener('cancel',event=>{
+        if (!event.defaultPrevented) { event.preventDefault(); dismiss(); }
+    });
+    dialog.addEventListener('close',() => {
+        if (!dialog.open && (secondary || requested || currentResult)) closeSecondary();
+    });
     function clearResult(note = '') {
         physical.clear(false);
         serial++; waiting = null; win.clearTimeout(retry); retry = undefined;
@@ -271,23 +338,45 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     }
     function closeSecondary(sourceChanged = false) {
         physical.clear(true);
+        // A fresh read can contain reordered atoms, even at the same path.
+        if (order.checked && !byElement.checked && alignment.value === 'anchor') alignment.value = 'coordinates';
+        order.checked=false;
+        if(sourceChanged){
+            inherit.checked=false;
+            periodic.checked=false;
+        }
         clearResult(sourceChanged && dialog.open ? changedHint : '');
         requested = false;
         secondary?.controller.abort();
         secondary = undefined;
         indexingStatus.textContent = '';
+        sourceStatus.hidden=reloadB.hidden=true;
     }
     function syncFields() {
+        // A single edited geometry has no clock. Keep the original trajectory's
+        // alignment preference without applying it to a snapshot or its B frame.
+        const single=fileOnly || usingCopy();
+        const enteringCopy=single && !link.disabled;
+        if (single!==link.disabled) {
+            if (single) originalLink=link.value;
+            link.value=single?'manual':originalLink;
+        }
+        linkField.hidden=link.disabled=aFrame.hidden=frameA.disabled=single;
         physical.sync();
         localField.hidden = target.value !== 'local';
         remoteField.hidden = target.value !== 'remote';
+        reloadB.hidden = target.value !== 'remote'||!secondary?.info;
         const maximum = available();
         frameA.max = maximum;
         frameB.max = target.value === 'current' ? String(maximum)
             : secondary?.info && !secondary.info.indexing ? String(secondary.info.count) : '';
         frameB.disabled = link.value !== 'manual';
+        if (enteringCopy && !frameB.value)
+            frameB.value=target.value==='current'?frameA.value:'1';
         timeA.hidden = dtA.disabled = timeB.hidden = dtB.disabled = link.value !== 'time';
-        inheritField.hidden = inherit.disabled = target.value === 'current';
+        inheritField.hidden = inherit.disabled = target.value === 'current'||!sourceIsLammps||
+            !!(secondary?.info?.format&&!secondary.info.lammps&&!secondary.info.format.startsWith('lammps-'));
+        if(inherit.disabled)inherit.checked=false;
         anchorField.hidden = anchor.disabled = alignment.value !== 'anchor';
         const geometric = byElement.checked;
         targetAnchorField.hidden = targetAnchor.disabled = !geometric || anchor.disabled;
@@ -298,8 +387,13 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         if (dialog.open || !available()) return;
         closeSecondary();
         form.hidden=heatField.hidden=false;
-        frameA.value = String(current()+1);
-        if (!frameB.value) frameB.value = String(Math.min(available(),current()+2));
+        const copy=workingCopy?.({framesOnly:true});
+        const draftAvailable=Boolean(copy && (fileOnly || copy.frame!==copy.original));
+        aSource.hidden=sourceA.disabled=!draftAvailable;
+        sourceA.value=draftAvailable?'draft':'source';
+        frameA.value = String((draftAvailable ? copy.ordinal ?? current() : current())+1);
+        if (draftAvailable && target.value==='current') frameB.value=frameA.value;
+        else if (!frameB.value) frameB.value = String(Math.min(available(),current()+2));
         syncFields(); dialog.showModal();
     }
     function showDraft() {
@@ -310,6 +404,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         dialog.showModal();
         try {
             currentResult=compareWorkingCopy(copy);
+            currentResult.sources='A: original (frame '+(copy.ordinal+1)+'); B: working copy';
             const {left,right,vectors,draftChanges}=currentResult;
             page=0;
             status.textContent='原始结构 '+left.atoms.length+' 个原子 · 当前工作副本 '+right.atoms.length+' 个原子';
@@ -326,34 +421,70 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
             renderRows();paint(true);
         } catch (error) {status.textContent=error.message;}
     }
+    function renderIndex({info,progress}) {
+        if (!info) {
+            indexingStatus.textContent = tr('正在读取 B 的首帧','Reading the first frame of B')+(progress?.total > 0 ?
+                ' · '+Math.floor(100*progress.loaded/progress.total)+'%' : '')+'…';
+            return;
+        }
+        indexingStatus.textContent = tr('B 已就绪 '+info.count+' 帧','B ready · '+info.count+(info.count===1?' frame':' frames'))+
+            (info.indexError ? ' · '+info.indexError
+            : info.indexing ? tr(' · 正在后台索引',' · Indexing')+(progress?.total > 0 ? ' '+Math.min(99,Math.floor(100*progress.loaded/progress.total))+'%' : '')
+            : tr(' · 索引完成',' · Index complete'));
+    }
+    function resumeMatch(info) {
+        if (!info || !waiting || retry) return;
+        const threshold = waiting.index ?? waiting.count;
+        if (info.indexing && info.count <= threshold) return;
+        retry = win.setTimeout(() => {
+            retry = undefined;
+            if (waiting && dialog.open && !submit.disabled) void load();
+        },100);
+    }
+    function invalidateClockIndex() {
+        // A retry or a refreshed file can replace the clock at the same count.
+        physical.clear(true);
+        if (requested && link.value==='physical') clearResult(changedHint);
+    }
+    function updateIndex(info) {
+        if (!dialog.open) return;
+        if (info) invalidateClockIndex();
+        syncFields();
+        if (target.value === 'current') resumeMatch(info);
+    }
     async function getSecondary(where) {
         if (secondary?.where === where) return secondary.promise;
-        if (secondary) secondary.controller.abort();
+        if (secondary) {
+            physical.clear(true);
+            secondary.controller.abort();
+        }
         const controller = new AbortController();
         const record = secondary = {where,controller};
-        indexingStatus.textContent = '正在读取 B 的首帧…';
-        record.promise = openExternal(where,controller.signal,(info,progress) => {
+        sourceStatus.hidden=false;reloadB.hidden=true;
+        renderIndex(record);
+        const notify=(info,progress) => {
             if (secondary !== record) return;
+            if (info && record.info && !record.info.indexing && info!==record.info) invalidateClockIndex();
             record.info = info;
             syncFields();
-            if (!info) {
-                indexingStatus.textContent = '正在读取 B 的首帧'+(progress?.total > 0 ?
-                    ' · '+Math.floor(100*progress.loaded/progress.total)+'%' : '')+'…';
-                return;
+            record.progress=progress;
+            renderIndex(record);
+            resumeMatch(info);
+        };
+        try {
+            const open=target.value==='local' && openFile ? openFile : openExternal;
+            record.promise=open(where,controller.signal,notify);
+            return await record.promise;
+        } catch (error) {
+            if (secondary === record) {
+                secondary = undefined;
+                controller.abort();
+                sourceStatus.hidden=true;
+                indexingStatus.textContent = '';
+                syncFields();
             }
-            indexingStatus.textContent = 'B 已就绪 '+info.count+' 帧'+(info.indexError ? ' · '+info.indexError
-                : info.indexing ? ' · 正在后台索引'+(progress?.total > 0 ? ' '+Math.min(99,Math.floor(100*progress.loaded/progress.total))+'%' : '')
-                : ' · 索引完成');
-            if (waiting && !retry && (!info.indexing || waiting.index == null && info.count > waiting.count ||
-                waiting.index != null && info.count > waiting.index)) {
-                retry = win.setTimeout(() => {
-                    retry = undefined;
-                    if (waiting && dialog.open && !submit.disabled) void load();
-                },100);
-            }
-        });
-        try { return await record.promise; }
-        catch (error) { if (secondary === record) secondary = undefined; throw error; }
+            throw error;
+        }
     }
     async function load() {
         clearResult();
@@ -363,35 +494,47 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         if (target.value !== 'current' && !external) { status.textContent = '请选择对比文件或输入路径。'; return; }
         const from = frameA.valueAsNumber-1;
         let to = frameB.valueAsNumber-1;
-        const same = target.value === 'current';
+        const same = target.value === 'current', draft=usingCopy();
         const linking = link.value, stepSizeA = dtA.valueAsNumber, stepSizeB = dtB.valueAsNumber;
         requested = true;
-        const settings = {alignment:alignment.value,anchor:anchor.valueAsNumber-1,order:order.checked || same,
+        const settings = {alignment:alignment.value,anchor:anchor.valueAsNumber-1,order:order.checked || (same && !draft),
             periodic:byElement.checked ? undefined : periodic.checked,correspondence:byElement.checked,
             cutoff:cutoff.valueAsNumber,ambiguity:tolerance.valueAsNumber,targetAnchor:targetAnchor.valueAsNumber-1};
         submit.disabled = true; status.textContent = '正在读取对比结构…'; matchingStatus.textContent = '';
         try {
-            const left = await read(from);
-            if (token !== serial) return;
-            const other = same ? null : await getSecondary(external);
-            if (token !== serial) return;
-            const readiness = () => other ? other.info() : {count:available(),indexing:false};
-            let ready = readiness();
+            const copy=draft && workingCopy?.({framesOnly:true});
+            // Wait for a shared physical sample before spending a coordinate read.
+            // B may still be indexing and this request may have to resume.
+            let left;
             if (linking === 'physical') {
                 if (indexing()) throw Error(tr('请等 A 索引完成后再对齐。','Finish indexing A before alignment.'));
+                if (indexError()) throw Error(tr('A 索引不完整，请核对文件。','Incomplete A index. Check the file.'));
+            } else {
+                left = draft ? copy?.frame : await read(from);
+                if (token !== serial) return;
+                if (!left) throw Error(tr('当前副本不可用，请重新打开对比。','The working copy is unavailable. Reopen the comparison.'));
+            }
+            const other = same ? null : await getSecondary(external);
+            if (token !== serial) return;
+            const readiness = () => other ? other.info() : {count:available(),indexing:indexing(),indexError:indexError()};
+            let ready = readiness();
+            if (linking === 'physical') {
                 if (ready.indexing) {
                     waiting={index:Infinity,count:ready.count};
                     status.textContent=tr('等待 B 索引完成后对齐。','Waiting for B to finish indexing.');return;
                 }
                 if (ready.indexError) throw Error(tr('B 索引不完整，请核对文件。','Incomplete B index. Check the file.'));
-                const source={read,count:available(),runs:getSegments};
+                const source={read,readClocks,count:available(),runs:getSegments,companionUnits:sourceIsLammps ? getClockUnits?.() : undefined};
                 const right=other ? {count:ready.count,runs:ready.format==='lammps-dump' ? other.getLammpsSegments : undefined,
+                    readClocks:other.readClocks,companionUnits:inherit.checked ? getClockUnits?.() : undefined,
                     read:async index=>{const raw=await other.frame(index);return inherit.checked ? adjustExternal(raw) : raw;}} : source;
                 const aligned=await physical.align({from,left:source,right,inherit:inherit.checked,progress:(side,n,total)=>{
                     if (token===serial) status.textContent=tr('核对时钟 ','Reading clocks ')+side+' '+n+' / '+total;
                 }});
                 if (token!==serial) return;
                 to=aligned.index;frameB.value=String(to+1);matchingStatus.textContent=aligned.message;
+                left=await read(from);
+                if (token!==serial) return;
             } else if (linking !== 'manual') {
                 const stepA = left.step;
                 if (!Number.isSafeInteger(stepA)) throw Error('A 的这一帧没有原始步号，可切换到「分别选帧」。');
@@ -413,8 +556,14 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
                     if (token !== serial) return;
                     ready = readiness();
                 } while (ready.count > checkedCount && match?.step !== wanted);
-                if (ready.indexing && (!match || wanted > match.max)) {
-                    waiting = {count:ready.count}; status.textContent = '等待 B 索引到目标时刻…'; return;
+                // A later run may restart below the highest indexed step. Only
+                // an exact match cannot be improved by reading the next chunk.
+                if (match?.step !== wanted) {
+                    if (ready.indexing) {
+                        waiting = {count:ready.count,index:Number.isSafeInteger(wanted) ? undefined : Infinity};
+                        status.textContent = tr('等待 B 索引完成后对齐。','Waiting for B to finish indexing.');return;
+                    }
+                    if (ready.indexError) throw Error(tr('B 索引不完整，请核对文件。','Incomplete B index. Check the file.'));
                 }
                 if (!match) throw Error('B 没有可匹配的原始步号，可切换到「分别选帧」。');
                 to = match.index; frameB.value = String(to+1);
@@ -428,23 +577,34 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
                 waiting = {index:to,count:ready.count}; status.textContent = '等待 B 索引第 '+(to+1)+' 帧…'; return;
             }
             if (to < 0 || to >= ready.count) throw Error('B 只有 '+ready.count+' 个可用帧，请调整帧序号。');
-            const raw = other ? await other.frame(to) : await read(to);
+            const raw = other ? await other.frame(to) : !draft && to===from ? left : await read(to);
             if (token !== serial) return;
             const right = other && inherit.checked ? adjustExternal(raw) : raw;
             currentResult = compareStructures(left,right,settings);
+            currentResult.sourceFrames={draft,a:(draft?copy.ordinal:from)+1,b:to+1};
+            const labelA=draft?'working copy (source frame '+(copy.ordinal+1)+')':'original (frame '+(from+1)+')';
+            const labelB=same?'same file':target.value==='local'?'selected file':'workspace file';
+            currentResult.sources='A: '+labelA+'; B: '+labelB+' (frame '+(to+1)+')';
             picked = null; page = 0; selectionStatus.textContent = '';
             tools.hidden = stage.hidden = false;
-            const {vectors,rms,units,reference} = currentResult;
+            const {vectors}=currentResult;
             if (currentResult.correspondence) showCorrespondence(currentResult);
-            else status.textContent = 'A '+left.atoms.length+' 个原子 · B '+right.atoms.length+' 个原子 · '+
-                (vectors.length ? '已匹配 '+vectors.length+' 个 · RMS 位移 '+number(rms)+' '+units :
-                    '可比较几何，尚未建立原子配对。若确认顺序一致，可勾选「按顺序配对」。')+' · '+alignments[currentResult.alignment]+
-                (reference ? '（A 原子 '+reference.index+'）' : '')+(currentResult.periodic ? ' · 最小镜像位移' : '');
+            else showDisplacementStatus(currentResult);
             movement.hidden = !vectors.length && !currentResult.correspondence;
             renderRows();
             paint(true);
         } catch (error) { if (token === serial) status.textContent = error.message; }
         finally { if (token === serial) submit.disabled = false; }
+    }
+    function showDisplacementStatus({left,right,vectors,rms,units,reference,alignment,periodic}) {
+        const count=n=>n+tr(' 个原子',n===1?' atom':' atoms');
+        const message=vectors.length ? tr('已匹配 '+vectors.length+' 个 · RMS 位移 ','Matched '+vectors.length+' · RMS displacement ')+number(rms)+' '+units
+            : tr('可比较几何，尚未建立原子配对。若确认顺序一致，可勾选「按顺序配对」。',
+                'Geometry only. If atom order is identical, select “Match by atom order”.');
+        status.replaceChildren('A '+count(left.atoms.length)+' · B '+count(right.atoms.length)+' · '+message+' · ',
+            el('span','',alignments[alignment]));
+        if(reference) status.append(tr('（A 原子 '+reference.index+'）',' (atom '+reference.index+' in A)'));
+        if(periodic) status.append(tr(' · 最小镜像位移',' · Minimum-image displacements'));
     }
     function showCorrespondence(result) {
         const c = result.correspondence;
@@ -518,14 +678,27 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
             return tr;
         }));
     }
+    function labelViews() {
+        const {draftChanges,sourceFrames}=currentResult;
+        const split=layout.value==='split';
+        first.section.firstElementChild.textContent=draftChanges ? (split ? 'A · 原始结构' : 'A · 原始结构　B · 当前工作副本')
+            : split ? 'A · 蓝色' : 'A · 蓝色外圈　B · 橙色内点';
+        second.section.firstElementChild.textContent=draftChanges ? 'B · 当前工作副本' : 'B · 橙色';
+        if (sourceFrames?.draft) {
+            const {a,b}=sourceFrames;
+            const tag=fileOnly ? tr('副本','Working copy') : tr('第 '+a+' 帧副本','Copy of frame '+a);
+            const aLabel=tr(split?'A · 蓝色':'A · 蓝色外圈',split?'A · Blue':'A · Blue rings')+' · '+tag;
+            const bLabel=tr(split?'B · 橙色':'B · 橙色内点',split?'B · Orange':'B · Orange dots')+' · '+tr('第 '+b+' 帧','Frame '+b);
+            first.section.firstElementChild.textContent=split ? aLabel : aLabel+'  /  '+bLabel;
+            second.section.firstElementChild.textContent=bLabel;
+        }
+    }
     function paint(refit) {
         const {left,right,vectors,draftChanges} = currentResult;
         const split = layout.value === 'split';
         stage.classList.toggle('swb-compare-overlay',!split);
         second.section.hidden = !split;
-        first.section.firstElementChild.textContent=draftChanges ? (split ? 'A · 原始结构' : 'A · 原始结构　B · 当前工作副本')
-            : split ? 'A · 蓝色' : 'A · 蓝色外圈　B · 橙色内点';
-        second.section.firstElementChild.textContent=draftChanges ? 'B · 当前工作副本' : 'B · 橙色';
+        labelViews();
         const vectorByIndex = new Map(vectors.map(v => [v.j,v.distance]));
         const peak = vectors[0]?.distance || 1;
         const colorB = i => {
@@ -553,6 +726,6 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         }
         second.view.setCamera(first.view.camera());
     }
-    return {panel,showDraft,updateDraft(ready){openDraft.disabled=!ready;},
+    return {panel,dialog,showDraft,updateIndex,updateDraft(ready){openDraft.disabled=!ready;},
         dispose(){ win.removeEventListener('rdt-language-change',localizeWarnings); closeSecondary(); if (dialog.open) dialog.close(); first.view.dispose(); second.view.dispose(); }};
 }

@@ -10,7 +10,7 @@ module.exports=async ({cdp,f,wait,nav,assert,button,click,clickText,set,source,s
     const original=f.files.get(source);
     const evaluate=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
     const target='已有 模型.vasp',fresh='new.vasp',blocked='link.vasp';
-    const refusals={'link.vasp':'拒绝覆盖符号链接','other.xyz':'格式不匹配',
+    const refusals={[source.slice(source.lastIndexOf('/')+1)]:'格式不匹配','link.vasp':'拒绝覆盖符号链接','other.xyz':'格式不匹配',
         'mismatch.vasp':'无法核对远程保存目标','missing-token.vasp':'不能安全覆盖'};
     const base=source.slice(0,source.lastIndexOf('/')+1);
     await evaluate((server,source,base,target,fresh,blocked,refusals)=>{
@@ -29,7 +29,8 @@ module.exports=async ({cdp,f,wait,nav,assert,button,click,clickText,set,source,s
                 if(name===fresh)return Response.json({value:{path,exists:false}});
                 if(name===blocked)return Response.json({value:{path,exists:true,canReplace:false,reason:'拒绝覆盖符号链接'}});
                 const value={path,exists:true,canReplace:true,size:6,mtime:1700000000,expected:version()};
-                if(name==='mismatch.vasp')value.path=base+target;
+                if(path===source)value.sameSource=true;
+            if(name==='mismatch.vasp')value.path=base+target;
                 if(name==='missing-token.vasp')delete value.expected;
                 return Response.json({value});
             }
@@ -67,7 +68,7 @@ module.exports=async ({cdp,f,wait,nav,assert,button,click,clickText,set,source,s
         await clickText('.swb [role=tab]','导出');await click('[data-work-tool=frame]');
         await set('格式','poscar');await set('保存位置','remote');
         await start();
-        for(const name of ['.','..','../other.vasp','other\\file.vasp','/abs.vasp',source.slice(base.length)]){
+        for(const name of ['.','..','../other.vasp','other\\file.vasp','/abs.vasp','bad\u007fname.vasp']){
             await submit(name);
             assert.ok(await cdp.eval('document.querySelector("#structureExportName")?.validationMessage'),name);
         }
@@ -89,15 +90,15 @@ module.exports=async ({cdp,f,wait,nav,assert,button,click,clickText,set,source,s
         assert.equal(failed.current,'others');
         const text=failed.writes[0].text;
         assert.match(text,/Si\s+O/);
-        const request={server:sid,source,name:target,text,replaceConfirmed:true};
+        const request={server:sid,source,format:'poscar',name:target,text,replaceConfirmed:true};
         assert.deepEqual(failed.writes[0],{...request,expected:'a'.repeat(64)});
         await confirmation();assert.equal((await state()).writes.length,1,'a fresh approval is mandatory');
         await confirm();await status('已导出');
         assert.equal((await state()).current,text);
         await start();await submit(fresh);await status('已导出');
         const saved=await state();
-        assert.deepEqual(saved.probes,[target,...Object.keys(refusals),target,target,fresh].map(name=>({server:sid,source,name})));
-        assert.deepEqual(saved.writes.slice(1),[{...request,expected:'b'.repeat(64)},{server:sid,source,name:fresh,text}]);
+        assert.deepEqual(saved.probes,[target,...Object.keys(refusals),target,target,fresh].map(name=>({server:sid,source,name,format:'poscar'})));
+        assert.deepEqual(saved.writes.slice(1),[{...request,expected:'b'.repeat(64)},{server:sid,source,format:'poscar',name:fresh,text}]);
         assert.equal(f.files.get(source),original);
         assert.deepEqual(await cdp.eval('fixture.saves'),[]);
         assert.deepEqual(f.unexpected,[]);

@@ -40,7 +40,7 @@ export function showNumericTable(doc,name,data,save) {
 export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
     const {win,el,ref,btn,row,select,input,field,tr,text,dialog}=researchUI(doc);
     const {panel,actions,main,signal}=dialog('rs-studio',tr('科研绘图','Plot studio'),
-        tr('当前曲线的独立副本。调整预览不会更改原数据。','Edit a snapshot of the plotted curves. The source data stays unchanged.'),parent);
+        tr('编辑副本，原数据不变。','Editing a copy. Source unchanged.'),parent);
     const layout=el('div','rs-plot-layout'),preview=el('div','rs-plot-preview'),controls=el('div','rs-plot-controls');
     const image=ref(el('img'),'preview'),problem=ref(el('p','rs-note'),'problem'),status=ref(el('p','rs-note'),'status');
     image.alt=tr('图表预览','Plot preview');
@@ -48,7 +48,12 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
     const counts=ref(el('span','rs-sub'),'counts');
     const format=select('format',(win.rdtNative?.saveAnalysisPdf ? ['SVG','PDF','PNG'] : ['SVG','PNG']).map(f=>[f.toLowerCase(),f]));
     format.append(new win.Option(tr('可复现图包 ZIP','Plot package ZIP'),'zip'));
-    const packageNote=ref(el('p','rs-sub rs-package-note',tr('图包包含所有已勾选曲线的全量绘图数据（含坐标范围外）、标签、误差、图形设置、SVG 与校验清单。分享前请核对内容。可从「本地」重新打开。','Includes all points of checked series, even outside the axis limits, plus labels, errors, settings, SVG and checksums. Review the contents before sharing. Reopen from Local.')),'package-note');
+    const packageNote=ref(el('div','rd-reading-line rs-package-note'),'package-note');
+    packageNote.append(el('strong','rd-caution',tr('共享前请核对。图包含所选曲线的全部数据，包括坐标范围外的点。','Review before sharing. Includes all points in selected series, even outside the axes.')),
+        win.rdtReading.details(tr('图包内容','Package contents'),tr('可复现图包 ZIP','Plot package ZIP'),[
+            {label:tr('随图保存','Included'),text:tr('所选曲线的全量数据、标签、误差、图形设置、SVG 与校验清单。','All data from checked series, labels, errors, settings, SVG and checksums.')},
+            {label:tr('重新打开','Reopen'),text:tr('在「本地」选择图包，继续调整图表。','Choose the package in Local to continue editing.')}
+        ]));
     packageNote.hidden=true;format.onchange=()=>packageNote.hidden=format.value!=='zip';
     const exportBtn=btn(tr('保存图表','Save plot'),'save-figure',exportFigure,'primary');
     format.setAttribute('aria-label',tr('导出格式','Export format'));
@@ -168,8 +173,9 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
             notes(tr('已添加曲线，沿用当前坐标范围。','Curves added using the current axis limits.'));
         } catch(e) {notes(describe(e),true);}
     };
-    if (model?.table) channels.append(el('p','rs-sub',tr('默认绘制首个 Y 列。勾选其他列前请确认单位一致。','The first Y column is selected. Check the units before adding other columns.')));
-    channels.append(list,el('p','rs-sub',tr('DAT / CSV / TSV 首列为 X，其余为 Y。可含一行表头，数值不会自动换算。','DAT / CSV / TSV with X first, then Y columns. One optional header. No unit conversion.')),
+    if (model?.table) channels.append(el('p','rs-sub',tr('默认选首个 Y 列。多列需同单位。','First Y selected. Match units across columns.')));
+    channels.append(list,win.rdtReading.hint(tr('DAT / CSV / TSV 格式','DAT / CSV / TSV format'),
+        tr('首列为 X，其余为 Y。可含一行表头，数值不会自动换算。','X first, then Y columns. One optional header. No unit conversion.')),
         field(tr('已核对坐标含义和单位','I checked axes and units'),agree),choose,file);
     const captions=block(tr('标题和坐标名称','Title and axis labels'),'captions');
     for (const [id,label] of [['title',tr('标题','Title')],['xLabel',tr('横坐标','X label')],['yLabel',tr('纵坐标','Y label')],['note',tr('脚注','Footnote')]]) {

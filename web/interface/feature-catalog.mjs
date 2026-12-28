@@ -1,3 +1,6 @@
+import {isMethodQuery,searchPotentialMethods} from './potential-method-search.mjs';
+export {isMethodQuery,searchPotentialMethods};
+
 import {inputCapabilities,inputTaskGroups,inputTaskGroupFor} from './input-capabilities.mjs';
 import {buildWorkspaceToolGroups,selectWorkspaceToolGroup} from './workspace-tool-groups.mjs';
 
@@ -63,9 +66,9 @@ const calculationInput=(
     id,zh,en,shortZh,shortEn,stepZh,stepEn,aliases,readyZh,readyEn
 )=>Object.freeze({
     ...feature(id,'structure',zh,en,
-        '本地 → 计算输入与算例 → '+id.split('-')[0].toUpperCase()+'。先设参数并导出控制文件，或添加结构后用内置通用势核对能量与力。也可从结构工作台的「导出 → 计算输入」打开完整生成器。'+stepZh+' '+engineAdditions[id][0]+' '+wb09Inputs[id][0]+' '+snapshotInfo[0],
-        'Local → Calculation inputs & cases → '+id.split('-')[0].toUpperCase()+'. Set parameters and export control files or add a structure to check energy and forces with the built-in potentials. In the structure workbench, use Export → Calculation input for the full generator. '+stepEn+' '+engineAdditions[id][1]+' '+wb09Inputs[id][1]+' '+snapshotInfo[1],
-        '计算输入 输入生成 无结构 先设参数 控制文件 通用势 结构预检 energy forces controls without structure 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 差异行上下文 核对原文 比较 A → B calculation input generator lessons preview snapshot pin compare diff filter find baseline changed-line context original line number '+aliases+' '+engineAdditions[id][2]+' '+wb09Inputs[id][2],
+        '本地 → 计算输入与算例 → '+id.split('-')[0].toUpperCase()+'。按计算目的选任务卡。可以先设参数并导出控制文件，也可以添加结构，打开完整生成器或用通用势试算能量与力。模型按需获取或导入。也可从结构工作台的「导出 → 计算输入」打开完整生成器。'+stepZh+' '+engineAdditions[id][0]+' '+wb09Inputs[id][0]+' '+snapshotInfo[0],
+        'Local → Calculation inputs & cases → '+id.split('-')[0].toUpperCase()+'. Select a task card by goal. Set parameters and export control files or add a structure for the full generator or an energy and force check. Download or import a model as needed. In the structure workbench, use Export → Calculation input for the full generator. '+stepEn+' '+engineAdditions[id][1]+' '+wb09Inputs[id][1]+' '+snapshotInfo[1],
+        '计算输入 任务卡 简版 完整生成器 task cards quick input full generator 输入生成 无结构 先设参数 控制文件 通用势 结构预检 energy forces controls without structure 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 差异行上下文 核对原文 比较 A → B calculation input generator lessons preview snapshot pin compare diff filter find baseline changed-line context original line number '+aliases+' '+engineAdditions[id][2]+' '+wb09Inputs[id][2],
         before(readyZh,readyEn)),
     inputEngine:id.split('-')[0],
     pickerHint:pair(shortZh,shortEn)
@@ -73,39 +76,45 @@ const calculationInput=(
 export const calculationInputFeatures=Object.freeze([
     calculationInput('cp2k-input','生成与比较 CP2K 输入','Build and compare CP2K inputs',
         '先导出 INP · 结构稍后添加 · MGRID、SCF','Export INP first · Optional structure · MGRID, SCF',
-        '以 9.1 为参考，设置基组、赝势、多层网格和 QS 精度。核对 OT 或对角化混合、外层 SCF 和 NVT 恒温链，查看教学与 INP。打开「输入实验室」追踪原文、预检、试算或设计收敛与动力学对照。',
-        'For 9.1, set basis sets, potentials, grid levels and QS accuracy. Review OT or diagonalization mixing, outer SCF, the NVT thermostat chain, lessons and INP. Open Input lab for source tracing, preflight, trials and convergence or dynamics studies.',
+        '「单点计算」可勾选计算原子受力，力表在「输出」中单独开关。「结构优化」可选是否调整晶胞。导入的 PRINT 精确文件名重名时，可在「输出」勾选「使用默认输出名」，保留格式和间隔。可回读匹配的约束、Poisson 求解器、能带路径及密度和电势 CUBE。「输出 → 电子输出」勾选 PDOS 后按版本选 9.1 或 2026.2。逐态投影用 Γ 点并省略 KPOINTS。其余设置以 9.1 为参考，可调基组、赝势、多层网格和 QS 精度。结合教学和 INP 核对 OT 或对角化混合、外层 SCF 与 NVT 恒温链。切回 NVT 时保留恒温器设置，首段为 NVE 时也可设置后续 NVT 共用的恒温器。选择 MD 后，在「计算参数 → 分段 MD」复制和排序后续段，核对累计用时、局部步号与重启文件，单独导出分段 ZIP。用「输入实验室」追踪原文、预检、试算或设计收敛与动力学对照。',
+        'Single point offers atomic forces with a separate table switch under Output. Relaxation can include the cell. For a conflicting exact PRINT filename, choose Output → Use default output names to keep the format and interval. Reopen compatible constraints, the Poisson solver, band paths and density or potential CUBEs. Enable PDOS under Output → Electronic output and choose 9.1 or 2026.2 syntax. For individual states, use Γ without KPOINTS. The other controls target 9.1, including basis sets, potentials, grid levels and QS accuracy. Use the lessons and INP preview to check OT or diagonalization mixing, outer SCF and the NVT thermostat chain. Returning to NVT restores its thermostat settings. An NVE start also lets you set the shared thermostat for later NVT stages. For MD, open Run settings → Staged MD to duplicate and reorder later stages. Check elapsed time, local steps and restarts before exporting a separate ZIP. Input lab supports source tracing, preflight, trials and convergence or dynamics studies.',
+        '外部坐标 文件名 波函数重启 COORD_FILE XYZ KIND PRINT_ATOM_KIND WFN_RESTART_FILE_NAME external coordinates file names PDOS 输出语法 投影态密度 2026.2 PRINT/DOS PRINT/PDOS PDOS syntax COLVAR COLLECTIVE 约束 多条约束 刚性约束 harmonic restraints PSOLVER MULTIPOLE 静电边界 E_DENSITY_CUBE V_HARTREE_CUBE BAND_STRUCTURE 能带路径 band path '+
+        '输出重名 输出文件名 默认输出名 输出名冲突 FILENAME exact filename default output names IOLEVEL 单点计算 计算原子受力 输出原子力表 ENERGY_FORCE calculate atomic forces print atomic forces 优化范围 分子动力学 初速度 初始速度 速度来源 分段动力学 多段 MD 分段续算 分段预览 分段排序 分段复制 局部步号 末步重启 stages.json STEP_START_VAL stage preview local steps reorder stages elapsed time final restart 导入速度 初速 原始 POTIM VELOCITY staged MD initial velocities restart stages '+
         '输入实验室 input lab INP KIND ADMM cutoff PBE0 HSE06 截断能 9.1 MGRID NGRIDS PROGRESSION_FACTOR 多重网格 网格层数 进比 multigrid grid levels progression '+
         'QS EPS_DEFAULT EPS_PGF_ORB EPS_GVG_RSPACE 积分筛选 精度 integral screening OT MINIMIZER LINESEARCH CG DIIS 最小化 线搜索 line search '+
         'PRECONDITIONER ENERGY_GAP 预条件器 能隙 preconditioner energy gap OUTER_SCF EPS_SCF MAX_SCF 外层自洽 双层收敛 outer SCF '+
-        'DIAGONALIZATION MIXING PULAY_MIXING NPULAY PULAY_ALPHA PULAY_BETA BROYDEN_MIXING NBROYDEN 对角化 混合 NVT NOSE Nosé Hoover MTS TIMECON 恒温链 chain thermostat',
+        'DIAGONALIZATION MIXING PULAY_MIXING NPULAY PULAY_ALPHA PULAY_BETA BROYDEN_MIXING NBROYDEN 对角化 混合 NVT NOSE Nosé Hoover MTS TIMECON 恒温链 恒温器 系综切换 切换系综 预览 教学 输入详情 chain thermostat switch ensembles lessons preview',
         '无结构时，运行前需补 subsystem.inc。匹配基组与赝势，按体系检查网格收敛；OT 和对角化的设置不同。',
         'With no structure, supply subsystem.inc before running. Match basis sets and potentials and converge the grid. OT and diagonalization use different settings.'),
     calculationInput('vasp-input','生成 VASP 输入','Generate VASP inputs',
-        '先导出 INCAR 和 KPOINTS · 结构稍后添加 · DFT+U','Export INCAR and KPOINTS first · Optional structure · DFT+U',
-        '默认目标 5.4.4。配置 DFT+U、薄层偶极修正、电子续算或光学输出，核对 INCAR、KPOINTS、POSCAR、POTCAR.spec 和教学。ZIP 不含真实 POTCAR。',
-        'Default target: 5.4.4. Configure DFT+U, slab dipole correction, restart or optics. Review INCAR, KPOINTS, POSCAR, POTCAR.spec and lessons. The ZIP excludes licensed POTCAR data.',
+        '可先设置 INCAR 与 k 点 · 结构稍后添加 · DFT+U','Set up INCAR and k points first · Add a structure later · DFT+U',
+        '完整生成器的「静态计算」可选自洽、态密度或非自洽能带。「结构优化」可选仅原子位置或变胞优化。默认目标 5.4.4。可设 DFT+U、薄层偶极修正、电子续算或光学输出。可按版本核对 CHGCAR、TAUCAR 与波函数。ISTART=3 还需 TMPCAR。LPARD 仅读取已收敛波函数做分波电荷后处理。从 PSTRESS 教学可定位变胞优化或 NpT 的压力设置。分段 MD 在时间明细内核对上段 CONTCAR，另存下一段 ZIP。包内仅含 POTCAR.spec。',
+        'In the full generator, choose SCF, DOS or non-SCF bands under Static calculation. Relax positions alone or include the cell. Targets 5.4.4 by default. Set DFT+U, slab dipole correction, electronic restart or optics. Check CHGCAR, TAUCAR and wavefunctions by version. ISTART=3 also needs TMPCAR. LPARD uses converged wavefunctions for partial charge postprocessing only. Locate cell relaxation or NpT pressure settings from the PSTRESS lesson. For staged MD, expand timing to check the prior CONTCAR and save the next ZIP. Only POTCAR.spec is included for potentials.',
+        '静态计算 计算方式 非自洽能带 优化范围 变胞优化 动力学方式 non-SCF bands variable cell 分段续算 分段预览 时间明细 分段交接 核对 CONTCAR 轨迹帧数 KBLOCK MD-PLAN.txt XDATCAR stage handoff staged MD timing sampling next ZIP '+
+        '初速度 初始速度 速度来源 多阶段 分段动力学 升温 降温 原始步长 预热 采样 速度缩放 MD POTIM TEBEG TEEND SMASS NBLOCK CONTCAR PSTRESS NpT Langevin 目标压力 外压 GPa kbar initial velocities velocity rescaling temperature ramp '+
         '5.4.4 INCAR KPOINTS POSCAR POTCAR.spec 自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE '+
         'DFT+U DFT U Dudarev Hubbard Ueff LDAU LDAUTYPE LDAUL LDAUU LDAUJ LMAXMIX 元素顺序 在位相互作用 '+
         'LDIPOL IDIPOL DIPOL 真空层 偶极修正 薄层 slab dipole correction LOCPOT LVTOT LVHAR 总势 静电势 total electrostatic potential '+
         'LAECHG AECCAR Bader 全电子密度 all electron density ELF LELF ELFCAR NPAR 电子局域函数 electron localization '+
-        'LOPTICS NEDOS CSHIFT NBANDS 光学 光谱 独立粒子 optical spectrum optics ISTART ICHARG WAVECAR CHGCAR 电子续算 restart',
+        'LOPTICS NEDOS CSHIFT NBANDS 光学 光谱 独立粒子 optical spectrum optics ISTART ICHARG WAVECAR TMPCAR CHGCAR TAUCAR LTAU LH5 vaspwave.h5 动能密度 固定密度能带 杂化泛函 6.6.1 SCAN MBJ LMBJ meta-GGA kinetic energy density fixed-density bands 电子续算 续算文件 restart files LPARD LPARDH5 PARCHG IBAND KPUSE NBMOD EINT 分波电荷 partial charge',
         '无结构时，运行前需补 POSCAR。核对元素顺序、周期或真空，并从自己的授权势库补齐 POTCAR。',
         'With no structure, supply POSCAR before running. Verify species order and periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
     calculationInput('lammps-input','生成 LAMMPS 输入','Generate LAMMPS input',
-        '先导出 LJ 脚本 · 结构稍后添加 · 单位提示与组合模拟','Export an LJ script first · Optional structure · Unit hints and workflows',
-        '选择单项计算，或用「组合模拟」从 15 套预设起步。可编排 1–12 段，调整顺序、复制、预览修正并撤销。采样和驱动冲突时，可按建议拆出独立 NVE 段。支持退火、控温控压、扩散、单轴与循环加载、剪切、SLLOD、冷热源、热流与压力自相关、反向输运。可选固定层、分组恒力与弹簧、电场、反射墙、压头、SHAKE、去动量、MC 类型交换、分层统计、局域结构和分块均值。可选 Morse、Buckingham、EAM、MEAM、Tersoff、SW、AIREBO、ReaxFF、DeepMD 或多体势与 LJ 混合。粘贴 lmp -help 检查编译能力。逐文件预览脚本、结构 data、清单和段间续算入口，在本机导出 ZIP 或复用阶段配方。',
-        'Use Single job or start a Workflow from 15 presets. Arrange 1–12 stages, duplicate, review corrections and undo. Where appropriate, move conflicting samples into a separate NVE stage. Combine annealing, temperature and pressure control, diffusion, axial or cyclic loading, shear, SLLOD, reservoirs, heat flux and pressure autocorrelations, and reverse transport. Add clamps, group forces, springs, electric fields, walls, indentation, SHAKE, momentum removal, MC swaps, profiles, local structure and block means. Choose Morse, Buckingham, EAM, MEAM, Tersoff, SW, AIREBO, ReaxFF, DeepMD or a many-body/LJ hybrid. Paste lmp -help to check the build. Preview scripts, structure data, checklist and stage resumes. Export a local ZIP or reuse a recipe.',
-        '组合模拟 多阶段 多模块 流程 预设 配方 纠错 修复 冲突 检查 冲突修正 拆分 独立采样 NVE 分组 固定层 拉伸 循环 应力应变 剪切 压入 退火 热导率 黏度 粘度 反向输运 混合势 电场 压头 重启点 分块均值 配位数 中心对称 '+
+        '单项计算或多段「组合模拟」· LJ 脚本可先导出 · 单位提示与 PPPM','Single jobs or multi-stage Workflow · Export an LJ script first · Unit hints and PPPM',
+        '单项计算可选单点计算、能量最小化或分子动力学。进入分子动力学后选择 NVE、NVT 或 NPT。添加结构后，在「计算与输出」用当前单项创建组合，或进入「组合模拟」选择 15 套预设之一。可编排 1–12 段，调整顺序、复制、预览修正并撤销。切换模块保留草稿，配方只保存每段当前模块。分组时可定位到填错的原子类型编号。可手动衔接温压，NPH 可指定压浴参考温度。单项与多段的「续算检查」列出脚本核对项。步号和原子数必查，时间、步长和同名输出按目标版本检查。单位制和来源需自行确认。采样和驱动冲突时，可按建议拆出独立 NVE 段。支持退火、控温控压、扩散、单轴与循环加载、剪切、SLLOD、冷热源、热流与压力自相关、反向输运。可选固定层、分组恒力与弹簧、电场、反射墙、压头、SHAKE、去动量、MC 类型交换、分层统计、局域结构和分块均值。可选 Morse、Buckingham、EAM、MEAM、Tersoff、SW、AIREBO、ReaxFF、DeepMD 或多体势与 LJ 混合。粘贴 lmp -help 检查编译能力。展开「用时与采样」，核对累计步号、时长、轨迹末帧和热流或压力的完整采样窗口，跳到主算或续算脚本。预览结构 data 和清单，在本机导出 ZIP 或复用阶段配方。',
+        'Choose Single point, Minimization or Molecular dynamics under Single job. Select NVE, NVT or NPT within Molecular dynamics. After adding a structure, start a workflow from the current job under Run & output, or choose one of 15 presets in Workflow. Arrange 1–12 stages, duplicate, review corrections and undo. Switching modules keeps drafts. Recipes retain the active module per stage. Jump to invalid atom type IDs in group settings. Match adjacent targets on demand or set the NPH barostat reference temperature. Open Resume checks for a single job or workflow. Scripts verify step and atom count. Time, timestep and file checks depend on the target release. Confirm the unit style and run identity yourself. Where appropriate, move conflicting samples into a separate NVE stage. Combine annealing, temperature and pressure control, diffusion, axial or cyclic loading, shear, SLLOD, reservoirs, heat flux and pressure autocorrelations, and reverse transport. Add clamps, group forces, springs, electric fields, walls, indentation, SHAKE, momentum removal, MC swaps, profiles, local structure and block means. Choose Morse, Buckingham, EAM, MEAM, Tersoff, SW, AIREBO, ReaxFF, DeepMD or a many-body/LJ hybrid. Paste lmp -help to check the build. Expand Timing & sampling to check cumulative steps, duration, last frames and full heat-flux or pressure correlation blocks. Jump to the main or resume script. Preview structure data and the checklist. Export a local ZIP or reuse a recipe.',
+        '完整采样窗口 自相关窗口 Ncount 交换温度 correlation blocks swap temperature 阶段草稿 模块切换 stage drafts switch modules 续算检查 续算保护 续算脚本 重启检查 同名输出 时间步长 resume checks checkpoint clock in.continue restart.final is_file 单项计算 单项 用本项创建组合 类型列表 原子分组 atom type list 温压衔接 压浴参考温度 ptemp 重置流程 barostat reference temperature match targets 多段计算 多阶段计算 多阶段 组合计算 阶段 分段模拟 单点计算 能量最小化 分子动力学 积分方式 integrator 组合模拟 用时与采样 变步长 末帧 轨迹末帧 补写末帧 include final frame 续算脚本 累计步号 workflow.json in.after timing sampling last frame resume script absolute steps 多模块 流程 预设 配方 纠错 修复 冲突 检查 冲突修正 拆分 独立采样 NVE 分组 固定层 拉伸 循环 应力应变 剪切 压入 退火 热导率 黏度 粘度 反向输运 混合势 电场 压头 重启点 分块均值 配位数 中心对称 '+
+        'single job single calculation multi-stage calculation stages multistage LAMMPS workflow phase '+
         'workflow multi-stage recipe conflict corrections repair anneal hybrid EAM MEAM Morse Buckingham Tersoff Stillinger Weber AIREBO ReaxFF QEq DeepMD plugin lmp -help restart checkpoint '+
         'SLLOD shear deformation tension cyclic thermal/conductivity viscosity RNEMD reverse transport Green Kubo atom/swap MC indent spring addforce wall/reflect efield shake centro/atom coord/atom NPH nve/limit '+
         'in.lammps in.workbench structure.data read_data read_restart pair_style 势函数 分子动力学 force field package '+
+        '初速度 赋速 抽速 随机种子 动量 质心漂移 热浴阻尼 分轴控压 压力斜坡 velocity create gaussian momentum seed langevin initial velocities '+
         '单位制 量纲 约化单位 压力 时间步 单位换算 单位提示 通用势试算 metal real lj bar atm GPa eV kcal/mol Å/ps Å/fs units reduced pressure timestep '+
         '22Jul2025 LJ Lennard Jones epsilon sigma pair_modify mix 类型混合 混合规则 mixing rules PPPM KSPACE kspace_style lj/cut/coul/long 长程库仑 电荷 long range Coulomb charge '+
         'neighbor neigh_modify skin every delay 邻居表 重建 邻居列表 rebuild min_style min_modify dmax 限步 最小化 弛豫 minimization '+
         'NVE fix Langevin 热浴 thermostat NPT 压力坡道 各向异性 pressure ramp anisotropic compute RDF 径向分布函数 采样 radial distribution sampling ave/time rdf.dat',
-        '无结构时，运行前需补 structure.data。metal 使用 ps 和 bar，real 使用 fs 和 atm。压力栏显示 GPa 参考值，切换单位制不自动换算。核对类型、边界与势参数，自备所需势文件。生成器不启动计算。',
-        'With no structure, supply structure.data before running. Use ps and bar for metal, fs and atm for real. Pressure fields show a GPa equivalent. Switching does not convert values. Check types, boundaries and parameters. Supply any required potential files. This does not run LAMMPS.')
+        '无结构时，运行前需补 structure.data。metal 使用 ps 和 bar，real 使用 fs 和 atm。压力栏显示 GPa 参考值，切换单位制不自动换算。核对类型、边界与势参数，自备所需势文件。PPPM 需要 KSPACE 模块。生成器不启动计算。',
+        'With no structure, supply structure.data before running. Use ps and bar for metal, fs and atm for real. Pressure fields show a GPa equivalent. Switching does not convert values. Check types, boundaries and parameters. Supply any required potential files. PPPM requires KSPACE. This does not run LAMMPS.')
 ]);
 
 export const featureGroups=Object.freeze([
@@ -129,6 +138,12 @@ export const featureGroups=Object.freeze([
         feature('structure','structureHub','结构与轨迹','Structures and trajectories',
             '本地 → 结构与轨迹。新建或打开结构，也可拼接轨迹、生成 NEB 初始路径。',
             'Local → Structures and trajectories. Create or open a structure, stitch trajectories or build an initial NEB path.','工作台 三维 3D 可视化 POSCAR CIF 打开 新建'),
+        feature('output-checks','outputChecks','输出核查','Output checks',
+            '本地 → 计算结果。核对同帧力和应力，定位电子迭代异常，分析 CP2K 电荷、自旋和 BSSE 或 LAMMPS 分层温度与压力。',
+            'Local → Calculation results. Compare forces and stress, trace SCF issues, check CP2K charge, spin and BSSE or LAMMPS layer temperatures and pressure.',
+            'VASP OSZICAR CP2K Mulliken Hirshfeld BSSE LAMMPS chunk stress/atom density SCF 热图 分层 密度 应力 压力 自旋 电子收敛',
+            before('每份文本最多 24 MiB。进入后自行选择文件或载入当前输出，报告只保存到本机。',
+                'Up to 24 MiB per text file. Select files or load the current output. Reports are saved locally.')),
         feature('wb11-result-audit','wb11ResultAudit','从输入核对结果','Check results against input',
             '本地 → 计算结果。先选预览另存的运行清单，再选择本地输出。识别格式不等于证实同源。','Local → Calculation results. Choose the separate run receipt, then select local outputs. Recognized format does not establish provenance.','运行清单 结果核对 result receipt manifest'),
         feature('wb11-case-batch','wb11CaseBatch','跨目录批量对照结果','Compare output across directories',
@@ -163,14 +178,18 @@ export const featureGroups=Object.freeze([
             '在「设置 → 添加服务器」填写地址、端口和用户名，选择密码或密钥登录。需要校园网络时先连接 VPN。',
             'In Settings → Add server, enter host, port and username. Choose password or key authentication. Connect to campus VPN if required.','超算 登录 连接 配置 ssh key password'),
         feature('remote','files','远程文件与收藏','Remote files and favorites',
-            '选择服务器和目录。用 Ctrl+F 筛选，收藏常用目录。同一会话返回时恢复位置和未变项目的勾选；点「只看已选」核对筛选外的项目。超过 20,000 项只筛选已加载部分。输入名称后点「扩大名称搜索」重扫本目录（上限 100,000 项，显示 200 个匹配）。',
-            'Choose a server and folder. Filter with Ctrl+F or add a favorite. Return in the same session to restore your position and unchanged selections. Use Show selected only to review hidden selections. Above 20,000 entries the filter covers only loaded names. Enter a name and choose Search more names to rescan this folder (up to 100,000 entries and 200 results).','SFTP SSH 查找 目录 传输 server'),
+            '选择服务器和目录。用 Ctrl+F 筛选，收藏常用目录；远程目录、文件行和阅读器中显示的路径可一键复制。同一会话返回时恢复位置和未变项目的勾选；点「只看已选」核对筛选外的项目。超过 20,000 项只筛选已加载部分。输入名称后点「扩大名称搜索」重扫本目录（上限 100,000 项，显示 200 个匹配）。',
+            'Choose a server and folder. Filter with Ctrl+F or add a favorite. Copy a displayed path in one click from a remote folder, file row or reader. Return in the same session to restore your position and unchanged selections. Use Show selected only to review hidden selections. Above 20,000 entries the filter covers only loaded names. Enter a name and choose Search more names to rescan this folder (up to 100,000 entries and 200 results).','SFTP SSH 查找 目录 传输 server 路径复制 copy path'),
+        feature('job-array','jobs','Slurm 作业数组与失败项补跑','Slurm arrays and retries',
+            '作业 → 作业数组。按编号生成 Bash 数组脚本与映射。读取原作业历史，单独导出失败项，不自动提交。',
+            'Jobs → Job arrays. Prepare a Bash array and index map. Check history to export failed items only. No automatic submission.',
+            '数组任务 作业组 超时 批量 补跑 并发 Slurm sbatch --array afterok task index retry'),
         feature('queue','jobs','作业队列与历史','Queue and job history',
             '在「作业」选择服务器和 Slurm 或 PBS，查询当前与历史作业，查看排队原因和资源分配。当前 Slurm 记录过期时，只显示同账号唯一匹配的已结束历史记录；历史详情不可取消或重启。',
             'In Jobs, select a server and Slurm or PBS. Query current or past jobs and inspect pending reasons and resource allocations. If live Slurm data expire, only a unique completed accounting record for the same user is shown. History is read-only.','超算 排队 状态 查询 运行 scheduler'),
         feature('terminal','terminal','SSH 终端','SSH terminal',
-            '打开终端可能连接到当前服务器或恢复已有会话。先核对服务器和目录，再输入命令。',
-            'Opening Terminal may connect to the selected server or resume a session. Check the server and path before entering commands.','远程 命令行 shell')
+            '从文件页打开终端时，同服务器、同目录且路径已确认才返回当前会话。其他目录另开会话。最多 8 个标签，可复制路径、双屏并排、多屏平铺，或拖动独立窗口到另一台显示器。关闭独立窗口会收回标签，输入只发到当前栏。',
+            'From Files, return to the active shell only when it confirms the same server and folder. Other folders open a new session. Use up to 8 tabs, copy the path, split or tile panes, or pop out a window for another screen. Closing the window docks the tab. Only the focused pane receives input.','远程 命令行 shell 路径复制 目录打开终端 多会话 标签 单屏 双屏 多屏 平铺 独立窗口 并排 分屏 两栏 multiple sessions split panes pop out tile eight tabs')
     ]),
     group('model','cube','结构建模','Modeling',[
         feature('recipes','structure','建模配方','Modeling recipes',
@@ -204,8 +223,14 @@ export const featureGroups=Object.freeze([
             '编辑 → 替位掺杂：手动替换选中的原子，或生成多种掺杂分布并批量导出。',
             'Edit → Doping: replace selected atoms or generate and export multiple substitution patterns.','掺杂 置换 dopant'),
         feature('atoms','structure','原子表、选择与约束','Atoms, selection and constraints',
-            '原子表和画布共用当前选择。展开「原子选择集与属性着色」按条件选择原子、保存选择集或按属性着色。进入「编辑」调整坐标、类型或固定方向。原始轨迹须先复制为工作副本；选择原子后可用「选区刚体」整体平移，或绕两点定义的轴转动。',
-            'The atom table and viewport share a selection. Expand Atom sets and property coloring to select by condition, save a set or color by property. Use Edit for coordinates, types and constraints. Copy an original trajectory frame first; select atoms and use Rigid selection to translate them as a unit or rotate around an axis defined by two points.','刚体 平移 绕轴 旋转 rigid translate rotate 固定原子 选择集 条件筛选 属性着色 坐标 直接坐标 笛卡尔 分数 selective dynamics selection criteria property coloring'),
+            '原子表和画布共用当前选择。展开「原子选择集与属性着色」按条件选择原子、保存选择集或按属性着色。进入「编辑」调整坐标、类型或固定方向。原始轨迹须先复制为工作副本；选中原子后可输入方向和距离定距平移，也可用「选区刚体」整体平移或绕两点定义的轴转动。',
+            'The atom table and viewport share a selection. Expand Atom sets and property coloring to select by condition, save a set or color by property. Use Edit for coordinates, types and constraints. Copy an original trajectory frame first; select atoms to translate them by a specified direction and distance, or use Rigid selection to translate them as a unit or rotate around an axis defined by two points.','刚体 平移 定距 指定方向 距离 displacement translate direction distance 绕轴 旋转 rigid rotate 固定原子 选择集 条件筛选 属性着色 坐标 直接坐标 笛卡尔 分数 selective dynamics selection criteria property coloring'),
+        feature('atom-coordination','structure','逐原子配位数','Per-atom coordination numbers',
+            '原子表 → 原子选择集与属性着色。输入截断距离，可指定邻居元素，再筛选、着色或导出当前帧全部原子的 DAT。',
+            'Atom table → Atom sets and property coloring. Set a cutoff and optionally a neighbor element, then filter, color, or export the full frame to DAT.',
+            '局部配位数 配位数直方图 配位着色 配位数 DAT Rust/Wasm local coordination number coordination histogram coordination coloring coordination DAT',
+            before('每个原子都作中心，周期镜像计入邻居。只看一个中心的邻居和多面体时，请用「配位分析」。',
+                'Every atom is a center. Periodic images count as neighbors. For one center and its polyhedron, use coordination analysis.')),
         feature('symmetry','structure','空间群与标准晶胞','Space groups and standard cells',
             '在结构工作台按 Ctrl+K 搜索「空间群」，识别晶体对称性，预览原胞或常规胞。',
             'Press Ctrl+K in the workbench and search for “space group”. Inspect symmetry and preview primitive or conventional cells.','对称 识别 primitive conventional symmetry',
@@ -215,18 +240,28 @@ export const featureGroups=Object.freeze([
             '用 Ctrl+K 查找「距离」，按顺序选取原子。需要邻居列表或配位多面体时查找「配位分析」。',
             'Search for “distance” with Ctrl+K and select atoms in order. Use coordination analysis to inspect neighbors and polyhedra.','测量 键长 键角 配位 近邻 measurement'),
         feature('appearance','structure','原子序号、材质、成键与周期镜像','Atom indices, materials, bonds and periodic images',
-            '显示 → 原子 → 显示原子序号：选「总序号」或「元素内序号」，后者可指定编号元素。每幅最多显示 300 个序号，不改原子 ID。「手动着色」为选中原子指定颜色；「真空压缩」只改变视图和静态出图；在「样式预设」保存或应用基础或体系样式。',
-            'Display → Atom → Atom numbers: choose Overall index or Index within element. For the latter, pick an element to label. Up to 300 labels appear without changing atom IDs. Use Manual colors for selected atoms. Vacuum compression affects only the view and static images. Save or apply base and system styles under Style presets.','样式预设 style presets LAMMPS 渲染 键外观 颜色 手动着色 真空压缩 真空层 成键截断 约束圈 阴影 单胞 boundaries lighting manual colors vacuum compression slab bond cutoffs 原子序号 总序号 元素内序号 原子编号 按元素 标签 atom indices atom numbers atom numbering global index overall index index within element element labels'),
-        feature('energy-calculator','structure','能量与力计算器','Energy & force calculator',
-            '分析 → 结构 → 能量与力计算器。也可在计算输入中添加结构后点「通用势试算」。核对元素和周期方向，使用内置势计算单点能、原子力或扫描体积，比较内压与静态焓。',
-            'Analysis → Structure → Energy & force calculator. Or add a structure in Calculation input and choose Check potential. Check elements and periodic axes. Run a single point or scan volumes to compare pressure and static enthalpy.',
-            '离线 单点 高压 焓 体积 应力 通用势 小模型 能量和力 NEP89 MatterSim calculator pressure stress potential enthalpy volume scan offline'),
+            '显示 → 原子 → 显示原子序号：选「总序号」或「元素内序号」，后者可指定编号元素。每幅最多显示 300 个序号，不改原子 ID。「手动着色」为选中原子指定颜色；「真空压缩」只改变视图和静态出图；在「样式预设」保存或应用基础或体系样式。方向说明区分晶胞矢量 a/b/c、倒易矢量法向 a*/b*/c* 和笛卡尔 x/y/z；切换到无晶胞时说明屏幕轴方向。',
+            'Display → Atom → Atom numbers: choose Overall index or Index within element. For the latter, pick an element to label. Up to 300 labels appear without changing atom IDs. Use Manual colors for selected atoms. Vacuum compression affects only the view and static images. Save or apply base and system styles under Style presets. The direction guide distinguishes cell vectors a/b/c, reciprocal plane normals a*/b*/c*, and Cartesian x/y/z; without a cell it explains screen directions. In View direction, choose the viewing side, projected screen-up direction and roll; the three controls turn relative to the screen. Structure X, cell vector a and screen X are distinct.','晶胞矢量 晶向 屏幕方向 定向观察 视角 转动 相对屏幕转动 绕轴旋转 a b c a* b* c* 法向 笛卡尔 Cartesian cell vectors reciprocal normals screen directions view direction rotate view cube 样式预设 style presets LAMMPS 渲染 键外观 颜色 手动着色 真空压缩 真空层 成键截断 约束圈 阴影 单胞 boundaries lighting manual colors vacuum compression slab bond cutoffs 原子序号 总序号 元素内序号 原子编号 按元素 标签 atom indices atom numbers atom numbering global index overall index index within element element labels'),
+        Object.freeze({...feature('energy-calculator','structure','通用势计算工作台','ML potential workbench',
+            '本地 → 结构与轨迹 → 通用势计算工作台。先选计算方向，再点任务卡。也可用 Ctrl+K 直接查找方法。选择结构或轨迹帧。在势函数中心下载模型，或用「自定义势」导入本机文件。在「多势对比」勾选 2–16 个模型，用同一初态分别计算。分子动力学可选单段或多阶段。单段按起止温度控温，NPT 还可设起止压力。多阶段可从退火或淬火开始，逐段编辑。用「查看计划」核对时长与调压次数，按需在「输出设置」自选各阶段末帧。',
+            'Local → Structures and trajectories → ML potential workbench. Choose a calculation category, then a task card. Ctrl+K opens a method directly. Choose a structure or frame. Download a model or import a file with Custom potential in the model library. Under Compare models, select 2–16 models for the same task and initial state. Choose single or multi-stage MD. Set start and end temperatures, plus pressure targets in NPT. Edit individual stages from an annealing or quench template. View plan shows durations and volume trial counts. In Output settings, choose Custom to keep the last frame per MD stage.',
+            '约束附加能 约束能量 NVE restraint energy 计算方向 任务卡 查找方法 task cards calculation category method search 能量与力计算器 Energy & force calculator 自定义势 本机势 模型导入 动力学计划 单段模拟 多阶段动力学 起始温度 终止温度 起始压力 终止压力 逐段编辑 单段升降温 结构初速 硬约束 扩散张量 变温扩散 自选输出 各阶段末帧 RATTLE diffusion tensor stage ends single run temperature ramp pressure ramp 查看计划 复制阶段 分段时长 调压间隔 dynamics schedule view plan duplicate stage barostat interval custom potential nep.txt NEP4 ZBL Morse Lennard-Jones LJ 通用势 内置势 势函数 工作台 机器学习势 多势对比 多模型比较 相对能量 能量差 多势叠图 轨迹叠图 relative energy energy differences overlay curves 同一初态 同任务 分层 ZIP 模型版本 温度 压力 恒温浴 恒压浴 时间 单点 能量 力 体积扫描 固定晶胞 优化 NVE ML potential built-in potential machine learning potential workbench multi-potential comparison multi-model same initial state same task layered ZIP model version thermostat barostat time single point energy forces volume scan fixed cell optimization short NVE NEP89 MatterSim',
+            before('批量单点用相对能量比较同一对结构。动力学可叠图查看各势的变化。各势的能量零点可能不同。',
+                'Compare relative energies for the same two fixed structures. Overlay curves for independent trajectories. Models may use different energy references.')), potentialPage:'home'}),
+        Object.freeze({...feature('potential-jobs','structure','通用势任务队列','ML potential queue',
+            '通用势计算工作台 → 任务队列。按模型和状态查找本机任务，查看结果，或从头重跑未完成的任务。',
+            'ML potential workbench → Queue. Find local jobs by model and status, review results or restart unfinished jobs from the beginning.',
+            '通用势队列 本机任务 历史任务 计算历史 比较模型 多势对比 已中断 已取消 失败 重跑 任务状态 potential job history local jobs interrupted cancelled failed restart retry queue status'), potentialPage:'jobs'}),
+        Object.freeze({...feature('potential-results','structure','通用势结果','ML potential results',
+            '本地 → 计算结果 → 通用势结果。打开 .mhresult 或完整对比 ZIP、目录，查看结构、能量和力。读取结果不需要下载模型。按阶段查看动力学实测量，在「调压试探」核对目标压力、瞬时压力与接受状态。按温度或压力查看相邻状态差分，分组比较力拟合误差。自选输出可按阶段取末帧，结构文件和表格各自注明速度单位。',
+            'Local → Calculation results → ML potential results. Open a .mhresult, comparison ZIP or folder to inspect structures, energies and forces. Reviewing a result does not require downloading a model. Check MD measurements by stage and inspect target and instantaneous pressures in Volume trials. Review adjacent-state differences by temperature or pressure and compare force fit errors by group. Export the last frame per MD stage and check velocity units separately for structures and tables.',
+            '.mhresult mhresult 含约束能 约束附加能 NVE 最大偏移 restraint energy NVE excursion 自选输出 各阶段末帧 分段导出 速度单位 帧索引 last per MD stage velocity units export.json frames.dat 通用势结果 势计算结果 模型结果 结果包 能量 力 对比包 重开对比 分层 ZIP 文件夹 调压试探 目标压力 瞬时压力 体积波动 共同时间窗 阶段统计 温压差分 相邻状态差分 卸压曲线 力拟合误差 thermal_slopes force_errors thermal differences barostat_trials volume trials target pressure instantaneous pressure volume fluctuations common time window stage statistics ML potential results result archive comparison zip reopen folder'), potentialPage:'results'}),
         feature('recovery','structure','编辑恢复与结构差异','Recover edits and compare changes',
             '用 Ctrl+K 查找「会话与编辑恢复」，选择恢复点。导出前打开「结构差异报告」核对原子、约束与晶胞。',
             'Press Ctrl+K for sessions and recovery. Choose a restore point, then review Structure changes for atoms, constraints and the cell.','工作副本 自动保存 会话 差异报告 session restore'),
         feature('export','structure','结构转换与多帧导出','Structure conversion and frame export',
-            '导出 → 当前帧：选择结构格式并核对属性和精度。轨迹可按帧或步号范围批量导出；在「任务进度」查看本结构的分析和导出进度。',
-            'Export → Current frame: select a structure format and check properties and precision. Export trajectory ranges by frame or step. See Task progress for analysis and export jobs for this structure.','任务进度 task progress 格式转换 导出 POSCAR XYZ CIF PDB LAMMPS')
+            '导出 → 当前帧：选择结构格式并核对属性和精度。同目录同名文件存在时，当前帧导出会先询问是否覆盖；批量导出沿用原有策略。轨迹可按帧或步号范围批量导出；在「任务进度」查看本结构的分析和导出进度。',
+            'Export → Current frame: select a structure format and check properties and precision. If a same-name file exists in the destination, current-frame export asks before replacing it. Batch export keeps its existing policy. Export trajectory ranges by frame or step. See Task progress for analysis and export jobs for this structure.','覆盖 同名 当前帧 批量导出 overwrite same name current frame batch export 任务进度 task progress 格式转换 导出 POSCAR XYZ CIF PDB LAMMPS')
     ]),
     group('trajectory','pulse','轨迹与动力学','Trajectories and MD',[
         feature('stitch','stitch','多段轨迹拼接','Stitch trajectories',
@@ -235,31 +270,52 @@ export const featureGroups=Object.freeze([
             before('每段都要有唯一的正整数原子 ID，且各段的原子列名和列顺序相同。',
                 'Use unique positive integer atom IDs in each segment and keep column names and order identical.')),
         feature('compare','trajectory','结构与轨迹对比','Compare structures or trajectories',
-            '在结构工作台用 Ctrl+K 查找「结构对比」，加载另一份结构。核对原子配对后并排或叠加查看位移。',
-            'Search for “compare” with Ctrl+K in the workbench. Load a second structure, check atom correspondence and compare side by side or overlaid.','原子映射 位移 RMS mapping reordered'),
-        feature('events','trajectory','轨迹事件与迁移路径','Trajectory events and migration paths',
-            '分析 → 轨迹事件与局部几何：跟踪距离、键角和配位。时间重复时先选重启段，再点曲线定位原始帧。当前段可导出 DAT；迁移路径按原子 ID 追踪。',
-            'In Analysis, track distances, angles and coordination. For repeated times, select a restart segment and click the plot to locate the original frame. Export that segment as DAT. Migration paths follow atom IDs.','质子转移 断键 迁移 路径 motion proton trajectory XDATCAR'),
+            '在结构工作台用 Ctrl+K 查找「结构对比」，加载另一份结构。可并排或叠加查看位移。按物理时间精确配对需两侧索引完整，只匹配共同采样时刻，支持导出 DAT。按步号或步长联动时，精确命中可先看，最近帧要等索引完成。同一服务器上的 CP2K 输入可解析内嵌结构、include/restart 与关联坐标；单独选择的本机文件只按自包含输入读取。',
+            'Search for “compare” with Ctrl+K in the workbench. Compare displacements side by side or overlaid. Exact physical time requires both indexes to be complete. Match shared samples and export the pairs as DAT. Step and elapsed-time links show exact hits early and wait for a complete index to select the nearest frame. A CP2K input on the same server can resolve embedded structure, include/restart files and associated coordinates. A standalone local file is read as self-contained only.','CP2K include restart 关联坐标 内嵌结构 同服务器 自包含 步号联动 最近帧 轨迹重启 物理时间 时间配对 时间戳 共同采样 DAT timestamps exact physical time standalone local self-contained atom mapping displacement RMS mapping reordered nearest step'),
+        feature('displacement','trajectory','相对参考帧位移','Displacement from reference frame',
+            '原子表 → 原子选择集与属性着色。选参考帧，按位移筛选、着色或导出全部原子的 DAT。',
+            'Atom table → Atom sets and property coloring. Choose a reference frame, filter or color by displacement, or export every atom to DAT.',
+            '逐原子位移 原子位移 位移筛选 位移着色 位移加速 位移直方图 位移 DAT Rust/Wasm atomic displacements per-atom displacement displacement coloring displacement histogram accelerated displacement',
+            before('比较两个位置，不累计中间路程。没有原子 ID 时先核对顺序。变胞时请用文件中的解缠坐标。',
+                'Compares two positions without adding the distance traveled in between. Check row order when IDs are absent. Use unwrapped coordinates for changing cells.')),
+        feature('paths','trajectory','原子迁移轨迹线','Atomic migration paths',
+            '分析 → 原子迁移轨迹线。选择原子或选择集，按时间着色，在结构上查看路径或导出 DAT。',
+            'Analysis → Atomic migration paths. Select atoms, color their paths by time and view them in the structure or export DAT.',
+            '原子轨迹 轨迹线 原子路径 迁移路径 原子追踪 原子跟踪 跨周期追踪 路径加速 Rust/Wasm atom paths atomic trajectories migration paths atom tracking track atoms trajectory lines accelerated paths',
+            before('选择 1–128 个原子和至少两帧。没有 ID 时先核对行序。逐帧最小镜像会读取采样点之间的帧，变胞时优先用文件中的解缠坐标。',
+                'Choose 1–128 atoms and at least two frames. Verify row order if IDs are absent. Minimum-image tracking reads intervening frames. For a changing cell, use unwrapped coordinates from the file.')),
+        feature('events','trajectory','轨迹事件与局部几何','Trajectory events and local geometry',
+            '分析 → 轨迹事件与局部几何。跟踪距离、键角、配位、团簇和接触变化。点曲线定位原始帧，按运行段导出 DAT。',
+            'In Analysis, track distances, angles, coordination, clusters and contact changes. Click the plot to locate the source frame and export each run as DAT.',
+            '质子转移 断键 接触事件 最短持续时间 距离突变 配位加速 Rust/Wasm 斜晶胞配位 斜胞配位 triclinic coordination tilted cell coordination accelerated coordination motion proton trajectory XDATCAR contact events distance jumps minimum dwell',
+            before('核对时间轴和原子标识。步长恒定时可用原始步号计时。重启或 LAMMPS 单位制切换时分段统计。正交和斜晶胞均可用 Rust 加速配位统计，临界值和多镜像逐对精算。',
+                'Check the clock and atom IDs. Use step numbers for a constant timestep. Event counts restart at run boundaries and changes in LAMMPS unit style. Rust can accelerate coordination in orthogonal and tilted cells. Cutoff ties and multiple images are checked exactly.')),
         feature('network','trajectory','结构网络与演化','Structure networks and evolution',
-            '分析 → 结构网络与演化：设置截断距离后检查分子、团簇和环。扫描轨迹查看成断键及寿命。',
-            'Analysis → Structure networks and evolution: set bond cutoffs, inspect molecules, clusters and rings, or scan frames for bond changes and lifetimes.','分子识别 拓扑 成键 断键 团簇 环 ring bond lifetime'),
-        feature('rdf','trajectory','RDF、配位与氢键','RDF, coordination and hydrogen bonds',
-            '分析 → 相互作用：按元素对计算径向分布与配位数，或设置距离和角度阈值统计氢键。',
-            'Analysis → Interactions: compute radial distribution and coordination by element pair, or set distance and angle cutoffs for hydrogen bonds.','径向分布函数 H-bond 氢键分析'),
+            '分析 → 结构网络与演化。按截断检查分子、团簇和环，分段跟踪成断键和键寿命。正交及斜晶胞可加速筛选，保留全部成键镜像。',
+            'Analysis → Structure networks and evolution. Set cutoffs for molecules, clusters and rings. Track bond changes and lifetimes per run. Screening can accelerate orthogonal and skew cells while retaining all bonded images.','分子识别 拓扑 成键 断键 团簇 环 键寿命 分段 断点 成键筛选 斜晶胞成键 ring bond lifetime continuous run bond prefilter skew cell bonds'),
+        feature('rdf','trajectory','RDF 与配位统计','RDF and coordination',
+            '分析 → 相互作用。按元素对或原子类型统计径向分布与配位数。正交和斜晶胞均可自动加速，边界逐对精算。',
+            'Analysis → Interactions. Compare radial distributions and coordination by element or atom type. Automatic batch binning supports orthogonal and tilted cells, with exact checks at boundaries.',
+            '径向分布函数 RDF radial distribution coordination number RDF 加速 RDF acceleration 分箱加速 batch binning Rust/Wasm 斜晶胞分箱 倾斜晶胞 RDF triclinic RDF skew cell RDF tilted cell RDF'),
+        feature('hbond','trajectory','氢键分析','Hydrogen-bond analysis',
+            '在分析的相互作用中，按距离和角度筛选氢键。查看当前帧虚线，或统计轨迹占据率并导出 DAT。',
+            'In Analysis → Interactions, filter hydrogen bonds by distance and angle. Show dashed lines or export trajectory occupancy as DAT.',
+            '氢键占据率 供体 受体 H-bond hydrogen bond occupancy donor acceptor triplets hydrogen bonds',
+            before('确认长度单位为 Å。跨帧统计需保持原子标识方式和启用的周期轴一致。','Confirm lengths in Å. Across frames, keep the same atom identifier type and enabled periodic axes.')),
         feature('solvent-shell','trajectory','溶剂壳层交换与驻留','Solvent shell exchange and residence',
-            '结构工作台 → 分析 → 溶剂壳层交换与驻留：选择中心和邻居，设置内外距离及帧范围，比较进入、离开与驻留。只判断几何交换，不判定化学反应。',
-            'Workbench → Analysis → Solvent shell exchange and residence: choose centers and neighbors, set inner and outer distances and a frame range, then review entries, exits and residence. This measures geometric exchange, not reactions.',
-            '溶剂 水合壳 交换 驻留 停留时间 内外阈值 solvent shell hydration exchange residence',
-            before('使用已索引且至少两帧的原始轨迹，核对邻居映射和时间单位。',
-                'Use an indexed source trajectory with at least two frames. Check neighbor mapping and time units.')),
+            '分析 → 溶剂壳层交换与驻留。选中心和邻居，设置进出半径。正交和斜晶胞均可用 Rust 批量判定距离。按段查看交换并导出驻留时间 DAT。',
+            'In Analysis, choose a center, neighbors and radii. Rust can batch distance checks in orthogonal and tilted cells. Review exchanges and export residence times per run as DAT.',
+            '溶剂 水合壳 交换 驻留时间 停留时间 内外阈值 批量判定 Rust/Wasm 斜晶胞壳层 斜胞溶剂壳层 triclinic shell tilted cell shell accelerated shell solvent shell hydration exchange residence time',
+            before('至少索引两帧，核对邻居和时间单位。仅统计段内完整驻留的均值。进出壳层不能证明发生了化学反应。',
+                'Index at least two frames. Check neighbors and time units. Only complete stays in a run count toward the mean. Shell crossings alone do not establish a reaction.')),
         feature('msd','trajectory','MSD 与扩散系数','MSD and diffusion',
-            '分析 → MSD：核对原子、帧范围和时间步长。点「逐条推荐并拟合」，核对每条曲线的区间、斜率和不适合拟合的原因。',
-            'Analysis → MSD: check atoms, frame range and time step. Request a fit for each curve, then review the interval, slope and reasons for any skipped fits.','均方位移 diffusion coefficient',
-            before('至少选两帧。没有原子 ID 时，先核对各帧的原子顺序；多时间起点平均需要等间隔轨迹。',
-                'Select at least two frames. If IDs are absent, verify atom order. Multiple time origins require equal spacing.')),
+            '分析 → MSD。选择原子和帧范围。周期短位移与多时间起点平均可用 Rust 加速。点「逐条推荐并拟合」核对区间、斜率和跳过原因。',
+            'Analysis → MSD. Choose atoms and frames. Rust can accelerate short periodic steps and multi-origin averaging. Fit each curve and check its range, slope and reasons for skipping.','均方位移 diffusion coefficient ExtXYZ time_fs 文件时间 步号 帧间隔 斜晶胞位移 MSD 加速 Rust/Wasm triclinic MSD accelerated MSD 多起点 MSD 多时间起点平均 multi-origin MSD multi-origin averaging file steps frame intervals',
+            before('至少选两帧。优先用文件时间，也可按步号或帧间隔换算。无原子 ID 时先核对原子顺序。多时间起点平均需要等间隔轨迹。',
+                'Select at least two frames. Use recorded time or convert steps or frame intervals. If IDs are absent, verify atom order. Multiple time origins require equal spacing.')),
         feature('strain','trajectory','局部晶型与应变','Local order and strain',
-            '分析 → 结构 → 局部晶型与应变：设置近邻截断，选择参考帧，用颜色定位局部结构变化。',
-            'Analysis → Structure → Local order and strain: set neighbor cutoffs, select a reference frame and color atoms by local changes.','CNA Q4 Q6 D2min 晶型 相变 shear'),
+            '分析 → 结构 → 局部晶型与应变。选参考帧，按变化着色。相邻晶型只在同一运行段内比较。悬停结果标题查看加速范围。',
+            'Analysis → Structure → Local order and strain. Choose a reference frame and color changes. Adjacent samples are compared within runs. Hover over the result heading for acceleration details.','CNA Q4 Q6 D2min 晶型加速 局部应变加速 晶型分段 相变 shear CNA acceleration local strain acceleration segmented local order'),
         feature('per-atom','trajectory','LAMMPS 原子属性历史','LAMMPS per-atom history',
             '打开文本 dump，在「分析」按原子、类型或分子查看力、速度、电荷及自定义列的变化。',
             'Open a text dump. In Analysis, inspect forces, velocities, charges and custom columns by atom, type or molecule.','LAMMPS dump lammpstrj 属性统计'),
@@ -296,8 +352,9 @@ export const featureGroups=Object.freeze([
             '打开「算例时间线」，从输入和作业追踪到日志、结构帧和导出记录。用「检查异常与续算」定位疑点。',
             'Open Case timeline to trace inputs and jobs to log records, frames and exports. Use Check run and restart to investigate issues.','追溯 异常 证据 溯源 diagnostics'),
         feature('restart','folder','续算预演','Restart preview',
-            '算例时间线 → 续算预演：选择相关输出，核对续算候选和缺失文件。预演不会提交作业。',
-            'Case timeline → Restart preview: select the output and review candidates and missing files. A preview does not submit a job.','中断 恢复 续跑 重新提交 resubmit'),
+            '算例时间线 → 续算预演：选择相关输出，读取输入证据并核对 INCAR 的 ISTART、ICHARG，以及 TMPCAR、TAUCAR、vaspwave.h5 等续算候选和缺失文件。预演不会提交作业。',
+            'Case timeline → Restart preview: select the output, read input evidence and check INCAR ISTART and ICHARG plus restart candidates and missing files such as TMPCAR, TAUCAR and vaspwave.h5. A preview does not submit a job.',
+            '中断 恢复 续跑 重新提交 resubmit 读取输入证据 input evidence INCAR ISTART ICHARG TMPCAR TAUCAR vaspwave.h5 VASP restart files'),
         feature('reaction-free-energy','reaction','自定义反应自由能图','Custom reaction free-energy diagram',
             '本地 → 科研绘图 → 自定义反应自由能图，也可从多算例汇总进入。按状态 G 或逐步 ΔG 绘图。支持 CHE、CO₂RR 模板和 DAT/SVG。自动保存一份本机草稿，可导入导出 JSON；恢复后须重新核对。',
             'Local → Plot studio → Custom reaction free-energy diagram, also available from Case summary. Use state G or step ΔG, optional CHE, CO₂RR and DAT/SVG. One local draft autosaves. Import or export JSON and recheck restored inputs.','CHE CO2RR Gibbs RHE SHE ZPE 催化 反应 自由能 电位',
@@ -317,7 +374,7 @@ export const featureGroups=Object.freeze([
     group('results','chart','结果与材料分析','Results and materials',[
         feature('vasp-output','folder','VASP 计算分析','VASP output',
             '打开 OUTCAR，检查收敛、能量、温度、受力和磁矩。关联轨迹后可定位对应的结构帧。变胞 MD 分列离子与晶格动能，按合计核对 OSZICAR。',
-            'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames. For variable-cell MD, compare the sum of the separate ionic and lattice kinetic energies with OSZICAR.','VASP 输出 日志 SCF 结果检查 force OSZICAR EKIN_LAT NpT 晶格动能 lattice kinetic energy'),
+            'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames. For variable-cell MD, compare the sum of the separate ionic and lattice kinetic energies with OSZICAR.','VASP 输出 日志 SCF 结果检查 force OSZICAR EKIN_LAT NpT 晶格动能 lattice kinetic energy VASP 温度缩放 缩放与轨迹 抽帧 NBLOCK KBLOCK SMASS XDATCAR rescale targets trajectory sampling'),
         feature('cp2k-ldos-review','file','CP2K 原子组 LDOS 核对','Check CP2K atom-group LDOS',
             '本地 → 计算结果 → 打开输出：选择组投影 PDOS。核对数据来源、各组曲线、参考零点和组重叠。','Local → Calculation results → Open output: choose a group-projected PDOS. Inspect source, group traces, energy reference and overlap.','CP2K LDOS DOS atom group 组投影'),
         feature('vasp-spin-output-check','file','VASP 自旋输出核对','Check VASP spin output',
@@ -325,21 +382,21 @@ export const featureGroups=Object.freeze([
         feature('vasp-strain-results','file','VASP 对称应变结果拟合','Fit VASP paired strain results',
             '打开 OUTCAR，从应变核对面板选择零和正负应变结果。','Open OUTCAR, then choose the zero and opposite-strain results in the strain panel.','VASP 应变 正负 应力 strain stress'),
         feature('lammps-stage-audit','file','LAMMPS NVT → NVE 核对','LAMMPS NVT → NVE checks',
-            '打开 LAMMPS 日志，在 NVT → NVE 核对面板检查切换及生产段能量。','Open a LAMMPS log, then check stage boundaries and production energy in NVT → NVE checks.','LAMMPS staged NVT NVE drift'),
+            '打开 LAMMPS 日志，在「NVT → NVE 核对」对照步号、时间和速度帧，查看 NVE 能量漂移。','Open a LAMMPS log. In NVT → NVE checks, compare steps, times and velocity frames and review NVE energy drift.','LAMMPS staged NVT NVE drift 切换 步号 时间不一致 速度帧 温差 时间回退 stage boundary time mismatch velocity frames clock reset'),
         feature('lammps-heat-audit','file','LAMMPS 热流采样诊断','LAMMPS heat-flux sampling checks',
             '打开 LAMMPS 日志，在热流采样诊断中核对分块、有效样本和积分窗口。','Open a LAMMPS log, then use Heat-flux sampling checks to review blocks, effective samples and integration windows.','LAMMPS Green Kubo 热流 heat flux'),
         feature('cp2k-output','folder','CP2K 计算分析','CP2K output',
-            '在输出日志右侧选择「CP2K 计算分析」，核对能量、应力和结构帧，或查看 NEB、振动与自由能。',
-            'Choose CP2K analysis beside the output log. Review energy, stress and matching frames, or inspect NEB, vibrations and free energy.',
-            'ener stress CP2K 输出 结果检查 metadynamics 速度采样间隔 速度轨迹 步距 疑缺帧 跨段配对 velocity sampling interval cadence stride missing frames gaps 2026.2 9.1',
+            '从输出日志打开「CP2K 计算分析」，核对波函数重启、能量、应力和结构帧，或查看 NEB、振动与原生 HILLS 自由能。',
+            'Open CP2K analysis beside the output log. Check wavefunction restarts, energy, stress and matching frames, or inspect NEB, vibrations and free energy from native HILLS.',
+            'ener stress CP2K 输出 结果检查 波函数重启 波函数回退 原子初猜 WFN wavefunction restart atomic guess read_mo_set_from_restart metadynamics 良温元动力学 偏置 自由能 MetaD HILLS FES WTGAMMA DELTA_T well-tempered bias free energy 速度采样间隔 速度轨迹 步距 疑缺帧 跨段配对 velocity sampling interval cadence stride missing frames gaps 2026.2 9.1',
             next('关联速度 XYZ 后，在所选段核对 EACH MD 计划与实测步距。用同段原始 .ener 配对时，请核对速度单位并确认 CP2K 9.1 或 2026.2。没有计划时只以实测为依据；段对应不明确时不自动配对。疑缺点不等于丢帧；可定位原文并另存间隔核验 DAT。',
                 'Link a velocity XYZ and compare its selected segment’s observed stride with the EACH MD plan. To pair original files from the same segment, check the velocity unit and confirm CP2K 9.1 or 2026.2 for the velocity XYZ and .ener. Without a plan, use observed spacing only. Ambiguous segments are not paired automatically. Suspected gaps are not confirmed lost frames. Jump to source lines and save a separate cadence DAT.')),
         feature('lammps-output','folder','LAMMPS 计算分析','LAMMPS output',
             '打开 log.lammps 或为文本日志选择 LAMMPS 分析，核对列映射、热力学曲线与对应轨迹。从完整的 info system 输出识别单位制与维数。',
             'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories. Read units and dimensions from complete info system output.',
-            'LAMMPS 输出 日志 结果检查 thermo 主压力 极差 压力张量 剪切 principal pressure span tensor shear eigenvalues anisotropy info system units dimensions 单位制 维数',
-            next('在「压力核对」中，只有维数明确、压力单位已知且一致、同一行张量完整时才计算主压力与极差，不把缺失剪切分量当零。可定位原文并另存主压力 DAT。',
-                'In Pressure check, principal pressures and their span require a known dimension, consistent known pressure units, and a complete tensor on the same row. Missing shear is not zero. Jump to source lines and save a separate principal pressure DAT.')),
+            'LAMMPS 输出 日志 结果检查 thermo 主压力 极差 压力张量 剪切 principal pressure span tensor shear eigenvalues anisotropy info system units dimensions 单位制 维数 长日志 原始记录 定位 MSD 原子属性 日志时间 long log original record log time atom properties',
+            next('在长曲线上选点可查看原始记录。时间相同时，用序号切换记录。MSD 和原子属性曲线可用所选帧唯一匹配的日志时间。在「压力核对」中，只有维数明确、压力单位已知且一致、同一行张量完整时才计算主压力与极差，不把缺失剪切分量当零。可定位原文并另存主压力 DAT。',
+                'Select a point on a long curve to view the original record. Use the record number to distinguish identical times. MSD and atom property curves can use log times uniquely matched to the selected frames. In Pressure check, principal pressures and their span require a known dimension, consistent known pressure units, and a complete tensor on the same row. Missing shear is not zero. Jump to source lines and save a separate principal pressure DAT.')),
         feature('bands','folder','能带、态密度与有效质量','Bands, DOS and effective mass',
             '打开 EIGENVAL、DOSCAR 或 PROCAR。拟合有效质量前核对 KPOINTS 和晶胞。各算例独立对齐时可单独重试；读取失败的旧参考须确认后才入图。部分占据态可逐条定位到 k 点、能带和自旋；不据此判定带隙。',
             'Open EIGENVAL, DOSCAR or PROCAR. Check KPOINTS and the cell for effective mass. When aligning each case independently, retry individual references and explicitly confirm stale values before plotting. Locate individual partially occupied states by k point, band and spin. No gap is inferred from them.',
@@ -406,8 +463,8 @@ export const featureGroups=Object.freeze([
             '科研绘图 → 科研组图：排列多个面板，统一字体与坐标范围，插入结构快照。',
             'Plot studio → Figure layout: arrange panels, align fonts and axes and add structure snapshots.','组合拼图 排版 布局 inset figure'),
         feature('slice','structure','剖切与科研图片标注','Slices and figure annotations',
-            '显示 → 剖切与局部观察：只显示目标薄层。用「科研图片标注」添加角度、箭头、比例尺或局部放大图。',
-            'Display → Slice and inspect: isolate a slab visually. Add angles, arrows, scale bars or a magnified inset under Figure annotations.','切片 标注 hkl 比例尺'),
+            '显示 → 剖切与局部观察：可设置多个剖切面，只绘制切面并保留原子显示。用「科研图片标注」添加角度、箭头、比例尺或局部放大图。',
+            'Display → Slice and inspect: set multiple clipping planes, draw only the cut surfaces, and keep atoms visible. Add angles, arrows, scale bars or a magnified inset under Figure annotations.','多剖切面 只绘制切面 保留原子 multiple clipping planes cut surfaces keep atoms slice 标注 hkl 比例尺'),
         feature('image','structure','结构图片与矢量图','Structure images and vectors',
             '导出 → 结构图片：设置尺寸后另存 PNG、TIFF 或 SVG；桌面版也可导出 PDF。',
             'Export → Image: set dimensions and save PNG, TIFF or SVG. Desktop also supports PDF.','截图 高清 图片 图片导出 渲染 矢量 SVG PDF'),
@@ -431,8 +488,9 @@ export const featureGroups=Object.freeze([
             '作业 → 详情 / 操作 → 计算进度：先选定作业和输出，核对最近步号、时间估计和异常证据。',
             'Jobs → Details / Actions → Calculation progress: select a job and its output. Review the latest step, estimated time and diagnostic evidence.','Slurm PBS 作业状态 续算 失败 排错'),
         feature('safe-restart','job','安全续算到新目录','Restart safely in a new directory',
-            '作业 → Slurm 已结束的 VASP 作业 → 详情 → 安全续算。先核对 CONTCAR 和输入再创建不重名目录，提交仍需单独确认；原算例不改。「续算记录」可核对新目录和子作业，回执不明时核对归属再关联，不重投。',
-            'Jobs → stopped VASP job in Slurm → Details → Safe restart. Verify CONTCAR and inputs, create a fresh directory, then confirm submission separately. The source is untouched. Restart records link new folders and child jobs. Check ownership before linking an uncertain receipt. This does not resubmit the job.','restart continue checkpoint CONTCAR VASP Slurm 新目录 检查点',
+            '作业 → Slurm 已结束的 VASP 作业 → 详情 → 安全续算。先按「读取输入证据」核对 INCAR，另查 CONTCAR。仅普通自洽离子弛豫可尝试自动创建新目录。创建与提交分开，提交仍需单独确认。原算例保留。回执不明时在「续算记录」核对目录和子作业归属再关联，避免重投。',
+            'Jobs → ended VASP job in Slurm → Details → Safe restart. First use Read input evidence to check INCAR. Verify CONTCAR separately. Only ordinary self-consistent ionic relaxations can use automatic folder creation. Directory creation and submission are separate. Submission requires separate confirmation. The source stays intact. If a receipt is unclear, check folder and job ownership in Restart records before linking. Avoid resubmitting.',
+            'restart continue checkpoint CONTCAR VASP Slurm 新目录 检查点 读取输入证据 read input evidence INCAR ISTART ICHARG 自洽 离子弛豫 ordinary self-consistent ionic relaxation',
             before('仅支持 IBRION 为 1、2 或 3 的离子弛豫，不适用于分子动力学。先核对副本的 NSW。',
                 'Only ionic relaxations with IBRION 1, 2 or 3 are supported, not molecular dynamics. Review NSW in the copy.')),
         feature('walltime-risk','job','作业时限预警','Job wall-time risk',
@@ -446,9 +504,6 @@ export const featureGroups=Object.freeze([
             'Local → Calculation inputs & cases → Calculation file handoff. Check species order, size and SHA-256 for CONTCAR → static POSCAR or SCF CHGCAR → DOS. Confirm to save a local ZIP without editing originals or submitting jobs.','VASP 工作流 交接 CONTCAR POSCAR CHGCAR DOS',
             before('SCF → DOS 要提供目标 POSCAR；弛豫 → 静态时可选优化前 POSCAR 对照元素顺序。',
                 'For SCF → DOS, provide the target POSCAR. For relaxation → static, the original POSCAR is an optional species reference.')),
-        feature('workflow','jobs','计算流程与依赖作业','Calculation workflows',
-            '作业 → 计算流程：设置脚本、依赖和收敛要求。提交结果不明时先「核对归属」，确认后关联；补齐输出后点「修复后复核」。不会自动重投或放行下游。',
-            'Jobs → Calculation workflows: set scripts, dependencies and convergence checks. For an uncertain submission verify ownership before linking. Recheck repaired outputs; downstream steps stay gated and jobs are not resubmitted automatically.','Slurm PBS 依赖 任务链 作业提交 批量'),
         feature('usage','jobs','核时统计','Core-hour usage',
             '在「作业」选择服务器和调度系统，设置统计日期范围，查阅可核对的 CPUTime 记录。',
             'In Jobs, choose the server, scheduler and date range to review reported CPUTime records.','Slurm PBS 资源用量 CPU hours accounting')
@@ -473,16 +528,26 @@ export const featureGroups=Object.freeze([
     ])
 ]);
 
-const normalize=text=>String(text).normalize('NFKC').toLowerCase().replace(/[\s_./–—-]+/g,' ').trim();
+const normalize=text=>String(text).normalize('NFKC').toLowerCase().replace(/\bmulti[\s_‐‑–—-]+origins?\b/g,'multiorigin').replace(/(^|\s)h[-‐–]bonds?\b/g,'$1hbond').replace(/[\s_./–—-]+/g,' ').trim();
 const index=new Map(featureGroups.flatMap(group=>group.items.map(item=>[
     item, normalize([...group.title,...item.title,...item.steps,item.aliases,...(item.guide || [])].join(' '))
 ])));
 
 export function searchFeatures(query='',category='all'){
-    const terms=normalize(query).split(' ').filter(Boolean);
-    return featureGroups.filter(group=>category==='all' || category===group.id)
-        .map(group=>({...group,items:group.items.filter(item=>terms.every(term=>index.get(item).includes(term)))}))
+    const phrase=normalize(query),terms=phrase.split(' ').filter(Boolean);
+    const methodMatch=terms.length>0&&searchPotentialMethods(String(query)).length>0;
+    const groups=featureGroups.filter(group=>category==='all' || category===group.id)
+        .map(group=>({...group,items:group.items.filter(item=>
+            (methodMatch&&item.potentialPage==='home')||terms.every(term=>index.get(item).includes(term)))}))
         .filter(group=>group.items.length);
+    // Keep every match. Only rank full phrases ahead of scattered words in
+    // filtered copies, never mutate the catalog or its default group order.
+    if(terms.length>1){
+        const exact=item=>Number(index.get(item).includes(phrase));
+        for(const group of groups)group.items.sort((a,b)=>exact(b)-exact(a));
+        groups.sort((a,b)=>exact(b.items[0])-exact(a.items[0]));
+    }
+    return groups;
 }
 
 
@@ -505,6 +570,10 @@ const destinations={
     about:      ['settings','about','打开关于','Open About'],
     addServer:  ['settings','addServer','添加服务器','Add server'],
     structureHub:['local','structureHub','打开结构与轨迹','Open structures and trajectories'],
+    potentialWorkbench:['local','potentialWorkbench','打开通用势计算工作台','Open ML potential workbench'],
+    potentialJobs:['local','potentialJobs','打开通用势任务队列','Open ML potential queue'],
+    potentialResults:['local','potentialResults','打开通用势结果','Open ML potential results'],
+    outputChecks:['local','outputChecks','打开输出核查','Open output checks'],
     wb11ResultAudit:['local','wb11ResultAudit','打开输入结果核对','Open result receipt check'],
     wb11CaseBatch:['local','wb11CaseBatch','打开跨目录批量对照','Open batch case comparison'],
     resultsHub: ['local','resultsHub','打开结果工具','Open results tools'],
@@ -617,7 +686,7 @@ export function featureContext(win=globalThis){
     };
 }
 export function featureAccess(row,context={},entryAvailable=true){
-    const route=row.inputEngine?'page':Object.hasOwn(routeKinds,row.target)?routeKinds[row.target]:'page';
+    const route=row.inputEngine||row.potentialPage?'page':Object.hasOwn(routeKinds,row.target)?routeKinds[row.target]:'page';
     const picker=['structure','file','folder'].includes(route);
     let ready=true, condition=['打开对应页面或工具。','Opens the corresponding page or tool.'];
     if(row.inputEngine){
@@ -675,7 +744,9 @@ export function requestFeatureWorkspaceView(view){
     return true;
 }
 function resolve(row,options,en,context){
-    const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.inputEngine?'inputGenerator':row.target];
+    const destination=row.potentialPage==='home'?'potentialWorkbench':row.potentialPage==='results'?'potentialResults':
+        row.potentialPage==='jobs'?'potentialJobs':row.inputEngine?'inputGenerator':row.target;
+    const [page,action,zhButton,enButton,zhTag,enTag]=destinations[destination];
     const capable=action && Object.hasOwn(options.actions || {},action) && typeof options.actions[action]==='function';
     const access=featureAccess(row,context,capable);
     const useAction=capable && (!access.picker || access.ready) && (row.target!=='cod' || context.nativeCod);
@@ -684,7 +755,7 @@ function resolve(row,options,en,context){
     const tag=fallback ? en?'Via page':'从页面进入' : en?enTag || 'Direct':zhTag || '直接打开';
     const label=fallback ? en?enFallback:zhFallback : en?enButton:zhButton;
     let note='';
-    if(useAction && !row.inputEngine && (row.target==='structure' || row.target==='trajectory')){
+    if(useAction && !row.inputEngine && !row.potentialPage && (row.target==='structure' || row.target==='trajectory')){
         note=en ? 'Choose one matching file to reveal the tool. If you choose several, open the intended structure from the list.' : '选一个匹配的文件即可定位工具。若选择多个，请从列表打开目标结构。';
     }else if(action==='localFiles'){
         note=en ? 'In Local, choose files, then click a file name in the list to open it.' : '在「本地」选好文件后，点击列表中的文件名打开。';
@@ -692,12 +763,15 @@ function resolve(row,options,en,context){
         note=en ? 'In Local, choose the case folder first.' : '先在「本地」点击「选择算例目录」。';
     }
     return {...access,tag,label,note,id:useAction ? action : page,
-        run:useAction ? ()=>['localFiles','localFolder','inputGenerator'].includes(action) ? options.actions[action](row) : options.actions[action]() :
+        run:useAction ? ['localFiles','localFolder','inputGenerator'].includes(action) ? ()=>options.actions[action](row) : ()=>options.actions[action]() :
             typeof options.navigate==='function' ? ()=>options.navigate(page) : null};
 }
 
 const styles=`
 .rdt-features {container:features / inline-size;min-width:0;overflow-wrap:anywhere;padding-bottom:24px}
+.rdt-features .fc-methods {display:flex;gap:6px;flex-wrap:wrap;margin:12px}
+.rdt-features details .fc-methods button {margin:0;flex:1 1 220px;min-width:0;max-width:100%;min-height:38px;justify-content:space-between;white-space:normal;text-align:start;overflow-wrap:anywhere;border:1px solid currentColor}
+.rdt-features .fc-methods svg {flex-shrink:0}
 .rdt-features .fc-head {display:flex;gap:18px;align-items:center;justify-content:space-between}
 .rdt-features h1 {margin:0}
 .rdt-features .fc-head p {margin:6px 0 0;color:var(--muted);font-size:13px}
@@ -743,7 +817,13 @@ const styles=`
 .rdt-features .fc-compare-toggle[aria-pressed=true] {color:var(--green);background:var(--rdt-hover,var(--soft))}
 .rdt-features .fc-tool-strip {display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .rdt-features .fc-tool-strip button {display:inline-flex;align-items:center;gap:6px;white-space:normal;max-width:100%}
-.rdt-features .fc-tool-strip button[aria-expanded=true] {border-color:var(--green)}
+.rdt-features .fc-tool-strip button[hidden] {display:none}
+.rdt-features .fc-tool-strip button[aria-expanded=true] {color:var(--green);border-color:currentColor}
+.rdt-features .fc-filter-panel {padding:6px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+.rdt-features .fc-filter-panel[hidden] {display:none}
+.rdt-features .fc-more span {overflow-wrap:anywhere;text-align:start}
+.rdt-features .fc-more::after {content:"";flex:none;width:6px;height:6px;margin:-3px 3px 0;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.rdt-features .fc-more[aria-expanded=true]::after {transform:rotate(225deg);margin-top:4px}
 .rdt-features :is(.fc-comparison,.fc-views) {border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0;background:var(--card);min-width:0}
 .rdt-features :is(.fc-comparison,.fc-views) > :first-child {margin-top:0}
 .rdt-features .fc-selection {display:flex;flex-wrap:wrap;gap:5px;padding:0;list-style:none}
@@ -903,6 +983,7 @@ export function mountFeatureCatalog(container,options={}){
         workspaceSecondary.hidden=parent.subgroups.length<2;
         for(const group of model.groups){
             const {control}=taskButtons.get(group.id);
+            control.hidden=group.id==='other' && !group.count && workspaceGroup!=='other';
             control.dataset.matches=String(group.count);
             control.setAttribute('aria-pressed',String(group.id===workspaceGroup));
         }
@@ -964,10 +1045,31 @@ export function mountFeatureCatalog(container,options={}){
     favoriteView.append(glyph('star'),favoriteTitle,favoriteCount);
     const clearView=button('',reset,'plain fc-reset');
     clearView.dataset.featureReset='';
-    advanced.append(favoriteView,routeChoice.label,accessChoice.label,clearView);
+    const drawer=node('div','fc-filter-panel'),filterToggle=button('',()=>showFilters(drawer.hidden),'plain fc-more');
+    const filterCaption=node('span');
+    drawer.id='featureFilterPanel';
+    filterToggle.append(glyph('filter'),filterCaption);
+    filterToggle.setAttribute('aria-controls',drawer.id);
+    filterToggle.dataset.featureFilters='';
+    advanced.append(routeChoice.label,accessChoice.label);
+    drawer.append(advanced,filters);
+    function showFilters(open){
+        drawer.hidden=!open;
+        filterToggle.setAttribute('aria-expanded',String(open));
+    }
+    function labelFilters(){
+        const active=[];
+        if(category!=='all')active.push(tr(...groups.find(group=>group.id===category).title));
+        for(const item of [routeChoice,accessChoice]){
+            if(item.select.value!=='all')active.push(item.select.selectedOptions[0]?.textContent);
+        }
+        filterCaption.textContent=[tr('更多筛选','More filters'),...active].join(' · ');
+    }
+    showFilters(initial==='filters');
     const toolStrip=node('div','fc-tool-strip');
     const compareRegion=node('section','fc-comparison'),compareHead=node('h2'),compareHint=node('p','fc-feature-message');
     const comparePicks=node('ul','fc-selection'),compareGrid=node('div','fc-compare-grid'),compareLive=node('p','fc-feature-message');
+    compareLive.dataset.featureCompareStatus='';
     compareLive.setAttribute('role','status');
     compareRegion.id='featureComparison';compareRegion.dataset.featureComparison='';
     compareHead.id='featureComparisonHeading';compareRegion.setAttribute('aria-labelledby',compareHead.id);
@@ -1014,8 +1116,8 @@ export function mountFeatureCatalog(container,options={}){
         if(focus){viewButton.focus();viewButton.scrollIntoView({block:'nearest'});}
     }
     showViews(false);
-    toolStrip.append(compareButton,viewButton);
-    root.append(node('style','',styles),header,advanced,toolStrip,viewsRegion,compareLive,compareRegion,workspace,filters,count,status,results);
+    toolStrip.append(favoriteView,filterToggle,compareButton,viewButton,clearView);
+    root.append(node('style','',styles),header,toolStrip,drawer,viewsRegion,compareLive,compareRegion,workspace,count,status,results);
 
     function readLatestViews(){
         const current=featureViewSnapshot(storage);
@@ -1094,7 +1196,7 @@ export function mountFeatureCatalog(container,options={}){
             catalogFavorites:()=>{
                 reset(false);favoritesOnly=true;render();favoriteView.focus();
             },
-            catalogFilters:()=>{routeChoice.select.focus();routeChoice.select.scrollIntoView({block:'nearest'});},
+            catalogFilters:()=>{showFilters(true);routeChoice.select.focus();routeChoice.select.scrollIntoView({block:'nearest'});},
             catalogCompare:()=>showCompare(true,true),
             catalogViews:()=>showViews(true,true)
         }
@@ -1106,14 +1208,14 @@ export function mountFeatureCatalog(container,options={}){
     function localize(){
         root.lang=en?'en':'zh-CN';
         name.textContent=tr('功能','Features');
-        intro.textContent=tr('查看全部功能、使用条件及真实入口。搜索或展开不会读取文件。',
-            'Browse all features, requirements and actual entry points. Searching and expanding never reads files.');
+        intro.textContent=tr('搜索和展开说明不会读取文件。','Search and preview without opening files.');
         input.placeholder=tr('搜功能或文件名，如 NEB、LOCPOT','Find a feature or file type: NEB, LOCPOT…');
         input.setAttribute('aria-label',tr('搜索功能','Search features'));
         advanced.setAttribute('aria-label',tr('按入口和条件筛选','Filter by route and access'));
         filters.setAttribute('aria-label',tr('功能分类','Categories'));
         routeChoice.localize('入口方式','Route');
         accessChoice.localize('当前使用条件','Current access');
+        labelFilters();
         favoriteTitle.textContent=tr('收藏','Favorites');
         clearView.textContent=tr('清除筛选','Clear filters');
         buttons.forEach((filter,i)=>{filter.textContent=tr(...groups[i].title);});
@@ -1215,6 +1317,7 @@ export function mountFeatureCatalog(container,options={}){
     }
     function refreshEntryButtons(id){
         const canRun=Boolean(resolve(knownFeatures.get(id),custom,en,getContext()).run);
+        for(const link of root.querySelectorAll('[data-feature="'+id+'"] [data-potential-task]'))link.disabled=!canRun;
         for(const go of root.querySelectorAll('[data-feature="'+id+'"] button.primary,[data-comparison-go="'+id+'"]'))go.disabled=!canRun;
     }
     function disclosure(item,open=false){
@@ -1235,21 +1338,28 @@ export function mountFeatureCatalog(container,options={}){
         detail.append(note);
         let issue,renderedEntry;
         const failure=()=>tr('暂时无法打开，请按上方路径进入。','Unable to open. Follow the steps above instead.');
-        const go=button('',async()=>{
+        const go=button('',()=>launch(),'primary'),methodLinks=[];
+        async function launch(method){
             const entry=resolve(item,custom,en,getContext());
             if(!detail.open || !detail.isConnected || go.disabled || !entry.run || pending.has(item.id))return;
+            if(method&&(!entry.ready||entry.id!=='potentialWorkbench'))return;
             if(entry.id!==renderedEntry.id || entry.ready!==renderedEntry.ready){
                 label(entry);return; // condition changed: show the new next step first
             }
             pending.add(item.id);go.disabled=true;issue?.remove();
-            try {await entry.run();}
+            for(const link of methodLinks)link.disabled=true;
+            try {
+                if(method)await custom.actions.potentialWorkbench(method.id);
+                else await entry.run();
+            }
             catch {
                 issue=node('span','',failure());issue.setAttribute('role','alert');detail.append(issue);
             } finally {
                 pending.delete(item.id);
                 refreshEntryButtons(item.id);
+                for(const link of methodLinks)link.disabled=go.disabled;
             }
-        },'primary');
+        }
         function label(copy=resolve(item,custom,en,getContext())){
             renderedEntry=copy;
             title.textContent=tr(...item.title);
@@ -1274,6 +1384,24 @@ export function mountFeatureCatalog(container,options={}){
         label();
         resultLabels.push(()=>label());
         detail.append(go);
+        if(item.potentialPage==='home' && typeof custom.actions?.potentialWorkbench==='function'){
+            const choices=searchPotentialMethods(input.value).slice(0,4);
+            if(choices.length){
+                const shortcuts=node('div','fc-methods');
+                for(const method of choices){
+                    const link=button('',()=>launch(method),'plain');
+                    methodLinks.push(link);link.disabled=go.disabled;
+                    link.dataset.potentialTask=method.id;
+                    const rename=()=>{
+                        const title=tr(method.zh,method.en);
+                        link.textContent=title;link.append(glyph('right'));
+                        link.setAttribute('aria-label',tr('打开任务设置 · ','Open task settings · ')+title);
+                    };
+                    rename();resultLabels.push(rename);shortcuts.append(link);
+                }
+                detail.insertBefore(shortcuts,steps);
+            }
+        }
         if(item.id==='multiwfn' && custom.actions.multiwfnExamples){
             const demo=button('',()=>custom.actions.multiwfnExamples(),'plain');
             demo.dataset.multiwfnExamples='';
@@ -1312,6 +1440,7 @@ export function mountFeatureCatalog(container,options={}){
         const total=chosen.count;
         const filtered=Boolean(input.value || reference || inputWorkflowsOnly || favoritesOnly || category!=='all' || route!=='all' || access!=='all' || workspaceGroup!=='all');
         clearView.hidden=clearWorkspace.hidden=!filtered;
+        labelFilters();
         updateWorkspaceControls(workspaceModel);
         localizeWorkspace();
         favoriteView.setAttribute('aria-pressed',String(favoritesOnly));

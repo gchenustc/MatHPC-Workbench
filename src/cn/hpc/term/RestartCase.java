@@ -12,6 +12,7 @@ final class RestartCase {
     static final int LIMIT=16*1024*1024;
     static final String SCRIPT="resume.slurm";
     private static final Set<String> STOPPED=Set.of("TIMEOUT","FAILED","CANCELLED","PREEMPTED","NODE_FAIL","OUT_OF_MEMORY");
+    private static final Pattern POTENTIAL_ONLY=Pattern.compile("(?i)\\bL?MBJ\\b");
     private static final String INVALID="续算核对失败：仅支持已终止的 Slurm 作业、规范目录和简单的 VASP 续算输入。";
     private static final String CHANGED="续算文件、作业或目录已变化。请核对原目录与新目录，不要重复提交。";
     private static void require(boolean ok) throws IOException { if(!ok)throw new IOException(INVALID); }
@@ -110,6 +111,12 @@ final class RestartCase {
         return "#!/bin/sh\n#SBATCH --nodes=1\n#SBATCH --ntasks="+tasks+"\n#SBATCH --time="+minutes+
             "\n#SBATCH --output=resume-%j.out\nset -eu\nsrun vasp_std\n";
     }
+    private static boolean enabled(Map<String,String> fields,String key)throws IOException{
+        String value=fields.get(key);
+        if(value==null||value.matches("(?i)F|FALSE|\\.F(?:ALSE)?\\."))return false;
+        require(value.matches("(?i)T|TRUE|\\.T(?:RUE)?\\."));
+        return true;
+    }
     static String edit(String text,int remaining,Map<String,String> fields)throws IOException{
         // Reject includes, ambiguous/repeated keys, path-like values and compound directives.
         StringBuilder out=new StringBuilder();
@@ -130,9 +137,17 @@ final class RestartCase {
             }
             out.append(original).append('\n');
         }
+        // Only self-consistent relaxations using vasp_std and legacy seed files.
+        // The executable version is unknown, so never infer an HDF5 wave restart.
+        String start=fields.getOrDefault("ISTART","0");
         require(fields.getOrDefault("IBRION","").matches("[123]")&&fields.containsKey("NSW")&&
-            Integer.parseInt(fields.get("NSW"))>0&&fields.getOrDefault("ISTART","0").matches("[012]")&&
-            fields.getOrDefault("ICHARG","2").matches("(?:0|1|2|11|12)"));
+            Integer.parseInt(fields.get("NSW"))>0&&start.matches("[012]")&&
+            fields.getOrDefault("ICHARG","2").matches("[012]"));
+        require(!enabled(fields,"LH5")||start.equals("0"));
+        require(!enabled(fields,"LSORBIT")&&!enabled(fields,"LNONCOLLINEAR")&&!enabled(fields,"LPARD"));
+        for(String key:List.of("METAGGA","XC"))
+            require(!POTENTIAL_ONLY.matcher(fields.getOrDefault(key,"")).find());
+        require(!fields.containsKey("KPOINTS_OPT_MODE")&&!enabled(fields,"LKPOINTS_OPT"));
         return out.substring(0,out.length()-1);
     }
     private static String[] tokens(BufferedReader r)throws IOException{
@@ -225,14 +240,15 @@ final class RestartCase {
         byte[] input=store.read(folder+"/INCAR",262144);
         Map<String,String> fields=new HashMap<>();
         String incar=edit(Bridge.editorText(input),remaining,fields);
+        // Optional grids cannot be copied. Explicit LKPOINTS_OPT=false only
+        // disables KPOINTS_OPT, so a KPOINTS_ELPH companion needs manual review.
+        require(!store.exists(folder+"/KPOINTS_ELPH"));
+        if(!fields.containsKey("LKPOINTS_OPT"))require(!store.exists(folder+"/KPOINTS_OPT"));
         List<String> needed=new ArrayList<>(List.of("CONTCAR","POTCAR"));
         if(store.exists(folder+"/KPOINTS"))needed.add("KPOINTS");
-        else {
-            String v=fields.getOrDefault("KSPACING","");
-            require(v.matches("[0-9.]+")&&Double.isFinite(Double.parseDouble(v))&&Double.parseDouble(v)>0);
-        }
+        else require(number(fields.getOrDefault("KSPACING",""))>0);
         if(!"0".equals(fields.getOrDefault("ISTART","0")))needed.add("WAVECAR");
-        if(Set.of("1","11").contains(fields.get("ICHARG")==null?"":fields.get("ICHARG")))needed.add("CHGCAR");
+        if("1".equals(fields.get("ICHARG")))needed.add("CHGCAR");
         for(String name:needed){
             byte[] data=store.read(folder+"/"+name,LIMIT);
             if(name.equals("CONTCAR"))geometry(data);

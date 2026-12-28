@@ -97,7 +97,7 @@
         filter.onchange=()=>{shown=filter.checked?rows.filter(r=>r[2]):rows;step(0);};
         bar.append(summary,label,prev,next,back,index,forward);
         main.append(bar,head,box);
-        if(onJump)main.append(el('p','muted',tr('单击右侧行号返回草稿位置。','Click a line number on the right to return to the draft.')));
+        if(onJump)bar.append(window.rdtReading.hint(tr('跳转行号','Jump to line'),tr('单击右侧行号返回草稿位置。','Click a line number on the right to return to the draft.')));
         panel.showModal();display(starts[0]);
     }
     function resolve(parent,base,value,other,apply){

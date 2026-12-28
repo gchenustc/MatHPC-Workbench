@@ -4,6 +4,48 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 0.1.0 · 2026-12-28
+
+### English
+
+#### New features
+
+1. Run local calculations with machine-learned potentials
+   - Choose a structure, a model and a task. Download weights on demand or import verified local files. Check elements, calculation capabilities and limits before running. Compare several models in separate result folders.
+2. Set up molecular dynamics
+   - Use one run for a constant temperature or a ramp. Combine stages for annealing, quenching or pressure changes. Review initial velocities, constraints, output intervals and the stage plan together.
+3. Prepare inputs and inspect trajectories
+   - CP2K, VASP and LAMMPS group settings by task. Build a multi-stage LAMMPS calculation, inspect each input and export a project. Analyze periodic paths, multi-origin MSD, reference-frame displacement and per-atom coordination. Save the underlying values as tables.
+4. Work across files and views
+   - Copy paths, use multiple terminal tabs, orient a view with a chosen up direction, and draw several section planes while keeping the atoms visible. Find worked examples in the searchable bilingual guide.
+
+#### Fixes
+
+1. More reliable analysis
+   - Frame identity checks and run boundaries keep unrelated samples apart. Canceled reads no longer replace a newer result. Selected trajectory calculations use local Rust kernels with checked fallback paths for unsupported cases.
+2. Moving from 2.x
+   - Version numbering restarts at **0.1.0**. Download it directly from this release. Back up your data and quit the app first. For an installed 2.11.0 copy, run Setup in the existing location. For a portable copy, extract the ZIP into a new empty folder and keep the original intact.
+
+### 简体中文
+
+#### 新增功能
+
+1. 在本机使用通用势计算
+   - 选择结构、模型和任务，按需下载权重或导入已核验的本地文件。运行前查看元素、计算能力和适用范围。可选多个模型做同一任务，结果分目录保存。
+2. 编排分子动力学
+   - 一段即可恒温、升温或降温。退火、淬火和变压可按阶段组合，统一核对初速度、约束、输出间隔与各段计划。
+3. 准备输入与分析轨迹
+   - CP2K、VASP 和 LAMMPS 按任务组织设置。可组合多段 LAMMPS 计算，逐文件预览并导出项目。支持周期轨迹追踪、多起点均方位移、相对参考帧的位移和逐原子配位，可导出明细表。
+4. 文件与视图操作
+   - 一键复制路径，在多个终端标签间切换。定向观察可指定画面上方，多个剖切面可保留原子显示。双语手册可搜索操作步骤和算例。
+
+#### 问题修复
+
+1. 轨迹分析
+   - 核对帧内原子身份和运行段边界，避免混用不同样本。取消读取后，旧结果不会覆盖新选择。部分轨迹计算使用本地 Rust 内核加速，超出支持范围时回到原计算路径。
+2. 从 2.x 升级
+   - 本版从 **0.1.0** 重新编号，可直接从本页下载。已有用户请先备份数据并完全退出程序。2.11.0 安装版用 Setup 安装到原位置，便携版保留原目录，将 ZIP 解压到新的空目录。
+
 ## 2.11.0 · 2026-12-21
 
 ### English

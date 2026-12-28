@@ -6,6 +6,15 @@ module.exports=async function workflow({assert,cdp,exec,lang,field,press,seen,se
     const value=k=>exec(id=>document.querySelector('[data-rs="'+id+'"]').value,k);
     const text=k=>exec(id=>document.querySelector('[data-rs="'+id+'"]').textContent,k);
     const focus=()=>exec(()=>document.activeElement.dataset.rs);
+    const moduleHelp=()=>exec(()=>document.querySelector('[data-rs=lw-kind]').getAttribute('aria-description'));
+    const sameRow=async(...keys)=>{
+        const boxes=await exec(keys=>keys.map(k=>{
+            const {top,left,width}=document.querySelector('[data-rs="'+k+'"]').getBoundingClientRect();
+            return {top,left,width};
+        }),keys);
+        assert.ok(boxes.every((box,i)=>box.width>0&&(!i||box.left>boxes[i-1].left)&&Math.abs(box.top-boxes[0].top)<1),
+            'Expected aligned inputs '+keys.join(', ')+' '+JSON.stringify(boxes));
+    };
     const script=()=>value('lg-preview');
     const ready=async expected=>{
         assert.equal(await exec(()=>!document.querySelector('[data-rs="lg-save"]').disabled),expected,await text('lg-notice'));
@@ -35,6 +44,18 @@ module.exports=async function workflow({assert,cdp,exec,lang,field,press,seen,se
     await seen(scope);
     await change('lg-job','nvt');await change('lg-steps',37);
     const baseline=await script();
+    await click('lg-tab-run');
+    await change('lg-velocityLoop','all');
+    await ready(false);
+    await click('lg-locate');assert.equal(await focus(),'lg-velocityLoop');
+    await change('lg-velocityLoop','local');await change('lg-velocityDist','uniform');
+    await change('lg-velocityZeroLinear',false);await change('lg-velocityZeroAngular',true);
+    await ready(true);assert.match(await script(),/mom no rot yes dist uniform loop local/);
+    await fit(scope);
+    await screenshot('30-lammps-draw-zh',scope,true);
+    await change('lg-velocityLoop','auto');await change('lg-velocityDist','gaussian');
+    await change('lg-velocityZeroLinear',true);await change('lg-velocityZeroAngular',false);
+    assert.equal(await script(),baseline);
     await click('lg-tab-structure');await exec(()=>document.querySelector('[data-rs=lg-build-box]').open=true);
     await change('lg-build-help','not a help listing');await click('lg-build-apply');
     assert.equal(await script(),baseline);assert.match(await text('lg-build-status'),/未应用/);
@@ -47,8 +68,379 @@ module.exports=async function workflow({assert,cdp,exec,lang,field,press,seen,se
     await change('lg-build-help',listing.replace('\nnve\n','\nnve nvt\n'));await click('lg-build-apply');
     await ready(true);assert.match(await text('lg-warnings'),/fix nvt/);await fit(scope);
     await click('lg-build-clear');assert.equal(await script(),baseline);
+    // Switching modes preserves both drafts. A transfer is a separate,
+    // reviewable action. A stale confirmation must never replace a workflow.
+    await click('lg-tab-run');await click('lg-to-workflow');
+    await sameRow('lg-dt','lg-steps');
+    assert.match(await text('lg-transfer'),/第 1 段.*NVT.*37 步/);
+    assert.equal(await script(),baseline);
+    await screenshot('59-workflow-transfer',scope,true);
+    await click('lg-cancel-transfer');assert.equal(await focus(),'lg-to-workflow');
+    await lang('en');await theme('dark');
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:720,deviceScaleFactor:1,mobile:false});
+    await settle();await click('lg-to-workflow');
+    assert.match(await text('lg-transfer'),/Stage 1.*NVT.*37 steps/);
+    assert.doesNotMatch(await text('lg-transfer'),/[\u4e00-\u9fff]/u);
+    assert.equal(await focus(),'lg-transfer');
+    assert.deepEqual(await exec(()=>[...document.querySelectorAll('.lw-transfer,.lw-transfer *')]
+        .filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth+1).map(x=>x.dataset.rs||x.className)),[]);
+    assert.deepEqual(await exec(()=>[innerWidth,innerHeight]),[390,720]);
+    assert.deepEqual(await exec(()=>Object.values([...document.querySelectorAll('.sc-lammps .sc-form>.rdt-pane-tabs>button[role=tab]')]
+        .reduce((rows,button)=>{const y=button.getBoundingClientRect().top;rows[y]=(rows[y]||0)+1;return rows;},{}))),[2,2]);
+    await screenshot('59-workflow-transfer-en',scope);
+    for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await settle();await seen(scope);assert.equal(await focus(),'lg-to-workflow');
+    assert.equal(await exec(()=>document.querySelector('[data-rs=lg-transfer]').hidden),true);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');await settle();
+    await lang('zh-CN');await theme('light');await ready(true);
+    assert.equal(await script(),baseline);
+    await click('lg-to-workflow');
+    await exec(()=>{window.lwQA.stale=document.querySelector('[data-rs=lg-confirm-transfer]');});
+    await change('lg-steps',38);await ready(true);
+    await exec(()=>window.lwQA.stale.click());
+    assert.equal(await exec(()=>document.querySelector('[data-rs=lg-transfer]').hidden),true);
+    assert.match(await script(),/^run 38$/m);
+    await change('lg-restart',7);await ready(true);await click('lg-to-workflow');
+    assert.match(await text('lg-transfer'),/周期重启/);
+    assert.equal(await exec(()=>!!document.querySelector('[data-rs=lg-confirm-transfer]')),false);
+    await click('lg-transfer-locate');assert.equal(await focus(),'lg-restart');
+    await change('lg-restart',0);await change('lg-steps',37);assert.equal(await script(),baseline);
     await click('lg-workflow');await ready(true);
     assert.match(await script(),/minimize .+\n[\s\S]*nvt temp [\s\S]*npt temp /);
+    const workflowBaseline=await script();
+    await click('lg-single');await click('lg-to-workflow');await click('lg-confirm-transfer');
+    await ready(true);assert.equal(await focus(),'lw-stage-0');
+    assert.equal(await value('lw-steps'),'37');assert.equal(await value('lw-kind'),'nvt');
+    assert.match(await text('lw-duration'),/1 段 · 37 步/);
+    await change('lw-preset','anneal');
+    assert.match(await text('lw-trial'),/5 段.*NVT → NVT/);
+    assert.match(await text('lw-duration'),/1 段 · 37 步/);
+    await change('lw-preset','relax');
+    await click('lw-undo');await ready(true);assert.equal(await script(),workflowBaseline);
+    // Invalid text belongs to the selected group editor. A hidden draft
+    // survives, but cannot block another group or bypass recipe validation.
+    await toggle('recipes');await click('lw-read');
+    const cleanRecipe=await value('lw-recipe');
+    const files=async()=>{
+        await click('lg-save');await settle();
+        return exec(()=>window.lwQA.calls.shift().files);
+    };
+    const cleanFiles=await files();
+    for(const [selector,key,off] of [['target','types','all'],['loadTarget','loadTypes','same']]){
+        await toggle('groups');await change('lw-'+selector,'types');await change('lw-'+key,'1，2');
+        await ready(false);await click('lg-locate');assert.equal(await focus(),'lw-'+key);
+        await change('lw-'+selector,off);await ready(true);
+        assert.equal(await script(),workflowBaseline);
+        await toggle('recipes');await click('lw-read');assert.equal(await value('lw-recipe'),cleanRecipe);
+        assert.deepEqual(await files(),cleanFiles);
+        const invalid=JSON.parse(cleanRecipe);invalid.workflow[key]='1，2';
+        await change('lw-recipe',JSON.stringify(invalid));await click('lw-apply');
+        assert.ok((await text('lw-recipe-note')).length>0);await ready(true);
+        await change('lw-'+selector,'types');await ready(false);assert.equal(await value('lw-'+key),'1，2');
+        await change('lw-'+key,'01');await ready(true);await change('lw-'+selector,off);
+        await toggle('recipes');await click('lw-read');
+        const valid=await value('lw-recipe');assert.equal(JSON.parse(valid).workflow[key],'01');
+        await click('lw-apply');await ready(true);await click('lw-read');assert.equal(await value('lw-recipe'),valid);
+        await change('lw-recipe',cleanRecipe);await click('lw-apply');await ready(true);
+    }
+    // Selecting a different stage does not disable an active output.
+    const longBins='0'.repeat(63)+'15';
+    await click('lw-stage-1');await toggle('output');await change('lw-rdf',true);
+    await change('lw-rdfBins',longBins);await ready(false);
+    await click('lw-stage-2');await ready(false);await click('lg-locate');
+    assert.equal(await focus(),'lw-rdfBins');assert.equal(await value('lw-rdfBins'),longBins);
+    await change('lw-rdf',false);await ready(true);assert.equal(await script(),workflowBaseline);
+    await toggle('recipes');await click('lw-read');assert.equal(await value('lw-recipe'),cleanRecipe);
+    assert.deepEqual(await files(),cleanFiles);
+    const oversized=JSON.parse(cleanRecipe);oversized.workflow.stages[1].rdfBins=longBins;
+    await change('lw-recipe',JSON.stringify(oversized));await click('lw-apply');
+    assert.match(await text('lw-recipe-note'),/格式/);await ready(true);
+    await change('lw-rdf',true);await ready(false);assert.equal(await value('lw-rdfBins'),longBins);
+    await change('lw-rdfBins',longBins.slice(1));await ready(true);await change('lw-rdf',false);
+    await toggle('recipes');await click('lw-read');
+    assert.equal(JSON.parse(await value('lw-recipe')).workflow.stages[1].rdfBins,longBins.slice(1));
+    await change('lw-recipe',cleanRecipe);await click('lw-apply');await ready(true);
+    await click('lg-single');assert.equal(await script(),baseline);
+    // A module switch edits the selected stage, not the entire workflow.
+    await click('lg-to-workflow');await click('lg-confirm-transfer');
+    const longTemp='300.'+'0'.repeat(61);
+    await toggle('groups');await change('lw-initialTemp',longTemp);await ready(false);
+    await click('lg-locate');assert.equal(await focus(),'lw-initialTemp');
+    await change('lw-kind','run0');await ready(true);
+    await change('lw-kind','nvt');await ready(false);assert.equal(await value('lw-initialTemp'),longTemp);
+    await change('lw-initialTemp',300);await ready(true);
+    const stageFields=keys=>exec(keys=>Object.fromEntries(keys.map(key=>{
+        const field=document.querySelector('[data-rs="lw-'+key+'"]');
+        return [key,field.type==='checkbox'?field.checked:field.value];
+    })),keys);
+    // Transport stages start with their own bins and axis. They must not
+    // silently disable the profile or turn it on in ordinary MD on return.
+    await toggle('output');
+    for(const [kind,profileAxis,bins] of [['thermal','z','8'],['viscosity','z','8'],['flow','y','16'],['gradient','z','16']]){
+        await change('lw-kind',kind);await ready(true);
+        assert.deepEqual(await stageFields(['profile','profileAxis','bins']),{profile:true,profileAxis,bins});
+        assert.ok((await script()).includes('s01-'+kind+'-profile.dat'));
+        await change('lw-kind','nvt');await ready(true);
+        assert.deepEqual(await stageFields(['profile']),{profile:false});
+        assert.doesNotMatch(await script(),/-profile\.dat/);
+    }
+    await change('lw-dt',0.002);await change('lw-t0',311);await change('lw-t1',433);
+    await change('lw-thermo',7);await change('lw-checkpoint',true);
+    await toggle('output');await change('lw-dump',3);await change('lw-dumpLast',true);await change('lw-dumpForce',true);await ready(true);
+    const mdFields=['steps','dt','t0','t1','thermo','checkpoint','dump','dumpLast','dumpForce'];
+    const mdValues=await stageFields(mdFields),mdScript=await script();
+    assert.deepEqual(mdValues,{steps:'37',dt:'0.002',t0:'311',t1:'433',thermo:'7',checkpoint:true,dump:'3',dumpLast:true,dumpForce:true});
+    await change('lw-kind','run0');await ready(true);
+    assert.doesNotMatch(await script(),/nvt temp|^write_restart |^dump /m);
+    await change('lw-thermo',9);await change('lw-snapshot',false);
+    await change('lw-kind','minimize');await ready(true);
+    assert.deepEqual(await stageFields(['thermo','snapshot']),{thermo:'9',snapshot:false});
+    await change('lw-minStyle','fire');await change('lw-dt',0.004);await change('lw-maxiter',231);
+    const minScript=await script();
+    assert.match(minScript,/^min_style fire$/m);
+    await change('lw-kind','nvt');await ready(true);
+    assert.deepEqual(await stageFields(mdFields),mdValues);
+    assert.equal(await script(),mdScript);
+    await change('lw-kind','npt');assert.deepEqual(await stageFields(mdFields),mdValues);
+    await change('lw-p1',17);await change('lw-kind','nph');
+    assert.equal(await value('lw-p1'),'17');
+    await toggle('barostat');await change('lw-usePtemp',true);await change('lw-ptemp',0);
+    await ready(false);await change('lw-kind','npt');await ready(true);
+    assert.match(await script(),/npt temp 311 433 [\d.]+ iso 0 17 /);
+    assert.doesNotMatch(await script(),/ptemp/);
+    await change('lw-kind','nph');await ready(false);
+    assert.equal(await value('lw-ptemp'),'0');
+    await change('lw-ptemp',342);await ready(true);assert.match(await script(),/ptemp 342/);
+    await change('lw-kind','nvt');await change('lw-t1','');await ready(false);
+    await change('lw-kind','run0');await ready(true);
+    await click('lg-save');await settle();
+    const staticSave=await exec(()=>window.lwQA.calls.shift());
+    assert.deepEqual(staticSave.files.map(f=>f.name),['in.workbench','structure.data','workflow.json','CHECKLIST.txt']);
+    assert.equal(staticSave.files[0].text,await script());
+    const [staticStage]=JSON.parse(staticSave.files[2].text).workflow.stages;
+    assert.equal(staticStage.kind,'run0');
+    assert.deepEqual([staticStage.dt,staticStage.t0,staticStage.t1,staticStage.p1,staticStage.dump,staticStage.maxiter,
+        staticStage.checkpoint,staticStage.dumpForce,staticStage.usePtemp,staticStage.ptemp],
+        [0.001,300,300,0,0,1000,false,false,undefined,undefined]);
+    await change('lw-kind','minimize');await ready(true);assert.equal(await script(),minScript);
+    await click('lw-undo');assert.equal(await value('lw-kind'),'run0');
+    await change('lw-kind','nvt');await ready(false);assert.equal(await value('lw-t1'),'');
+    await change('lw-t1',433);await ready(true);assert.equal(await script(),mdScript);
+    await change('lw-kind','nve');await change('lw-dump',0);await ready(false);
+    await click('lw-fix-0');await ready(true);assert.equal(await value('lw-dump'),'7');
+    await change('lw-kind','nvt');assert.deepEqual(await stageFields(mdFields),{...mdValues,dump:'7'});
+    await change('lw-dump',3);assert.equal(await script(),mdScript);
+    await toggle('recipes');await change('lw-recipe',staticSave.files[2].text);await click('lw-apply');
+    await change('lw-kind','nvt');assert.equal(await value('lw-steps'),'1000');
+    await click('lw-undo');await click('lw-undo');assert.equal(await script(),mdScript);
+    await change('lw-kind','minimize');assert.equal(await script(),minScript);
+
+    // Duplicate while static, edit its hidden MD draft and reorder the twins.
+    await change('lw-kind','run0');await click('lw-duplicate');await change('lw-kind','nvt');
+    assert.deepEqual(await stageFields(mdFields),mdValues);
+    await change('lw-steps',59);await change('lw-kind','run0');await click('lw-earlier');
+    await click('lw-stage-1');await change('lw-kind','nvt');assert.deepEqual(await stageFields(mdFields),mdValues);
+    await click('lw-stage-0');await change('lw-kind','nvt');assert.equal(await value('lw-steps'),'59');
+    await click('lw-stage-1');await click('lw-remove');
+    await change('lw-insert-kind','run0');await click('lw-insert');await change('lw-kind','nvt');
+    assert.equal(await value('lw-steps'),'1000');
+    await click('lw-stage-0');await change('lw-kind','run0');
+    await click('lg-reset');await ready(true);assert.equal(await script(),workflowBaseline);
+    await change('lw-kind','nvt');assert.equal(await value('lw-steps'),'1000');
+    await click('lw-undo');await click('lw-undo');assert.equal(await value('lw-kind'),'run0');
+    await change('lw-kind','nvt');assert.equal(await value('lw-steps'),'59');
+
+    // Correct a heat-sampling conflict by selecting NVE. The first switch
+    // carries the sample window. Later switches recover the edited NVE draft.
+    await click('lg-reset');await click('lw-stage-2');await toggle('output');
+    await change('lw-heat',true);await change('lw-heatEvery',4);await change('lw-heatLagCount',8);
+    await change('lw-heatFrequency',64);await ready(false);
+    assert.match(await text('lw-problems'),/热流采样.*NVE/);
+    await change('lw-kind','nve');await ready(true);
+    assert.deepEqual(await stageFields(['heat','heatEvery','heatLagCount','heatFrequency']),
+        {heat:true,heatEvery:'4',heatLagCount:'8',heatFrequency:'64'});
+    assert.match(await script(),/s03-nve-heat-correlation\.dat/);
+    assert.match(await text('lw-timing-2'),/热流完整窗口 × [1-9]\d* · 步号 \d+/);
+    await change('lw-heatFrequency',128);await ready(true);
+    const editedHeat=await script();
+    await change('lw-kind','nvt');await ready(true);assert.doesNotMatch(await script(),/heat-correlation\.dat/);
+    await change('lw-kind','npt');await ready(false);assert.equal(await value('lw-heatFrequency'),'64');
+    await change('lw-kind','nve');await ready(true);assert.equal(await value('lw-heatFrequency'),'128');
+    assert.equal(await script(),editedHeat);
+    await click('lg-reset');await click('lg-single');assert.equal(await script(),baseline);
+    await click('lg-workflow');await click('lw-stage-1');await change('lw-t1',481);
+    await change('lw-insert-kind','run0');await click('lw-insert');
+    await change('lw-insert-kind','npt');await click('lw-insert');
+    assert.equal(await value('lw-t0'),'481');assert.equal(await value('lw-t1'),'481');
+    await change('lw-t0',287);await ready(true);assert.match(await script(),/npt temp 287 481/);
+    await sameRow('lw-steps','lw-dt','lw-thermo');
+    await sameRow('lw-t0','lw-t1','lw-tdamp');
+    assert.match(await text('lw-match-t0'),/287 → 481 K/);
+    await click('lw-match-t0');assert.equal(await focus(),'lw-t0');
+    assert.equal(await value('lw-t0'),'481');assert.equal(await value('lw-t1'),'481');
+    await click('lw-undo');assert.equal(await value('lw-t0'),'287');await click('lw-match-t0');
+    await change('lw-p1',28);await change('lw-insert-kind','nph');await click('lw-insert');
+    assert.equal(await value('lw-p0'),'28');assert.equal(await value('lw-p1'),'28');
+    await change('lw-p0',17);await change('lw-p1',3);await ready(true);
+    assert.match(await text('lw-match-p0'),/XYZ · 17 → 28 bar/);
+    await exec(()=>document.querySelector('[data-rs=lw-match-p0]').scrollIntoView({block:'center'}));
+    await screenshot('59-workflow-match',scope,true);
+    await click('lw-match-p0');assert.equal(await value('lw-p0'),'28');assert.equal(await value('lw-p1'),'3');
+    await change('lw-p1',28);
+    await toggle('barostat');await change('lw-usePtemp',true);await change('lw-ptemp',0);
+    await ready(false);await click('lg-locate');assert.equal(await focus(),'lw-ptemp');
+    await change('lw-ptemp',297);await ready(true);assert.match(await script(),/ nph iso 28 28 [\d.]+ ptemp 297/);
+    await toggle('schedule');await toggle('files-4');
+    assert.match(await text('lw-timing-4'),/P XYZ 28 → 28 bar.*ptemp 297 K.*继承前段速度/);
+    await exec(()=>document.querySelector('[data-rs=lw-timing-4]').scrollIntoView({block:'center'}));
+    await fit(scope);await screenshot('59-workflow-pressure',scope,true);
+    const beforeReset=await script();assert.match(await text('lg-reset'),/重置流程/);
+    await click('lg-reset');await ready(true);
+    assert.equal(await script(),workflowBaseline);
+    await click('lw-undo');assert.equal(await script(),beforeReset);
+    await click('lg-reset');await click('lg-single');assert.equal(await script(),baseline);
+    await click('lg-workflow');assert.equal(await script(),workflowBaseline);
+    // Two dt values with an off-grid boundary at 5. The second dump
+    // starts at 5 but the preceding dump stops at 4.
+    await click('lg-tab-run');await click('lw-stage-1');await toggle('output');
+    await change('lw-dump',2);await change('lw-thermo',2);await change('lw-steps',5);
+    await change('lw-checkpoint',true);await click('lw-stage-2');
+    await change('lw-kind','nve');await change('lw-dump',2);await change('lw-thermo',2);
+    await change('lw-dt','.002');await change('lw-steps',4);await ready(true);
+    await toggle('schedule');
+    const timing=()=>exec(()=>[...document.querySelectorAll('.lw-timing')].map(n=>n.innerText));
+    const schedule=()=>exec(()=>document.querySelector('[data-rs=lw-schedule] summary').innerText);
+    assert.match(await schedule(),/共 7 帧/);
+    assert.match(await text('lw-duration'),/3 段 · 9 步 · 0\.013 ps/);
+    assert.match(await text('lw-timing-0'),/最多 1000 次迭代.*不计入 MD 时长.*快照 1 帧/);
+    assert.match(await text('lw-timing-1'),/步号 0–5 · 0–0\.005 ps.*3 帧 · 末帧在第 4 步/);
+    assert.match(await text('lw-timing-2'),/步号 5–9 · 0\.005–0\.013 ps.*4 行.*3 帧 · 末帧在第 8 步/);
+    assert.match(await exec(()=>document.querySelector('[data-rs=lw-timing-2] .lw-offgrid').title),/整除 9/);
+    const gridScript=await script();
+    await toggle('output');await change('lw-dumpLast',true);await ready(true);
+    assert.match(await schedule(),/共 8 帧/);
+    assert.match(await text('lw-timing-2'),/4 帧 · 第 9 步补写末帧/);
+    assert.match(await text('lw-schedule'),/实际步号/);
+    assert.match(await script(),/^dump_modify wb_s03 .* every v_wb_s03nextDump\b/m);
+    await click('lg-save');await settle();
+    const extended=await exec(()=>window.lwQA.calls.shift());
+    assert.equal(extended.files[0].text,await script());
+    const extendedRecipe=JSON.parse(extended.files.find(f=>f.name==='workflow.json').text);
+    assert.deepEqual(extendedRecipe.workflow.stages.map(s=>s.dumpLast??false),[false,false,true]);
+    assert.match(extended.files.find(f=>f.name==='CHECKLIST.txt').text,/s03-nve.*step 9.*shorter/);
+    await change('lw-dump',0);await ready(true);
+    assert.equal(await exec(()=>document.querySelector('[data-rs=lw-dumpLast]').disabled),true);
+    assert.match(await text('lw-timing-2'),/轨迹已关/);
+    assert.doesNotMatch(await script(),/nextDump/);
+    await change('lw-dump',100);await ready(true);
+    assert.match(await text('lw-timing-2'),/2 帧 · 第 9 步补写末帧/);
+    await change('lw-dump',2);await change('lw-dumpLast',false);await ready(true);
+    assert.equal(await script(),gridScript);
+    assert.match(await schedule(),/共 7 帧/);
+    assert.equal(await exec(()=>!!document.querySelector('[data-rs=lw-resume-2]')),false);
+    assert.match(await text('lw-resume-checks'),/核对重启文件来源和单位制（metal）.*手动核对累计时间和步长.*不查同名输出/);
+    await change('lg-version','23Jun2022');await ready(true);
+    assert.match(await text('lw-resume-checks'),/步号、原子数、时间和步长.*后续段已有可读/);
+    await change('lg-version','');await ready(true);
+    await toggle('resume-checks');
+    const bringPlan=async()=>{
+        await exec(()=>document.querySelector('[data-rs=lw-schedule]').scrollIntoView({block:'center'}));
+        await settle();
+    };
+    await bringPlan();
+    await screenshot('43-lammps-zh',scope,true);
+    // Save through the editor, alter the time grid and restore it from the
+    // exact workflow.json returned by the project's archive callback.
+    await click('lg-save');await settle();
+    const mixed=await exec(()=>window.lwQA.calls.shift());
+    assert.equal(mixed.engine,'lammps');
+    assert.deepEqual(mixed.files.map(f=>f.name),['in.workbench','structure.data','in.after-s02','workflow.json','CHECKLIST.txt']);
+    assert.equal(mixed.files[0].text,await script());
+    assert.match(mixed.files[2].text,/read_restart s02-nvt\.restart[\s\S]*jump in.workbench wb_s03/);
+    assert.match(mixed.files[4].text,/Total MD steps: 9 \| Duration: 0\.013[0-9]* ps/);
+    await change('lw-steps',8);await ready(true);assert.match(await text('lw-duration'),/13 步 · 0\.021 ps/);
+    await toggle('recipes');await change('lw-recipe',mixed.files[3].text);
+    await click('lw-apply');await ready(true);
+    assert.match(await text('lw-duration'),/9 步 · 0\.013 ps/);assert.match(await schedule(),/共 7 帧/);
+    await click('lg-save');await settle();
+    assert.deepEqual(await exec(()=>window.lwQA.calls.shift()),mixed);
+    const checkpointedScript=await script();
+    assert.match(checkpointedScript,/^write_restart s02-nvt\.restart$/m);
+    await click('lw-stage-1');await change('lw-checkpoint',false);await ready(true);
+    assert.doesNotMatch(await script(),/s02-nvt\.restart|read_restart/);
+    assert.equal(await exec(()=>!!document.querySelector('[data-rs=lw-resume-1]')),false);
+    await click('lg-save');await settle();
+    const withoutCheckpoint=await exec(()=>window.lwQA.calls.shift());
+    assert.deepEqual(withoutCheckpoint.files.map(f=>f.name),['in.workbench','structure.data','workflow.json','CHECKLIST.txt']);
+    assert.equal(withoutCheckpoint.files[0].text,await script());
+    assert.doesNotMatch(withoutCheckpoint.files[3].text,/s02-nvt\.restart|in\.after-s02/);
+    await change('lw-checkpoint',true);await ready(true);assert.equal(await script(),checkpointedScript);
+    await click('lw-stage-2');assert.equal(Number(await value('lw-dt')),.002);
+    await exec(()=>{document.querySelector('[data-rs=lw-recipes]').open=false;});
+    const points=[[320,600,1],[390,720,1],[960,700,1],[1360,900,1]];
+    for(const [locale,style] of [['zh-CN','light'],['en','dark']]){
+        await lang(locale);await theme(style);await ready(true);
+        assert.match(await moduleHelp(),locale==='en'?/active module only/:/配方只保存当前模块/);
+        assert.equal((await timing()).length,3);
+        if(locale==='en'){
+            assert.match(await schedule(),/Timing & sampling · 7 frames/);
+            await toggle('output');await change('lw-dumpLast',true);await ready(true);
+            assert.match(await schedule(),/Timing & sampling · 8 frames/);
+            assert.match(await text('lw-timing-2'),/Final frame added at step 9/);
+            assert.match(await text('lw-schedule'),/shorten the last interval/);
+            await change('lw-dumpLast',false);await ready(true);
+            assert.equal(await script(),checkpointedScript);
+            assert.match(await text('lw-resume-checks'),/Resume checks.*unit style \(metal\).*No output checks/);
+            assert.doesNotMatch((await timing()).join(''),/[\u4e00-\u9fff]/u);
+        }
+        await fit(scope,points);
+        for(const [width,height] of points){
+            await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+            await settle();await bringPlan();assert.deepEqual(await exec(()=>[innerWidth,innerHeight]),[width,height]);
+            assert.deepEqual(await exec(()=>[...document.querySelectorAll('.lw-timing,.lw-timing *')]
+                .filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth+1).map(x=>x.dataset.rs||x.className)),[]);
+            if(locale==='en'&&width===1360)await screenshot('43-lammps-en',scope);
+            if(locale==='zh-CN'&&width===390)await screenshot('43-lammps-390',scope);
+        }
+    }
+    await cdp.send('Emulation.clearDeviceMetricsOverride');await settle();
+    await lang('zh-CN');await theme('light');await ready(true);
+    await exec(()=>document.querySelector('[data-rs=lw-resume-1]').focus());
+    for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:type==='keyDown'?'\r':''});
+    assert.equal(await focus(),'lg-preview');
+    assert.equal(await value('lg-file'),'in.after-s02');
+    assert.match(await script(),/read_restart s02-nvt\.restart[\s\S]*jump in.workbench wb_s03/);
+    await bringPlan();await screenshot('43-lammps-resume',scope,true);
+    await click('lw-script-2');assert.equal(await value('lg-file'),'in.workbench');
+    assert.match(await exec(()=>{const a=document.querySelector('[data-rs=lg-preview]');return a.value.slice(a.selectionStart,a.selectionEnd);}),/^# s03-nve[\s\S]*timestep 0\.002[\s\S]*run 4/);
+    await click('lw-edit-1');assert.equal(await focus(),'lw-steps');assert.equal(await value('lw-steps'),'5');
+    await change('lw-dt','');await ready(false);
+    assert.deepEqual(await timing(),[]);assert.doesNotMatch(await schedule(),/帧/);
+    assert.doesNotMatch(await text('lw-duration'),/ps/);
+    await change('lw-dt','.001');await ready(true);
+    assert.match(await schedule(),/共 7 帧/);
+    await change('lw-dump','0');await ready(true);assert.match(await schedule(),/共 4 帧/);
+    assert.match(await text('lw-timing-1'),/轨迹已关/);
+    await click('lw-later');await ready(true);
+    assert.match(await text('lw-timing-1'),/步号 0–4 · 0–0\.008 ps/);
+    assert.match(await text('lw-timing-2'),/步号 4–9 · 0\.008–0\.013 ps/);
+    assert.match(await text('lw-timing-1'),/s02-nve\.restart/);
+    await exec(()=>{for(const k of ['schedule','output'])document.querySelector('[data-rs=lw-'+k+']').open=false;});
+    await click('lw-load');await ready(true);assert.equal(await script(),workflowBaseline);
+    await toggle('groups');await toggle('draw');
+    await change('lw-velocityLoop','all');await ready(false);
+    assert.match(await text('lw-problems'),/loop all/);
+    await click('lw-locate-0');assert.equal(await focus(),'lw-velocityLoop');
+    await click('lw-fix-0');await ready(true);assert.equal(await script(),workflowBaseline);
+    await change('lw-velocityDist','uniform');await change('lw-velocityZeroAngular',true);
+    assert.match(await script(),/mom yes rot yes dist uniform loop geom/);
+    assert.equal(((await script()).match(/velocity all create/g)||[]).length,1);
+    await change('lw-velocity','keep');await ready(false);
+    assert.equal(await exec(()=>!!document.querySelector('[data-rs=lw-velocityDist]')),false);
+    await change('lw-velocity','create');await ready(true);
+    assert.equal(await value('lw-velocityDist'),'uniform');
+    await change('lw-velocity','auto');await change('lw-velocityDist','gaussian');await change('lw-velocityZeroAngular',false);
+    assert.equal(await script(),workflowBaseline);
     await screenshot('lammps-flow-zh',scope,true);
     if(process.env.RDT_DOC_SCREENSHOTS){
         await lang('en');await ready(true);await fit(scope);
@@ -73,6 +465,13 @@ module.exports=async function workflow({assert,cdp,exec,lang,field,press,seen,se
     assert.match(await script(),/s02-nve-pressure-correlation\.dat/);
     await toggle('output');await change('lw-stressFrequency','98');await ready(false);
     assert.match(await text('lw-problems'),/压力间隔/);
+    await change('lw-kind','nvt');await ready(true);
+    assert.doesNotMatch(await script(),/pressure-correlation|offdiag-pressure/);
+    await click('lg-save');await settle();
+    const nvtSave=await exec(()=>window.lwQA.calls.shift());
+    const nvtStage=JSON.parse(nvtSave.files.find(f=>f.name==='workflow.json').text).workflow.stages[1];
+    assert.deepEqual([nvtStage.kind,nvtStage.stressAcf,nvtStage.stressFrequency],['nvt',false,100]);
+    await change('lw-kind','nve');await ready(false);assert.equal(await value('lw-stressFrequency'),'98');
     await change('lw-stressFrequency','100');await ready(true);
     await change('lw-preset','flow');await click('lw-load');await click('lw-stage-1');
     await change('lw-plane','xz');await ready(true);
@@ -190,7 +589,9 @@ module.exports=async function workflow({assert,cdp,exec,lang,field,press,seen,se
     await change('lg-units','real');await change('lw-preset','gradient');await click('lw-load');await click('lw-stage-1');
     await change('lw-hot',200);await ready(false);await click('lw-fix-0');await ready(true);
     assert.equal(await value('lw-cold'),'200');
+    assert.match(await text('lw-timing-1'),/ fs/);assert.doesNotMatch(await text('lw-duration'),/ ps/);
     await fit(scope);await change('lg-units','metal');assert.equal(await script(),keep);
+    assert.match(await text('lw-timing-1'),/ ps/);
     await click('lg-reset');await ready(true);assert.match(await script(),/npt temp/);
     assert.equal(await exec(()=>window.lwQA.before===JSON.stringify(window.lwQA.frame)),true);
     await exec(()=>document.querySelector('[data-rs=lw-stage-1]').focus());
@@ -205,7 +606,28 @@ module.exports=async function workflow({assert,cdp,exec,lang,field,press,seen,se
         frame.atoms[2].element='Ar';frame.atoms[2].mass=39.95;
         showLammpsProject({doc:document,frame,api:{archive:async()=>({cancelled:true})}});
     });
-    await seen(scope);await click('lg-tab-force');await change('lg-pair','hybrid');
+    await seen(scope);await click('lg-tab-run');await click('lg-workflow');
+    // Match across run 0. A ramp keeps its endpoint, but an MC stage must
+    // change both thermostat targets and the atom/swap temperature together.
+    await click('lw-stage-1');await change('lw-t1',481);
+    await change('lw-insert-kind','run0');await click('lw-insert');
+    await click('lw-stage-3');await change('lw-kind','nvt');
+    await change('lw-t0',287);await change('lw-t1',355);await ready(true);
+    await click('lw-match-t0');await ready(true);
+    assert.deepEqual(await stageFields(['t0','t1']),{t0:'481',t1:'355'});
+    assert.match(await script(),/run 0\n[\s\S]*nvt temp 481 355 /);
+    await click('lw-undo');await change('lw-t1',287);
+    await toggle('effects');await change('lw-swap',true);await ready(true);
+    const beforeSwapMatch=await script();
+    assert.match(beforeSwapMatch,/nvt temp 287 287 [\d.]+\nfix \S+ all atom\/swap \d+ \d+ \d+ 287 ke yes/);
+    assert.match(await text('lw-match-t0'),/Match thermostat and swap temperature.*287 → 481 K/);
+    await lang('zh-CN');
+    assert.match(await text('lw-match-t0'),/衔接恒温与交换温度.*287 → 481 K/);
+    await click('lw-match-t0');await ready(true);assert.equal(await focus(),'lw-t0');
+    assert.deepEqual(await stageFields(['t0','t1','swap']),{t0:'481',t1:'481',swap:true});
+    assert.match(await script(),/nvt temp 481 481 [\d.]+\nfix \S+ all atom\/swap \d+ \d+ \d+ 481 ke yes/);
+    await click('lw-undo');await ready(true);assert.equal(await script(),beforeSwapMatch);
+    await lang('en');await click('lg-single');await click('lg-tab-force');await change('lg-pair','hybrid');
     await change('lg-potential','Si.sw');await click('lg-use-elements');
     await change('lg-solidStyle','sw');await change('lg-hybridTypes','1');
     await change('lg-hybridPairs','2 1 .01 3');await click('lg-list-interface');

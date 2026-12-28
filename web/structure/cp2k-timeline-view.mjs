@@ -334,10 +334,14 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
     invalidateSource();
     status.textContent='文件或格式已更改，请读取当前选择。';
   }
-  filename.addEventListener('change',()=>{filePath.value='';speedUnit.value='unknown';inputsChanged();});
-  filePath.addEventListener('input',()=>{speedUnit.value='unknown';inputsChanged();});
+  function sourceChanged() {
+    unit.value=speedUnit.value='unknown';
+    inputsChanged();
+  }
+  filename.addEventListener('change',()=>{filePath.value='';sourceChanged();});
+  filePath.addEventListener('input',sourceChanged);
   format.addEventListener('change',()=>{
-    unitField.hidden=format.value!=='force-xyz';nativeField.hidden=speedField.hidden=speedHint.hidden=format.value!==velocityKind;nativeVelocity.value='';inputsChanged();
+    unitField.hidden=format.value!=='force-xyz';nativeField.hidden=speedField.hidden=speedHint.hidden=format.value!==velocityKind;sourceChanged();
   });
   speedUnit.addEventListener('change',inputsChanged);
   unit.addEventListener('change',inputsChanged);

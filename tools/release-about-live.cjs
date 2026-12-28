@@ -336,6 +336,46 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     assert.equal(await shown('releaseReview'),false);
     await press('releaseOpen');
     assert.deepEqual(await calls(),['check',['open','v91.2.9'],'check','check','check',['open']]);
+
+    // A zero-valued semantic-version component remains intact in the About
+    // review and is the exact tag sent to the update bridge.
+    await putResponse({...restored,tag:'v0.1.0',notes:'## Zero version notes'});
+    await press('releaseCheck');
+    await available();
+    await review('v0.1.0',true);
+    assert.match(await status(),/Version numbering restarts at v0\.1\.0/);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await wait('renumbering in Chinese','document.getElementById("releaseStatus").textContent.includes("新版从 v0.1.0 重新编号")');
+    await review('v0.1.0');
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('renumbering in English','document.getElementById("releaseStatus").textContent.includes("Version numbering restarts")');
+    assert.equal(await text('releaseNotes'),'Zero version notes');
+    await press('releaseApply');
+    await wait('v0.1.0 update requested','!!fixture.release.finish');
+    assert.deepEqual(await calls(),['check',['open','v91.2.9'],'check','check','check',['open'],'check',['apply','v0.1.0']]);
+    await press('releaseCancel');
+    await wait('v0.1.0 update cancelled','document.getElementById("releaseStatus").textContent.includes("cancelled")');
+
+    // A later current response clears the previous tag, notes and update
+    // actions instead of leaving a stale release review visible.
+    await putResponse({status:'current'});
+    await press('releaseCheck');
+    await wait('current release replaces prior offer','document.getElementById("releaseStatus").textContent==="You have the latest stable version."');
+    assert.equal(await shown('releaseReview'),false);
+    assert.equal(await text('releaseNotesTitle'),'');
+    assert.equal(await text('releaseNotes'),'');
+    for (const id of ['releaseApply','releaseLocal','releaseActionHint']) assert.equal(await shown(id),false,id);
+    assert.equal(await text('releaseOpen'),'View official releases');
+    assert.deepEqual(await calls(),['check',['open','v91.2.9'],'check','check','check',['open'],'check',['apply','v0.1.0'],'cancel','check']);
+    await putResponse({...restored,tag:'v0.1.1',mode:'installed'});
+    await press('releaseCheck');
+    await available();
+    await review('v0.1.1',true);
+    assert.doesNotMatch(await status(),/numbering restarts/i);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await review('v0.1.1');
+    assert.doesNotMatch(await status(),/重新编号/);
+    assert.ok(await cdp.eval('document.getElementById("releaseStatus").scrollWidth <= document.getElementById("releaseStatus").clientWidth+1'));
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     assert.deepEqual(cdp.errors,[]);
     assert.deepEqual(f.unexpected,[]);

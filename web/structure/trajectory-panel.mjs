@@ -1,4 +1,5 @@
 import {pathData,selectionKeys} from './particle-analysis.mjs';
+import {researchUI} from './research-ui.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {valueColor} from './selection-panel.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
@@ -6,7 +7,7 @@ import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
 const modes = {file:'文件中的解缠坐标或镜像标志',raw:'原始坐标',mic:'逐帧最小镜像'};
 const trackColors = ['#6daaf7','#fda362','#3ec6a0','#df86c9','#f3d360','#a89cf7','#70d0e2'];
 
-export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,help,frame,selected,original,selection,available,
+export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit,help,frame,selected,original,selection,available,
     compute,cancel,exportData,onChange,fit,returnOriginal}) {
     const panel = el('details','swb-trajectory-paths');
     const title = el('summary','','原子迁移轨迹线');
@@ -62,10 +63,26 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     help.add(guideTitle,describe('变胞且跨周期时，建议保存每帧晶胞、固定的原子 ID 和连续解缠坐标。LAMMPS 可用以下示例，每 100 步输出一次。',
         '也可用 x y z ix iy iz 替换 xu yu zu，保留包裹坐标和镜像标志。打开 dump 后，在「轨迹坐标」选择「自动解缠」或「使用文件解缠信息」。'));
     coordinateGuide.append(guideTitle,example,
-        el('p','swb-hint','只有包裹坐标的变胞文件通常无法可靠还原过界路径。已确认文件本身是连续坐标时，可选择「原始坐标」。'),docs);
-    const markers = el('p','swb-hint','□ 起点 · ◇ 终点 · ○ 当前或最近已采样的播放位置');
+        el('p','swb-hint rd-caution','只有包裹坐标的变胞文件通常无法可靠还原过界路径。已确认文件本身是连续坐标时，可选择「原始坐标」。'),docs);
+    const markers = el('p','swb-hint rd-reading-line');
+    const cursor=el('span','','○ 当前帧附近');
+    help.add(cursor,'□ 起点 · ◇ 终点 · ○ 当前或最近已采样的播放位置');
+    markers.append(el('strong','rd-key','□ 起点'),el('strong','rd-positive','◇ 终点'),cursor);
     markers.hidden = true;
     const details = el('p','swb-hint'), stale = el('p','swb-result-context');
+    const {tr}=researchUI(doc);
+    const kernel=el('span','swb-path-kernel rd-key');
+    function describeKernel(){
+        if(result?.mode!=='mic')return;
+        const {classified=0,total=0}=result.images ?? {};
+        kernel.textContent=classified?'Rust/Wasm':'JS';
+        kernel.title=classified ? tr(
+            'Rust 确认了 '+classified+' / '+total+' 次短位移的最近镜像。其余位移逐一精算。',
+            'Rust confirmed the nearest image for '+classified+' / '+total+' short steps. Other steps were solved individually.'
+        ) : tr('逐一求解最近镜像。','Nearest images were solved individually.');
+        kernel.setAttribute('aria-label',kernel.textContent+' · '+kernel.title);
+    }
+    doc.defaultView.addEventListener('rdt-language-change',describeKernel);
     const gradient = el('span','swb-particle-gradient');
     const times = el('span','');
     caption.append(el('span','','轨迹颜色'),gradient,times);
@@ -152,6 +169,10 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
             badge(result.tracks.length+' 个原子 · '+result.frames.length+' 个采样帧');
             details.textContent = '帧 '+(recipe.start+1)+'–'+(recipe.end+1)+' · 每 '+recipe.stride+' 帧采样 · 实际读取 '+paths.readFrames+' 帧 · '+
                 (result.tracks.length*result.frames.length)+' 个采样点 · '+modes[paths.mode];
+            if (paths.mode==='mic') {
+                describeKernel();
+                details.append(' · ',kernel);
+            }
             context.complete(snapshot);
             status.textContent = result.tracks.length+' 个原子 · '+result.frames.length+' 个采样帧 · '+modes[result.mode]+
                 (result.frames.length*result.tracks.length>16000 ? ' · 视图抽样，DAT 保留全部采样点' : '');
@@ -202,5 +223,8 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
             if (running) stop.click();
             onChange?.();
         },
-        reset,dispose(){disposed = true; generation++;pending?.abort();}};
+        reset,dispose(){
+            disposed = true; generation++;pending?.abort();
+            doc.defaultView.removeEventListener('rdt-language-change',describeKernel);
+        }};
 }

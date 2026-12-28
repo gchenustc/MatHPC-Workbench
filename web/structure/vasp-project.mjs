@@ -1,9 +1,14 @@
 import {writePoscar} from './vasp.mjs';
+import {vaspVersions,versionNumber} from './vasp-versions.mjs';
+import {requiresTau} from './vasp-restart.mjs';
+import {waveRestartFile} from './vasp-project-inventory.mjs';
+export {vaspVersions};
 import {coordinateTransform} from './geometry-edit.mjs';
 import {isAngstrom,dot,cross} from './visual/bonds.mjs';
 import {vaspWeightedJobs,vaspFixedSpinJobs,vaspWeightedKpoints,vaspSpinorMoments,vaspExpertReview} from './vasp-project-expert.mjs';
 export {vaspWeightedJobs,vaspFixedSpinJobs};
 import {prepareVaspNpt,nptExtraConflict,buildVaspWorkflowPair} from './vasp-project-workflows.mjs';
+import {vaspMdDefaults,prepareVaspMd,vaspMdPlan,describeVaspMd,vaspMdFiles} from './vasp-md-input.mjs';
 import {isInputTaskAxisKnown} from './input-task-wizard.mjs';
 
 const fail=(code,subject='')=>{throw Object.assign(Error(code),{issue:code,subject});};
@@ -26,13 +31,9 @@ function option(key,list,raw){
 }
 export const vaspJobs=['static','relax','cell','nvt','nve','dos','bands','phonon'];
 
-// Profiles, not a claim that every intermediate release was tested. Version
-// checks use numeric tuples; a version number is not evidence of a build flag.
-export const vaspVersions=Object.freeze(['5.4.4','6.0.0','6.2.0','6.3.0','6.4.0','6.4.1','6.4.3','6.5.0','6.6.0']);
 const methods=['Normal','Fast','VeryFast','All','Damped'];
 const available=['unknown','yes','no'];
-const versionNumber=s=>s.split('.').reduce((n,part)=>n*1000+Number(part),0);
-const checkedBools=new Set(['LH5','LCHARGH5','LASPH','ADDGRID','LDAU','LHFCALC','LWANNIER90','LWANNIER90_RUN',
+const checkedBools=new Set(['LH5','LCHARGH5','LTAU','LASPH','ADDGRID','LDAU','LHFCALC','LWANNIER90','LWANNIER90_RUN',
     'LWRITE_UNK','LKPOINTS_OPT','ML_LMLFF','LELF','LAECHG','LVHAR','LVTOT','LDIPOL','LOPTICS','LPLANE','LVACPOTAV']);
 function logical(k,v){
     if(/^(?:T|TRUE|\.T(?:RUE)?\.)$/i.test(v))return true;
@@ -42,7 +43,7 @@ function logical(k,v){
 // A small sourced subset, not a whitelist. Keep unrecognized tags in the
 // preview and name them in the handoff instead of implying compatibility.
 const introduced=new Map([
-    ['LH5','6.0.0'],['LCHARGH5','6.0.0'],['WANNIER90_WIN','6.2.0'],
+    ['LH5','6.0.0'],['LCHARGH5','6.0.0'],['LTAU','6.6.0'],['WANNIER90_WIN','6.2.0'],
     ['KPOINTS_OPT','6.3.0'],['LKPOINTS_OPT','6.3.0'],['KPOINTS_OPT_NKBATCH','6.3.0'],
     ['KPOINTS_OPT_MODE','6.5.0'],['KSPACING_OPT','6.6.0'],
     ['ML_LMLFF','6.3.0'],['ML_MODE','6.4.0'],['LIBXC1','6.3.0'],['LIBXC2','6.3.0'],
@@ -70,13 +71,77 @@ function xcMinimum(key,value){
         if(value==='PW92_C')return '6.5.0';
     }else{
         if(['SCANL','RSCANL','R2SCANL','OFR2','SREGTM2L'].includes(value))return '6.4.0';
-        if(['LAK','LAK_X','LAK_C','TASK_X'].includes(value))return '6.5.0';
+        if(['LAK','LAK_X','LAK_C','TASK_X','MSPBEL','MSRPBEL','MSB86BL','RMSPBEL','RMSRPBEL','RMSB86BL'].includes(value))return '6.5.0';
         if(/^(?:SCAN|RSCAN|R2SCAN|MS[012])_[XC]$/.test(value)||/^SREGTM[123]$/.test(value))return '6.4.3';
         if(value==='R2SCAN')return '6.2.0';
         if(value==='SCAN')return '5.4.4';
     }
 }
-function checkIncar(c,tags,extras,warnings){
+function reviewMetaGga(tags,version,warnings,notes,cite,enabled){
+    const names=[tags.get('METAGGA')?.toUpperCase(),...(tags.get('XC')?.toUpperCase().split(/\s+/)??[])];
+    const potential=names.find(name=>name==='MBJ'||name==='LMBJ');
+    const tau=potential||names.find(requiresTau);
+    const version660=version==='6.6.0';
+    const laplacian=names.some(name=>['SCANL','RSCANL','R2SCANL','OFR2','SREGTM2L'].includes(name));
+    if(!tau&&!laplacian)return;
+    cite('METAGGA');
+    if(version660&&tags.get('ISPIN')==='2'&&!potential){
+        cite('Known_issues');cite('Changelog#6.6.1');
+        warnings.push('metaSpinForce');
+        notes.push('VASP 6.6.0 known issue 94: ISPIN = 2 meta-GGA forces are incorrect. Use a verified fixed build (6.6.1) for forces, dynamics and relaxation.');
+    }
+    if(names.includes('SREGTM2L')&&versionNumber(version)>=versionNumber('6.4.3')){
+        cite('Known_issues');
+        warnings.push('sregDerivative');
+        notes.push('Check VASP known issue 108 on the SREGTM2L functional derivative before interpreting results.');
+    }
+    if(!tau)return;
+    const subject=(names[0]===tau?'METAGGA':'XC')+' · '+tau;
+    if(potential){
+        if(num(tags.get('IBRION'))!==-1)featureError('metaForce',subject,'extra');
+        warnings.push('metaEnergy');
+        notes.push(potential+' is a potential-only method. Use fixed-geometry electronic properties only. Do not use the total energy or forces.');
+    }
+    // The DOS preset can use ICHARG=1 as an SCF seed. Only a fixed-density
+    // calculation needs the converged kinetic-energy density from the start.
+    const fixed=tags.get('ICHARG')==='11';
+    const supportsTau=versionNumber(version)>=versionNumber('6.6.0');
+    if(fixed&&!supportsTau)featureError('metaBands',subject+' / ICHARG = 11 ('+version+')','extra');
+    cite('Band-structure_calculation_using_DFT');
+    if(supportsTau){
+        cite('TAUCAR');cite('Restart_and_output_files_cheat_sheet');
+        if(fixed){
+            warnings.push('tauBands');
+            notes.push('ICHARG = 11 with '+tau+' requires matching CHGCAR and TAUCAR from the same converged regular-mesh SCF run. Verify the reciprocal path and LMAXMIX. A vaspwave.h5 file alone cannot supply the fixed density. Neither input was checked or bundled.');
+        }else if(!enabled('LHFCALC')){
+            if(tags.get('ICHARG')==='1')notes.push('ICHARG = 1 uses matching TAUCAR if present. Without it the kinetic-energy density is initialized empty and updated during SCF.');
+            notes.push('For a later fixed-density '+tau+' band path, save CHGCAR and TAUCAR together in a converged static SCF run with LCHARG = T, LTAU = T and LH5 = F. Keep both legacy files.');
+        }
+    }else notes.push('Before VASP 6.6.0 use a regular k mesh for '+tau+' bands. A line-only path with ICHARG = 11 lacks the required kinetic-energy density.');
+    return {tauDependent:true,...(potential?{potentialOnly:true}:{})};
+}
+// Only combinations visible in this INCAR. A target profile does not establish
+// the patch level, executable flavor or coordination of the actual run.
+function reviewKnownIssues(tags,version,warnings,notes,cite,enabled){
+    const since=min=>versionNumber(version)>=versionNumber(min);
+    const warn=(key,id,detail)=>{
+        cite('Known_issues');
+        warnings.push(key);
+        notes.push('VASP known issue '+id+': '+detail);
+    };
+    if(version==='6.6.0'&&tags.get('ISPIN')==='2'&&num(tags.get('LORBIT'))>=11&&
+        (enabled('LKPOINTS_OPT')||(!tags.has('LKPOINTS_OPT')&&tags.has('KSPACING_OPT')))){
+        cite('Changelog#6.6.1');
+        warn('spinOptDos',69,'Check the second spin channel in vaspout.h5 for KPOINTS_OPT and LORBIT >= 11. Fixed in 6.6.1.');
+    }
+    if(since('6.1.0')&&enabled('LVHAR')&&(enabled('LOPTICS')||enabled('LVEL')))
+        warn('hartreeOptics',118,'Optical properties can be incorrect with LVHAR. Write the Hartree potential separately and disable LVHAR in the optics run.');
+    if(enabled('LEPSILON')||enabled('LCALCEPS'))
+        warn('clampedPiezo',119,'Check the sign of the PAW contribution before using the clamped-ion piezoelectric tensor. This warning concerns that tensor only.');
+    if(since('6.6.1')&&[11,12].includes(num(tags.get('IVDW'))))
+        warn('d3Coordination',127,'For coordination far outside the D3 references, check for jumps in dispersion energy and missing force or stress contributions along the path.');
+}
+function checkIncar(c,tags,extras,warnings,notes){
     const version=c.version;
     const deps=new Map(),unchecked=[],sources=new Set();
     const cite=key=>sources.add('https://vasp.at/wiki/'+key);
@@ -88,6 +153,14 @@ function checkIncar(c,tags,extras,warnings){
     const enabled=key=>tags.has(key)&&logical(key,tags.get(key));
     for(const [key,v] of tags){
         let min=introduced.get(key),page=key,feature=key,lib;
+        // The version gate checks XC availability, not every term and weight.
+        if(key==='XC'){
+            unchecked.push(key);
+            for(const term of v.toUpperCase().split(/\s+/)){
+                const minimum=xcMinimum('METAGGA',term)||xcMinimum('GGA',term);
+                if(minimum)requireVersion(version,'XC / '+term,minimum);
+            }
+        }
         if(key==='ISIF' && num(v)===8){min='6.4.1';feature='ISIF=8';}
         if(key==='LORBIT' && num(v)===14){min='6.0.0';feature='LORBIT=14';}
         if(key==='EFERMI' && /^MIDGAP$/i.test(v)){min='6.4.0';feature='EFERMI=MIDGAP';}
@@ -115,10 +188,22 @@ function checkIncar(c,tags,extras,warnings){
             requireVersion(version,feature,min);
             cite(page);
             if(key==='LVACPOTAV')cite('Changelog#6.4.3');
+            if(key==='LTAU')cite('Changelog#6.6.0');
         }
-        if(['INCAR','POSCAR','POTCAR','KPOINTS','KPOINTS_OPT','CHGCAR','WAVECAR'].includes(key))fail('fileTag',key);
+        if(['INCAR','POSCAR','POTCAR','KPOINTS','KPOINTS_OPT','CHGCAR','TAUCAR','WAVECAR','TMPCAR'].includes(key))fail('fileTag',key);
+        if(key==='LWAVEH5'&&versionNumber(version)>=versionNumber('6.4.3')){
+            cite('LWAVEH5');
+            warnings.push('waveH5Ignored');
+            notes.push('LWAVEH5 is ignored from VASP 6.4.3. Use LWAVE to request wavefunctions and LH5 to choose the output format.');
+            continue;
+        }
         if(lib)requireBuild(feature,lib);
         if(key==='LIBXC1'||key==='LIBXC2'||(key==='XC'&&/\bLIBXC/i.test(v)))requireBuild(key,'Libxc');
+        if(key==='LPARDH5'&&enabled('LPARD')&&logical(key,v)){
+            requireVersion(version,key,'6.5.0');
+            requireBuild(key,'HDF5',c.hdf5,'LPARDH5');
+            continue;
+        }
         if(checkedBools.has(key)){
             if(!logical(key,v))continue;
             // LH5/LCHARGH5 are documented from 6.0; -DVASP_HDF5 from 6.2.
@@ -143,11 +228,28 @@ function checkIncar(c,tags,extras,warnings){
             && !(key==='ALGO'&&methods.some(a=>a.toUpperCase()===v.toUpperCase())))unchecked.push(key);
     }
     if(enabled('LHFCALC')){
-        if(c.job==='bands')fail('hybrid');
+        if(c.job==='bands')featureError('hybrid','LHFCALC','extra');
         if(tags.has('METAGGA')&&!/^NONE$/i.test(tags.get('METAGGA'))){
             requireVersion(version,'LHFCALC + METAGGA','6.4.0');cite('METAGGA');
         }
         if(/^(?:old\s*)?veryfast$/i.test(tags.get('ALGO')))fail('dependency','LHFCALC + ALGO=VeryFast');
+    }
+    const meta=enabled('LPARD')?undefined:reviewMetaGga(tags,version,warnings,notes,cite,enabled);
+    if(!enabled('LPARD')){
+        if(c.job==='bands'&&!meta?.tauDependent)warnings.push('charge');
+        if(enabled('LH5')||enabled('LCHARGH5'))cite('Restart_and_output_files_cheat_sheet');
+        if(num(tags.get('ISTART'))>0&&waveRestartFile(version,enabled('LH5'))==='vaspwave.h5'){
+            notes.push('Check the startup log for vaspwave.h5, group /wave. Density in /charge cannot replace a required CHGCAR.');
+        }
+        reviewKnownIssues(tags,version,warnings,notes,cite,enabled);
+        if(enabled('LHFCALC')){
+            cite('Band-structure_calculation_using_hybrid_functionals');
+            notes.push('Hybrid bands require a regular k mesh with zero-weight path points or a supported KPOINTS_OPT workflow. Do not use ICHARG = 11.');
+        }
+        if(tags.get('IBRION')==='0'&&(enabled('LCHARG')||enabled('LCHARGH5'))){
+            cite('CHGCAR');
+            notes.push('MD charge density is extrapolated for the next step (CONTCAR). For bands, first converge a static regular-mesh SCF calculation on the chosen frame.');
+        }
     }
     if(enabled('LDAU')){
         if(['LDAUL','LDAUU','LDAUJ'].some(k=>!tags.has(k)))fail('plusU','LDAU');
@@ -162,7 +264,7 @@ function checkIncar(c,tags,extras,warnings){
     if(deps.get('Wannier90')==='unknown')warnings.push('unverifiedWannier90');
     const dependencies=Array.from(deps,([name,status])=>({name,status}));
     if(unchecked.length||dependencies.some(d=>d.status==='unknown'&&!['HDF5','Wannier90'].includes(d.name)))warnings.push('uncheckedTags');
-    return {version,unchecked,dependencies,sources:[...sources]};
+    return {version,unchecked,dependencies,sources:[...sources],...meta};
 }
 
 export function vaspDefaults(job='static'){
@@ -170,7 +272,7 @@ export function vaspDefaults(job='static'){
     const md=job==='nvt'||job==='nve',phonon=job==='phonon',elec=job==='bands'||job==='dos';
     return {job,system:'Structure',precision:12,encut:520,prec:'Accurate',ediff:phonon?1e-8:1e-6,nelm:100,
         smear:0,sigma:.05,spin:1,mag:{},projection:elec,writeCharge:!md && !elec && !phonon,writeWave:false,
-        nsw:md?1000:100,force:.02,pressure:0,dt:1,temperature:300,displacement:.015,
+        nsw:md?1000:100,force:.02,pressure:0,dt:1,temperature:300,displacement:.015,...vaspMdDefaults,
         lmax:4,nedos:2001,dosWindow:'auto',emin:'',emax:'',style:'Gamma',meshMode:md?'manual':'spacing',spacing:elec?.15:.23,mesh:[1,1,1],
         path:'',perLine:40,additional:'',threeD:false,version:'5.4.4',hdf5:'unknown',wannier90:'unknown',r2scanPatch:'unknown',
         algo:'auto',isif:'auto',ivdw:'auto',lasph:false,addgrid:false,
@@ -228,7 +330,7 @@ export function prepareVaspFrame(frame,basis='lattice',threeD=false,target='latt
     });
     const groups=speciesPlan(frame);
     if(groups.flatMap(g=>g.indices).some((v,i)=>v!==i))warnings.push('grouped');
-    if(atoms.some(a=>a.velocity || a.velocities))warnings.push('velocity');
+    if(frame.unreadVelocity||atoms.some(a=>a.velocity || a.velocities || a.cp2kVelocity))warnings.push('velocity');
     if(atoms.some(a=>a.charge!=null || a.moment!=null))warnings.push('attributes');
     if(basis!==target && atoms.some(a=>a.movable?.some(v=>v) && a.movable.some(v=>!v)))
         warnings.push(target==='cartesian'?'phononMapped':'mapped');
@@ -426,9 +528,62 @@ const electronicSeeds=new Map([
 function featureError(issue,subject,field){
     throw Object.assign(Error(issue),{issue,subject,field});
 }
+// Validate a literal INCAR array without expanding n*value repetitions
+// or changing band order, energy signs or Fortran exponents.
+function partialArray(tags,key){
+    const energy=key==='EINT',issue=energy?'partialInterval':'partialIndex';
+    const text=tags.get(key);
+    if(/(?:^|,)\s*(?:,|$)/.test(text))featureError(issue,key,'extra');
+    let count=0;
+    for(const entry of text.split(/[\s,]+/)){
+        const match=/^(?:(\d+)\*)?([^*]+)$/.exec(entry);
+        if(!match)featureError(issue,key,'extra');
+        const copies=Number(match[1]??1),value=num(match[2]);
+        count+=copies;
+        if(!Number.isSafeInteger(count)||copies<1||!Number.isFinite(value))featureError(issue,key,'extra');
+        if(energy){
+            if(count>2)featureError(issue,key,'extra');
+        }else{
+            if(!/^\+?\d+$/.test(match[2])||!Number.isSafeInteger(value)||value<1)featureError(issue,key,'extra');
+            if(key==='IBAND'&&value>num(tags.get('NBANDS')))featureError('parchgLimit',key,'extra');
+        }
+    }
+}
+
+// Extra tags are shared across tasks. LPARD selects postprocessing and
+// bypasses minimization, so never carry it into a different calculation.
+function manualPartialOutput(c,variant,tags,notes,sources){
+    if(!tags.has('LPARD')||c.partialCharge||c.dfpt)return;
+    const enabled=k=>tags.has(k)&&logical(k,tags.get(k));
+    if(!enabled('LPARD'))return;
+    if(c.job!=='static'||variant==='berry'||variant==='strain')featureError('manualPartialTask','LPARD','extra');
+    const conflict=c.optics?'LOPTICS':c.projection?'LORBIT':c.aecharge?'LAECHG':c.elf?'LELF':
+        c.locpot!=='off'?'LOCPOT':['LOPTICS','LEPSILON','LAECHG','LELF','LVHAR','LVTOT'].find(enabled);
+    if(conflict)featureError('responseConflict','LPARD / '+conflict,'extra');
+    const mode=num(tags.get('NBMOD'));
+    if(tags.has('NBMOD')&&(!/^[+-]?\d+$/.test(tags.get('NBMOD'))||!Number.isSafeInteger(mode)||mode< -3))
+        featureError('partialMode','NBMOD','extra');
+    if(!tags.has('IBAND')){
+        if(mode>0)featureError('partialMissingBands','IBAND','extra');
+        if((mode===-2||mode===-3)&&!tags.has('EINT'))featureError('partialInterval','EINT','extra');
+    }
+    for(const key of ['IBAND','EINT','KPUSE'])if(tags.has(key)){
+        partialArray(tags,key);
+        sources.add('https://vasp.at/wiki/'+key);
+    }
+    if(tags.has('KPUSE'))notes.push('KPUSE resets k-point weights to one. Verify the k points and symmetry of both runs, usually with ISYM = -1.');
+    sources.add('https://vasp.at/wiki/LPARD');
+    sources.add('https://vasp.at/wiki/NBMOD');
+    notes.push('LPARD selects postprocessing only. Supply a matching converged WAVECAR in a separate directory. No SCF or ionic minimization is performed.');
+    // Without a band or energy selection NBMOD defaults to -1. This
+    // valence-only CHGCAR also takes precedence over LPARDH5.
+    if(!tags.has('IBAND')&&(tags.has('NBMOD')?mode===-1:!tags.has('EINT')))return 'CHGCAR';
+    if(enabled('LPARDH5'))return 'vaspout.h5';
+    return enabled('LSEPB')||enabled('LSEPK')?'PARCHG.*.*':'PARCHG';
+}
+
 // Deliberately narrow presets, not declarations that VASP itself forbids
-// every other combination. Leave existing hand-written Extra tags alone
-// when neither preset is selected.
+// every other combination.
 const partialSelectionTags=['LPARD','IBAND','NBMOD','EINT','KPUSE','LSEPB','LSEPK','LPARDH5'];
 const responseTags=['LEPSILON','LCALCEPS','LRPA','LPEAD','LNABLA','LOPTICS','LSPECTRAL'];
 const dfptExtras=new Set(['GGA','ALGO','LASPH','ADDGRID','ISYM','SYMPREC','NELMIN','NWRITE','KPAR','NCORE']);
@@ -545,14 +700,15 @@ function addElectronicSeed(c,tags,add,notes){
         featureError('invalidOption','ISTART / ICHARG','restart');
     const [istart,icharg]=pair;
     add('ISTART',istart);add('ICHARG',icharg);
-    if(istart)notes.push('Provide a compatible WAVECAR. Check k points, bands and spin; a rejected file can cause a fresh start. Verify OUTCAR.');
+    // Keep the selected tags, but do not suggest an SCF fallback for LPARD.
+    if(tags.has('LPARD')&&logical('LPARD',tags.get('LPARD')))return;
+    const wave=waveRestartFile(c.version,tags.has('LH5')&&logical('LH5',tags.get('LH5')));
+    if(istart)notes.push('Provide a compatible '+wave+'. Check k points, bands and spin. A rejected file can cause a fresh start. Verify OUTCAR.');
     if(istart===2)notes.push('ISTART = 2 keeps the previous plane-wave basis for consistent cell relaxation; the effective cutoff may differ.');
     if(icharg===1){
         notes.push('Provide a matching CHGCAR. Check atom order, PAW potentials, spin and LMAXMIX. This is an SCF seed, not fixed density.');
-        if(tags.has('METAGGA')&&!/^NONE$/i.test(tags.get('METAGGA')))
-            notes.push('For meta-GGA check TAUCAR support and initialization for your version.');
     }
-    if(istart||icharg===1)notes.push('Electronic restart only. Input files are neither read nor included; verify the previous run actually wrote legacy files.');
+    if(istart||icharg===1)notes.push('Electronic restart only. Input files are neither read nor included. Verify the files written by the previous run.');
     else notes.push('Fresh electronic start: ISTART = 0, ICHARG = 2. No WAVECAR or CHGCAR seed requested.');
 }
 function addElectronicOptions(c,groups,cell,tags,extras,add,warnings){
@@ -582,7 +738,8 @@ function addElectronicOptions(c,groups,cell,tags,extras,add,warnings){
     if(enabled('LVHAR')&&enabled('LVTOT'))featureError('locpotConflict','LVHAR + LVTOT','extra');
     if(c.aecharge){
         if(!c.writeCharge)featureError('baderCharge','LCHARG','writeCharge');
-        if(enabled('LH5')||enabled('LCHARGH5'))featureError('baderH5','LH5 / LCHARGH5','extra');
+        if(enabled('LH5')||versionNumber(c.version)<versionNumber('6.5.0')&&enabled('LCHARGH5'))
+            featureError('baderH5','LH5 / LCHARGH5','extra');
         add('LAECHG',flag(true));
         notes.push('Bader preparation: check CHGCAR and AECCAR0/1/2. Use AECCAR0 + AECCAR2 (not AECCAR1) as the reference for valence partitioning. Verify fine FFT grid convergence. External analysis not included.');
         refs('LAECHG','CHGCAR');sources.add('https://theory.cm.utexas.edu/henkelman/code/bader/');
@@ -742,10 +899,13 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
         ? {warnings:[]} : prepareVaspFrame(frame,basis,c.threeD,constraintTarget);
     const npt=prepareVaspNpt(c,frame,groups,fixed);
     const {job}=c,md=job==='nvt'||job==='nve',relax=job==='relax'||job==='cell',bands=job==='bands',phonon=job==='phonon';
-    let vibration=null;
+    let vibration=null,mdPlan=null;
     const system=String(c.system||'').trim();
     if(!system || /[;\\#!="\x00-\x1f\u2028\u2029]/.test(system)||system.length>80)fail('system');
-    const poscar=controlsOnly?null:writePoscar(prepared,{precision:integer(c.precision,'POSCAR',6,14)});
+    const precision=controlsOnly?null:integer(c.precision,'POSCAR',6,14);
+    const start=prepareVaspMd(c,frame,prepared,precision);
+    if(start.source&&warnings.includes('velocity'))warnings.splice(warnings.indexOf('velocity'),1);
+    const poscar=controlsOnly?null:writePoscar(start.prepared,{precision,includeVelocities:!!start.source});
     const k=kpoints(c,prepared?.cell,frame);
     const encut=scalar(c.encut,'ENCUT'),ediff=scalar(c.ediff,'EDIFF',0,1);
     const pot=reviewPotentials(groups,potentials,job==='cell');
@@ -811,14 +971,12 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
             if(fixed)warnings.push('cellMove');
         }
     }else if(md){
-        add('NSW',integer(c.nsw,'NSW'));add('IBRION',0);add('ISIF',npt?3:2);add('ISYM',0);
-        add('POTIM',scalar(c.dt,'POTIM'));
-        const t=scalar(c.temperature,'TEBEG');add('TEBEG',t);add('TEEND',t);
+        mdPlan=vaspMdPlan(c,start,add);
         if(npt){
             add('MDALGO',3);add('LANGEVIN_GAMMA',npt.gamma.join(' '));add('LANGEVIN_GAMMA_L',npt.lattice);
             add('PMASS',npt.mass);add('PSTRESS',npt.kbar);
             if(c.restart==='auto'){add('ISTART',0);add('ICHARG',2);}
-        }else add('SMASS',job==='nve'?-3:0);
+        }
         warnings.push('md');
     }else if(phonon){
         vibration=addPhonon(c,phononChoice,prepared,fixed,add,warnings);
@@ -829,7 +987,6 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
         if(bands){
             add('ICHARG',11);add('ISYM',0);
             add('LMAXMIX',option('LMAXMIX',[2,4,6],Number(c.lmax)));
-            warnings.push('charge');
         }
     }
     if(c.projection)add('LORBIT',11);
@@ -840,6 +997,13 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
         if(extras.size)warnings.push('extras');
     }
     const samplingNotes=[],samplingSources=new Set();
+    const manualPartial=manualPartialOutput(c,variant,tags,samplingNotes,samplingSources);
+    if(num(tags.get('ISTART'))===3){
+        samplingSources.add('https://vasp.at/wiki/ISTART');
+        const wave=waveRestartFile(c.version,!manualPartial&&tags.has('LH5')&&logical('LH5',tags.get('LH5')));
+        samplingNotes.push('ISTART = 3 requires matching '+wave+' and TMPCAR from the previous run. Missing or inconsistent files stop the run. Neither file was checked or bundled.');
+    }
+    if(mdPlan)describeVaspMd(mdPlan,tags,extras,samplingNotes,samplingSources,warnings);
     if(npt){
         const conflict=nptExtraConflict(extras);
         if(conflict)featureError('workflowConflict',conflict,'extra');
@@ -865,9 +1029,10 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
     addSymmetry(c,tags,add,electronic.notes,electronic.sources);
     describePhonon(vibration,tags,electronic.notes,electronic.sources);
     const dosGrid=reviewDos(c,tags,warnings);
-    const compatibility=checkIncar(c,tags,extras,warnings);
+    const compatibility=checkIncar(c,tags,extras,warnings,electronic.notes);
     compatibility.sources=[...new Set([...compatibility.sources,...electronic.sources])];
-    const incar=[...tags].map(([key,value])=>key.padEnd(10)+' = '+value).join('\n')+'\n';
+    const format=map=>[...map].map(([key,value])=>key.padEnd(10)+' = '+value).join('\n')+'\n';
+    const incar=format(tags);
     if(controlsOnly)return {files:[{name:'INCAR',text:incar},{name:'KPOINTS',text:k.text}],warnings};
     const manifest=groups.map(({element},i)=>potentials?.[i]?.potential||element).join('\n')+'\n';
     const spec=['MatHPC Workbench • VASP '+c.version,system,'',
@@ -881,10 +1046,11 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
         ...(tags.get('ISIF')==='4'?['ISIF=4 keeps the volume fixed. PSTRESS does not relax the volume.']:[]),
         ...(tags.has('LKPOINTS_OPT')&&logical('LKPOINTS_OPT',tags.get('LKPOINTS_OPT'))&&!tags.has('KSPACING_OPT')?
             ['Provide a separate KPOINTS_OPT file for the optional driver; it is not bundled.']:[]),
-        'Structure only. No ionic velocities, licensed datasets, CHGCAR, WAVECAR or submit scripts are bundled.',
+        start.source?'Structure and ion velocities only. No licensed datasets, CHGCAR, WAVECAR or submit scripts are bundled.':
+            'Structure only. No ionic velocities, licensed datasets, CHGCAR, WAVECAR or submit scripts are bundled.',
         'Provide your own POTCAR. Verify functional, variants and POSCAR species order before running.',
         'Check convergence with respect to ENCUT and the k mesh. Starting values are not convergence guarantees.',
-        bands?'Supply a matching SCF CHGCAR and verify the reciprocal path and LMAXMIX.':'',
+        bands&&!compatibility.tauDependent?'Supply a matching SCF CHGCAR and verify the reciprocal path and LMAXMIX.':'',
         job==='cell'?'PSTRESS in INCAR is in kbar. The requested external pressure was '+c.pressure+' GPa.':'',
         md?'Fresh ionic initialization. Check the ensemble, initial velocities and time step.':'',
         phonon?'Finite differences in this cell at Gamma. Validate supercell size and displacement.':'',
@@ -896,6 +1062,8 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
     for(const g of groups)for(const i of g.indices)spec.push(++j+'\t'+(i+1)+'\t'+g.element);
     const files=[['INCAR',incar],...(k.mode==='native'?[]:[['KPOINTS',k.text]]),['POSCAR',poscar],['POTCAR.spec',manifest],
         ['CHECKLIST.txt',spec.join('\n')+'\n']].map(([name,text])=>({name,text}));
-    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration,...(npt?{workflow:npt}:{}),...(response?{response:{kind:response.kind,
+    files.push(...vaspMdFiles(mdPlan,tags,format));
+    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration,...(manualPartial?{manualPartial}:{}),...(mdPlan?{md:mdPlan}:{}),
+        ...(npt?{workflow:npt}:mdPlan?.rescale?{workflow:{kind:mdPlan.stages?'md-plan':'rescale'}}:{}),...(response?{response:{kind:response.kind,
         ...(response.kind==='parchg'?{bands:response.bands,split:response.split}:{})}}:{})};
 }

@@ -61,7 +61,7 @@ function Create-Package([string]$Problem='', [string]$Prefix='') {
             }
             foreach ($p in $script:ProgramNames) {
                 if ($Problem -eq 'missing' -and $p -eq 'resources/app/electron/preload.js') {continue}
-                $v=if ($Problem -eq 'wrong-version' -and $p -eq 'resources/app/package.json') {'1.0.0'} else {'2.3.1'}
+                $v=if ($Problem -eq 'wrong-version' -and $p -eq 'resources/app/package.json') {'1.0.0'} else {$script:Plan.version}
                 $bytes=Test-Bytes $p $v
                 if ($Problem -eq 'bad-exe' -and $p -eq $script:Launcher) {$bytes[69]=0}
                 Add-FixtureEntry $zip ($Prefix+$p) $bytes
@@ -211,6 +211,43 @@ try {
     Check (((Read-ShortText $marker | ConvertFrom-Json).status) -eq 'updated') 'result record'
     Check-Failure 'replay'
     'PASS: versioned wrapper, original application path, restart, completion record and replay protection'
+    [IO.File]::Delete($marker)
+    # Follow the real plan and ZIP code. The launch hook never starts an EXE.
+    $now='2.3.1'
+    foreach ($route in @(
+        @{to='2.11.0';ok=$true},@{to='0.1.0';ok=$false},
+        @{to='0.1.1';ok=$false},@{reset='0.1.0'},@{to='2.11.0';ok=$false},@{to='0.1.0';ok=$false},
+        @{to='0.1.1';ok=$true},@{to='0.1.0';ok=$false},@{to='2.11.0';ok=$false}
+    )) {
+        if ($route.ContainsKey('reset')) {
+            # Simulate opening a fresh 0.x directory, outside the automatic updater.
+            $now=$route.reset
+            foreach ($p in $script:ProgramNames) {Put-File $script:FixtureRoot $p (Test-Bytes $p $now)}
+            Check-Version $now
+            continue
+        }
+        $next=$route.to
+        $script:Plan.currentVersion=$now
+        $script:Plan.version=$next
+        $script:Plan.asset=Get-ChildPath $script:Workspace ('MatHPC-Workbench-'+$next+'-Windows-x64.zip')
+        Create-Package '' ('MatHPC-Workbench-'+$next+'/')
+        $promoted=$script:Promotions
+        $r=Invoke-UpdatePlan $script:PlanPath -Prepare
+        Check-Version $now
+        if (!$route.ok) {
+            Check ($r.status -eq 'failed' -and $r.reason -eq 'unexpected-version') "forbid $now to $next"
+            Check ($script:Promotions -eq $promoted) 'rejected transition wrote program files'
+            continue
+        }
+        Check ($r.status -eq 'prepared') "prepare $now to $next $($r.reason)"
+        $r=Invoke-UpdatePlan $script:PlanPath
+        Check ($r.status -eq 'updated' -and $r.restarted) "apply $now to $next $($r.reason)"
+        Check-Version $next
+        [IO.File]::Delete($marker)
+        $now=$next
+    }
+    Check ($now -ceq '0.1.1') 'patch on the 0.x line'
+    'PASS: automatic numbering reset blocked, legacy package rejected and 0.x patch applied'
 } finally {
     if ([IO.Path]::GetFileName($base) -cne $id -or [IO.Path]::GetDirectoryName($base) -cne $parent) {throw 'test-scope'}
     Clear-Fixtures $base $base

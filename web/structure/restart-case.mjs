@@ -15,12 +15,12 @@ export function canRestartCase(api){
 }
 const valid=(v,max)=>Number.isSafeInteger(v)&&v>0&&v<=max;
 export function restartRequest(api,plan,tasks,minutes){
-    if(!canRestartCase(api)||!api.active()||plan?.engine!=='VASP'||plan.problems?.length!==0||
-        plan.checkpoint!=='CONTCAR'||plan.source!=='INCAR'||plan.mode!=='relaxation'||
+    if(!canRestartCase(api)||!api.active()||plan?.engine!=='VASP'||plan.problems?.length!==0||plan.manual?.length||
+        plan.checkpoint!=='CONTCAR'||plan.source!=='INCAR'||plan.mode!=='relaxation'||!hex.test(plan.incarSha256)||
         !valid(plan.remaining,100000000)||!valid(tasks,256)||!valid(minutes,1440)||
         !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(plan.destination)||plan.path!==api.folder+'/'+plan.destination)return;
     return Object.freeze({server:api.server,job:api.job,state:api.state,folder:api.folder,destination:plan.destination,
-        checkpoint:plan.checkpoint,remaining:plan.remaining,tasks,minutes});
+        checkpoint:plan.checkpoint,remaining:plan.remaining,tasks,minutes,incarSha256:plan.incarSha256});
 }
 function current(api,req,signal){
     signal?.throwIfAborted();
@@ -57,12 +57,15 @@ async function check(response,req,entries){
         entries.some(e=>e.name==='KPOINTS')&&!seen.has('KPOINTS'))problem('changed');
     return Object.freeze({path,proof,incar,script,scriptHash,files:Object.freeze(review)});
 }
-export async function previewRestartCase(api,request,entries,signal){
-    if(!request)problem('changed');
+export async function previewRestartCase(api,reviewRequest,entries,signal){
+    if(!reviewRequest||!hex.test(reviewRequest.incarSha256))problem('changed');
+    // Keep the local evidence hash out of RPC payloads and the job ledger.
+    const {incarSha256,...request}=reviewRequest;
     current(api,request,signal);
     const result=await api.rpc('restartCase',{...request,op:'preview'},signal);
     const review=await check(result,request,entries);
     current(api,request,signal);
+    if(review.files.find(f=>f.from==='INCAR').sha256!==incarSha256)problem('incar');
     previews.set(review,{api,request,entries});
     return review;
 }

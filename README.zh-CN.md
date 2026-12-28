@@ -2,23 +2,36 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#2110--2026-12-21) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[2.11.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.11.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**[0.1.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+
+**首次安装**　直接下载 0.1.0。已有 2.x 的用户请按[安装类型手动切换](docs/使用手册.md#upgrade)。本次从 0.1.0 重新编号，旧版的「检查更新」可能仍显示已是最新版。
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向材料模拟的 Windows 桌面工作台。无需 SSH 即可编辑结构与轨迹、准备 CP2K、VASP 或 LAMMPS 输入，并核对已有计算结果。通过「文件」「终端」「作业」和「传输」管理所选远程服务器上的计算。生成输入不会启动求解器。
+
+## 在本机试算通用势
+
+先用同一帧比较受力，再决定要不要做长计算。在「本地 → 结构与轨迹」打开[通用势计算工作台](docs/使用手册.md#energy-290)，或按 `Ctrl+K` 搜索名称。
+
+| 想解决的问题 | 第一步 | 看什么结果 |
+| --- | --- | --- |
+| 建模后哪些原子挤得太近？ | [单点与结构优化](docs/使用手册.md#potential-optimization-guide) | 最大力位点、邻居距离和收敛状态 |
+| 怎样升温、保温再降温？ | [单段或多阶段动力学](docs/使用手册.md#potential-md-guide) | 温压计划、实际轨迹和采样间隔 |
+| 哪个模型更适合这批结构？ | [多势对照](docs/使用手册.md#potential-comparison-guide) | 比较同一帧的力和各模型内部的能差，再用参考计算抽查 |
+
+**首次使用**　在[势函数中心](docs/使用手册.md#model-library-guide)按需下载权重或导入匹配的文件。通过版本、校验和能力检查后可在本机运行。不同模型对元素、应力和边界的支持各有不同。[查看实测范围与误差](docs/使用手册.md#potential-checks)
 
 ## 先设参数，再选结构
 
 在「概览 → 计算输入」或[「本地」](docs/使用手册.md#offline)直接选 CP2K、VASP 或 LAMMPS。手头还没有结构时，可以先预览、复制或导出控制文件。已有轨迹时，也可以从「结构工作台 → 导出 → 计算输入」沿用当前帧。[查看运行前要补齐的文件](docs/使用手册.md#control-first)。
 
 - **看清单位再跑 LAMMPS。** 选 NPT，输入目标压力 `10000`。用 `metal` 时是 10,000 bar（1 GPa），用 `real` 时是 10,000 atm（1.01325 GPa）。时间步、速度和力也会标明单位。当前窗口分别记住两套参数，切换时不自动换算。完整生成器还支持 `lj` 约化单位。[查看 NPT 预览](#npt-preview)
-- **在两个工作台用同一套内置势试算。** 在计算输入中添加结构，或在结构工作台选一帧，用[能量与力计算器](docs/使用手册.md#energy-290)离线比较 NEP89 和 MatterSim 1M。先看哪个原子受力最大，再看两种模型对力和静态内压的预测差多少。模型权重和六套参数预设随软件提供，试算不会改写计算输入。可查看[通用势实测范围与误差](docs/使用手册.md#potential-checks)。
 - **从控制文件接着做完整计算。** 可先导出 CP2K 的 `input.inp`、VASP 的 `INCAR` 与 `KPOINTS`，或 LAMMPS 的 `in.workbench`。添加结构后沿用当前设置，继续[检查 CP2K 输入](docs/使用手册.md#cp2k-lab-290)或[组合 LAMMPS 模拟阶段](docs/使用手册.md#lammps-workflow-290)。运行前按预览提示补齐外部文件。
 
 [新建结构](docs/使用手册.md#new-structure) · [概览 → 工作台工具](docs/使用手册.md#workspace-navigation-282) · [30 项输入工具速查](docs/使用手册.md#input-tools-280) · 按 `Ctrl+K` 搜索功能
 
-**[下载离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip.sha256)
+**[下载离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip.sha256)
 
 完整解压后打开 `中文手册.html`，保留同级 `images` 文件夹。按 `/` 搜索，切换语言可留在当前主题。[第一次计算要输出什么？](docs/使用手册.md#choose-run-outputs)
 
@@ -28,12 +41,12 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip.sha256) |
 
-**便携版 2.6.2 升至 2.11.0，请手动迁移。** 即使校验值一致，旧版更新程序也会拒绝这个 ZIP。请勿绕过检查。下载上表中的便携版 ZIP 和对应的 `.sha256` 文件，核对校验值。确认一致后，完全退出 2.6.2（包括托盘），保留原目录以便回退。将 ZIP 解压到新的空目录，按[迁移指南](docs/使用手册.md#upgrade)做好备份，只复制已确认的用户数据。此流程不适用于安装版。
+**保留现有配置**　保存工作，等传输结束，从托盘完全退出并备份个人数据。2.11.0 安装版运行 Setup，沿用原安装目录。便携版保留旧目录，解压到新的空目录，按[数据迁移步骤](docs/使用手册.md#portable-262-to-010)复制并核对。
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.11.0) · [更新日志](CHANGELOG.md#2110--2026-12-21)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [更新日志](CHANGELOG.md#010--2026-12-28)
 
 在软件内更新或从官方发布页手动取得附件，请见[软件更新指南](docs/local-update-notes.md)。
 
@@ -202,7 +215,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -307,7 +320,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 
-在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。便携版从 2.6.2 升至 2.11.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
+在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。从 2.x 切换到 0.1.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
 
 ## 功能目录与结构准备
 

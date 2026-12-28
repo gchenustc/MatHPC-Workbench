@@ -5,6 +5,11 @@ import {bindCp2kBrush} from './cp2k-analysis-state.mjs';
 
 const fmt=n=>Number.isFinite(n) ? Number(n.toPrecision(8)) : '—';
 const safe=value=>String(value).replace(/[\r\n\t]/g,' ');
+// A project name can itself contain HILLS or COLVAR. Use the last file marker.
+function channel(name) {
+  const lower=name.toLowerCase(),cv=lower.lastIndexOf('colvar'),hills=lower.lastIndexOf('hills');
+  return cv>hills ? 'cv' : hills>cv ? 'hills' : lower.endsWith('.metadynlog') ? 'unknown' : '';
+}
 
 function paintTable(canvas,map,xlabel,ylabel) {
   const ctx=canvas.getContext('2d'),w=canvas.width=760,h=canvas.height=475;
@@ -39,15 +44,16 @@ function paintTable(canvas,map,xlabel,ylabel) {
 
 export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajectory,openFrame,saveDat,saveChart}) {
   const {win,el,input,fields,button,field,body,status,options,select,fileControl,open}=scientificDialog(parent,'CP2K 增强采样与自由能');
-  const cvFile=fileControl(entries,'COLVAR 数据文件',item=>/colvar|\.metadynlog$/i.test(item.name));
+  const tr=(zh,en)=>win.rdtLocale?.language==='en' ? en : zh;
+  const cvFile=fileControl(entries,'COLVAR 数据文件',item=>['cv','unknown'].includes(channel(item.name)));
   const trajFile=fileControl(entries,'坐标轨迹',item=>/\.xyz$/i.test(item.name));
-  const hillsFile=fileControl(entries,'原生 CP2K HILLS',item=>/hills|\.metadynlog$/i.test(item.name));
-  function additional(pattern) {
-    const node=select(entries.filter(item=>pattern.test(item.name)).map(item=>[item.path,item.name]));
+  const hillsFile=fileControl(entries,'原生 CP2K HILLS',item=>['hills','unknown'].includes(channel(item.name)));
+  function additional(kind) {
+    const node=select(entries.filter(item=>channel(item.name)===kind && /\.metadynlog$/i.test(item.name)).map(item=>[item.path,item.name]));
     node.multiple=true;node.size=3;
     return node;
   }
-  const moreCv=additional(/COLVAR.*metadynlog/i),moreHills=additional(/HILLS.*metadynlog/i);
+  const moreCv=additional('cv'),moreHills=additional('hills');
   async function readParts(file,extra) {
     const names=[...new Set([file.value(),...[...extra.selectedOptions].map(option=>option.value)].filter(Boolean))];
     if (!names.length || names.length>300) throw Error('请选择 1–300 份同一算例的输出文件。');
@@ -81,9 +87,10 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
     field('PLUMED 时间单位',clock),cvRead),formats,fields(field('横向 CV',x),field('CV X 单位',unitX),field('纵向 CV',y),
     field('CV Y 单位',unitY),field('选中样本',sample)),cvInfo,curve,heat,
     fields(...trajFile.fields,link,cvDat,histDat,histPng));
-  const method=select([['well-tempered','Well-tempered MetaD'],['standard','普通 MetaD']]);
+  const method=select([['well-tempered','Well-tempered · DELTA_T'],['wt-gamma','Well-tempered · WTGAMMA'],['standard','普通 MetaD']]);
   const dims=select([['1','一维'],['2','二维']]);
   const t=input('number',{step:'any',min:0,value:300}),dt=input('number',{step:'any',min:0,placeholder:'输入文件 DELTA_T'});
+  const gamma=input('number',{min:1,step:'any',placeholder:'γ > 1'});
   const period1=input('number',{value:0,min:0,step:'any'}),period2=input('number',{value:0,min:0,step:'any'});
   const grid=input('number',{value:80,min:5,max:200,step:1});
   const confirm=input('checkbox'),freeArea=el('details','','vout-panel');
@@ -91,11 +98,16 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
   fesLine.setAttribute('aria-label','一维自由能估算');fesHeat.setAttribute('aria-label','二维自由能估算');
   const doFes=button('读取 HILLS 并重建',()=>void calculate());
   const exportFes=button('导出自由能 DAT',()=>void writeFes()),exportFesImage=button('导出自由能 PNG',()=>void image(fes?.yr ? fesHeat : fesLine,'cp2k-fes'));
+  const scaling=el('details','','vout-caption');
+  scaling.append(el('summary','如何从 HILLS 还原偏置？'),
+    el('p','原生 HILLS 已按自由能标度写入。普通 MetaD 直接累加为偏置。良温 MetaD 按固定温度参数将总和除以 1 + T/ΔT 或 γ/(γ − 1)，请勿混合不同参数的运行段。'),
+    el('p','T 取模拟设定温度。HILLS 中的舍入会累积，重建偏置与 COLVAR 末位可能不同。'));
+  fesInfo.setAttribute('role','status');
   freeArea.append(el('summary','原生 MetaD 自由能估算'),
     el('p','单 walker、完整连续的原生 CP2K HILLS。CV、宽度和周期使用文件原始单位，输出能量为 eV。','vout-caption'),
     fields(...hillsFile.fields,field('追加 HILLS 分文件（可多选）',moreHills),field('采样方法',method),field('CV 维度',dims),field('体系温度（K）',t),
-      field('偏置温升 DELTA_T（K）',dt),field('CV 1 周期（0 为非周期）',period1),field('CV 2 周期（0 为非周期）',period2),
-      field('每轴网格点数',grid)),fields(field('已确认历史完整、无截断高斯 / 慢增长 / 外加墙势',confirm),
+      field('偏置温升 DELTA_T（K）',dt),field('偏置因子 WTGAMMA',gamma),field('CV 1 周期（0 为非周期）',period1),field('CV 2 周期（0 为非周期）',period2),
+      field('每轴网格点数',grid)),scaling,fields(field('已确认历史完整、无截断高斯 / 慢增长 / 外加墙势',confirm),
       doFes,exportFes,exportFesImage),fesInfo,fesLine,fesHeat);
   body.append(status,cvArea,freeArea);
   let dataset,cvSource='',drawing,hist,fes,fesSource='',fesSettings,disposed=false,cvVersion=0,fesVersion=0,locating=false;
@@ -183,6 +195,22 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
       curves:[{unit:'相对自由能（eV）',color:plotColors[0],value:row=>row.fes},
         {unit:'相对自由能（eV）',color:plotColors[1],value:row=>row.early}]});
   }
+  function showFesFields() {
+    for (const [control,show] of [[t,method.value==='well-tempered'],[dt,method.value==='well-tempered'],
+      [gamma,method.value==='wt-gamma'],[period2,dims.value==='2']]) {
+      control.parentElement.hidden=!show;
+      control.disabled=!show;
+    }
+  }
+  function describeFes() {
+    if (!fes) return;
+    const rms=fes.compared ? tr('重叠点 '+fes.compared+' 个，RMS 差 ','Overlap at '+fes.compared+' points, RMS difference ')+fmt(fes.rms)+' eV' :
+      tr('重叠覆盖不足','Insufficient overlap');
+    fesInfo.textContent=tr(fes.nHills+' 个高斯 · '+fes.rows.length+' 个网格点 · 偏置 = 高斯和 ÷ ',
+      fes.nHills+' hills · '+fes.rows.length+' grid points · Bias = hill sum ÷ ')+fmt(fes.biasToFes)+' · '+rms+
+      (fes.yr ? '' : tr('。蓝色为全历史，橙色为前半段。','. Blue shows the full history, orange the first half.'))+
+      tr(' 仅供观察收敛趋势。',' Use only to assess convergence trends.');
+  }
   async function calculate() {
     if ((!hillsFile.value() && !moreHills.selectedOptions.length) || !confirm.checked) {
       fesInfo.textContent='请选择原生 HILLS，并核对适用条件。';return;
@@ -190,27 +218,30 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
     doFes.disabled=true;fes=undefined;drawFes();fesInfo.textContent='正在读取 HILLS 与重建网格…';
     const version=++fesVersion;
     const dimensions=+dims.value;
-    const settings={mode:method.value,temperature:t.valueAsNumber,deltaTemperature:dt.valueAsNumber,
+    const settings={mode:method.value==='standard' ? 'standard' : 'well-tempered',
+      ...(method.value==='well-tempered' ? {temperature:t.valueAsNumber,deltaTemperature:dt.valueAsNumber} :
+        method.value==='wt-gamma' ? {wtGamma:gamma.valueAsNumber} : {}),
       periods:[period1.valueAsNumber,...(dimensions===2 ? [period2.valueAsNumber] : [])],counts:grid.valueAsNumber};
     try {
       const {text,source}=await readParts(hillsFile,moreHills);
       const hills=parseCp2kHills(text,dimensions);
       if (disposed || version!==fesVersion) return;
       fes=reconstructCp2kFes(hills,settings);fesSource=source;fesSettings=settings;
-      drawFes();fesInfo.textContent=fes.nHills+' 个高斯 · '+fes.rows.length+' 个评估点。'+
-        (fes.yr ? '' : '蓝色为全历史，橙色为前半段。')+
-        (fes.compared ? '在 ≥2 个高斯覆盖的 '+fes.compared+' 个网格点，前后估算的 RMS 差为 '+fmt(fes.rms)+' eV。' :
-          '可对照的重叠覆盖不足。')+' 此结果用于观察收敛趋势。';
+      drawFes();describeFes();
     } catch(error) {if (!disposed && version===fesVersion) fesInfo.textContent=error.message;}
     finally {doFes.disabled=false;}
   }
   async function writeFes() {
     if (!fes) return;
     const dimensions=fes.yr ? 2 : 1;
+    const params=fesSettings.mode==='standard' ? 'standard' : fesSettings.wtGamma!==undefined ?
+      'WTGAMMA='+fesSettings.wtGamma : 'T_K='+fesSettings.temperature+' DELTA_T_K='+fesSettings.deltaTemperature;
     const lines=['# '+safe(fesSource)+' · '+fesSettings.mode+' · '+fes.nHills+' hills',
-      '# CV units use the CP2K native scale; periods '+fesSettings.periods.join(' ')+' · FES scale factor '+fes.factor,
-      ['cv1',...(dimensions===2 ? ['cv2'] : []),'relative_fes_eV','first_half_relative_fes_eV','bias_eV','hills_within_2sigma'].join('\t'),
-      ...fes.rows.map(row=>[...row.coords,row.fes,row.early,row.bias,row.support].join('\t')),''];
+      '# CV native units, periods '+fesSettings.periods.join(' ')+' · '+params,
+      '# CP2K native HILLS · relative FES = max(hill sum) - hill sum · bias = hill sum / '+fes.biasToFes,
+      '# Constant bias parameters assumed. Printed hill precision limits agreement with COLVAR.',
+      ['cv1',...(dimensions===2 ? ['cv2'] : []),'relative_fes_eV','first_half_relative_fes_eV','bias_eV','hills_within_2sigma','native_hill_sum_eV'].join('\t'),
+      ...fes.rows.map(row=>[...row.coords,row.fes,row.early,row.bias,row.support,row.hillSum].join('\t')),''];
     try {await saveDat('cp2k-fes',lines.join('\n'));}
     catch(error) {if (!disposed) fesInfo.textContent=error.message;}
   }
@@ -234,12 +265,19 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
     const best=dataset.rows.reduce((left,row)=>Math.abs(row.time-time)<Math.abs(left.time-time) ? row : left);
     sample.value=String(dataset.rows.indexOf(best));drawCv();
   },()=>{},()=>{});
-  for (const node of [method,dims,t,dt,period1,period2,grid,confirm,hillsFile.path,hillsFile.dropdown,moreHills])
-    node.addEventListener('change',()=>{fesVersion++;fes=undefined;drawFes();fesInfo.textContent='设置已更改，可重新计算。';});
-  const close=open(()=>{disposed=true;observers.disconnect();});
+  function invalidateFes() {
+    fesVersion++;fes=undefined;showFesFields();drawFes();fesInfo.textContent='设置已更改，可重新计算。';
+  }
+  for (const node of [method,dims,t,dt,gamma,period1,period2,grid,confirm,hillsFile.path,hillsFile.dropdown,moreHills]) {
+    node.addEventListener('change',invalidateFes);
+    node.addEventListener('input',invalidateFes);
+  }
+  showFesFields();
+  win.addEventListener('rdt-language-change',describeFes);
+  const close=open(()=>{disposed=true;observers.disconnect();win.removeEventListener('rdt-language-change',describeFes);});
   plotCv();drawFes();
   if (initial) {
-    if (/hills/i.test(initial.split('/').at(-1))) {
+    if (channel(initial.split(/[\\/]/).at(-1))==='hills') {
       hillsFile.path.value=initial;freeArea.open=true;cvArea.open=false;
     } else cvFile.path.value=initial;
   }

@@ -14,6 +14,18 @@ const MiB = 1024 * 1024;
     const header = [title, '-64', '1 0 0', '0 1 0', '0 0 1', 'Na Cl', '1 1'].join('\r\n') + '\r\n';
     const block = (step, positions = '0.25 0.5 0.75\r\n0 0 0') => `Direct configuration= ${step}\r\n${positions}`;
     const common = '\ufeff' + header + block('-4') + '\r\n' + block('0010') + '\r\n' + block('0010');
+    // Published sources share the append-only offsets but retain their own bounds.
+    const previews=[];
+    const completed=await reader(common,{indexed:source=>previews.push(source)});
+    const first=previews[0];
+    assert.equal(first.count,1);
+    assert.equal(first.stepAt(0),-4);
+    assert.equal(first.stepAt(1),undefined);
+    assert.equal(first.findStep(10),-1);
+    assert.equal(first.findStep(-4),0);
+    await assert.rejects(first.getFrame(1),RangeError);
+    assert.equal(completed.stepAt(2),10);
+    assert.equal(completed.findStep(10),1);
     const single = await reader(common);
     assert.equal(single.format, 'xdatcar');
     assert.equal(single.trajectory, true);

@@ -4,7 +4,8 @@ Use two files from microsoft/mattersim at commit 65aab86a76f60bce5802f749ca99d5b
   pretrained_models/mattersim-v1.0.0-1M.pth
   src/mattersim/forcefield/m3gnet/modules/angle_encoding.py
 Run python tools/pack_mattersim.py <checkpoint> <angle_encoding.py>
-Only inference tensors and constant float32 basis coefficients are embedded.
+Only inference tensors and constant float32 basis coefficients are embedded in
+the local test fixture. Production loads verified source files on demand.
 Copyright (c) Microsoft Corporation. MIT license in THIRD_PARTY_NOTICES.md.
 """
 import ast
@@ -89,7 +90,7 @@ def main(checkpoint, source):
         *(f"  '{text[i:i+4096]}'," for i in range(0, len(text), 4096)),
         "].join('');", ''
     ]
-    target = Path(__file__).resolve().parents[1] / 'web/structure/mattersim-weights.mjs'
+    target = Path(__file__).resolve().parents[1] / 'tools/fixtures/potentials/mattersim-weights.mjs'
     target.write_bytes('\n'.join(lines).encode('ascii'))
     print(len(data) // 4, 'floats, decoded buffer SHA-256', hashlib.sha256(data).hexdigest())
 

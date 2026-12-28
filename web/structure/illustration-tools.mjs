@@ -21,6 +21,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     const rounded=x=>String(Number(x.toPrecision(10)));
     const cut=panel('剖切与局部观察'),notes=panel('科研图片标注');
     const enabled=checkbox('enabled',false),guide=checkbox('guide',true);
+    const visualOnly=checkbox('visual-only',false);
     const guideLine=choose('guide-line',[['solid','实线'],['dash','虚线'],['dot','点线']]);
     const guideWidth=number('guide-width',1.6,.5,8,.1);
     const guideOpacity=number('guide-opacity',22,0,100,1);
@@ -46,7 +47,8 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     const positionRow=group(posField,widthField);
     const status=tag('cut-status',el('p','swb-ink-status'));
     status.setAttribute('role','status');
-    let cfg=defaultSection(),cache,editing=false,invalid=false;
+    const planeList=tag('visual-planes',el('div','swb-ink-list'));
+    let cfg=defaultSection(),cache,editing=false,invalid=false,visualPlanes=[],suppressCurrentPlane=false;
     const issues={
         cell:'缺少有效晶胞，请选择笛卡尔法向。',
         axisRange:'请输入有效的坐标上下限，下限必须小于上限。',
@@ -62,16 +64,47 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         return sectionConfig({basis:basis.value,vector:vector.map(v=>v.valueAsNumber),enabled:enabled.checked,
             offset:pos.valueAsNumber,width:side.value==='slab'?width.valueAsNumber:cfg.width,side:side.value,guide:guide.checked,style});
     }
+    function planeConfig(){
+        return sectionConfig({...read(),enabled:false,guide:true});
+    }
+    function clonePlane(value){
+        return {...value,vector:[...value.vector],style:{...value.style}};
+    }
+    function planeKey(value){
+        return JSON.stringify({
+            basis:value.basis,axis:value.axis,vector:value.vector,side:value.side,
+            offset:value.offset,width:value.width,min:value.min,max:value.max
+        });
+    }
+    function planeLabel(value,index){
+        if(value.basis==='axis-range')return `${index+1} · ${value.axis.toUpperCase()} ${fmt(value.min)}–${fmt(value.max)}`;
+        const v=value.vector.map(fmt).join(', ');
+        return `${index+1} · ${value.basis==='hkl'?'hkl':tr('法向','Normal')} (${v}) · ${fmt(value.offset)}`;
+    }
+    function refreshPlaneList(){
+        planeList.replaceChildren();
+        for(const [index,value] of visualPlanes.entries()){
+            const remove=button('删除',()=>{
+                visualPlanes.splice(index,1);
+                if(!visualPlanes.length)suppressCurrentPlane=true;
+                refreshPlaneList();changed(undefined,'删除剖切面');
+            });
+            remove.setAttribute('aria-label',tr(`删除剖切面 ${index+1}`,`Remove section plane ${index+1}`));
+            planeList.append(group(el('span','swb-ink-item-label',planeLabel(value,index)),remove));
+        }
+        planeList.hidden=!visualPlanes.length;
+    }
     function labels(){
         const m=basis.value==='hkl',u=units(frame())||'',r=basis.value==='axis-range';
         axisRow.hidden=!r;
         guideStyleRow.hidden=guideColorRow.hidden=!guide.checked;
         guideColor.disabled=!customGuideColor.checked;
-        sideField.hidden=vectorRow.hidden=positionRow.hidden=slider.hidden=fromSelected.hidden=camera.hidden=r;
+        sideField.hidden=visualOnly.checked||r;
+        vectorRow.hidden=positionRow.hidden=slider.hidden=fromSelected.hidden=camera.hidden=r;
         lowerField.firstElementChild.textContent=tr('坐标下限','Lower bound')+(u?' ('+u+')':'');
         upperField.firstElementChild.textContent=tr('坐标上限','Upper bound')+(u?' ('+u+')':'');
         vectorFields.forEach((v,i)=>v.firstChild.textContent=(m?tr('剖切','Cut'):tr('法向','Normal'))+' '+(m?'hkl':'XYZ')[i]);
-        widthField.hidden=side.value!=='slab';widthField.firstChild.textContent=tr('总厚度','Full thickness')+' ('+u+')';
+        widthField.hidden=visualOnly.checked||side.value!=='slab';widthField.firstChild.textContent=tr('总厚度','Full thickness')+' ('+u+')';
         posField.firstChild.textContent=m?tr('剖切位置 t','Cut position t'):tr('法向位置','Offset')+' ('+u+')';
     }
     function fill(){
@@ -83,6 +116,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         guideOpacity.value=rounded(cfg.style.opacity*100);
         customGuideColor.checked=Boolean(cfg.style.color);guideColor.value=cfg.style.color??'#28bbd0';
         invalid=false;labels();
+        refreshPlaneList();
     }
     function refresh(f){
         if(!f)return;
@@ -100,15 +134,22 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
                 slider.value=String(Math.round(1000*(cfg.offset-a)/(b-a||1)));
                 const n=s.matching.size;
                 const coordinate=cfg.basis==='axis-range' ? cfg.axis.toUpperCase()+' '+fmt(cfg.min)+'–'+fmt(cfg.max) : fmt(s.offset);
-                say(status,(cfg.enabled?tr('剖切已开启','Section on'):tr('预览范围','Preview'))+' · '+n+' / '+f.atoms.length+
-                    tr(' 个源原子',' source atoms')+' · '+coordinate+' '+units(f)+(n?'':tr(' · 该范围内无源原子',' · No source atoms in range')),!n);
+                const summary=visualOnly.checked
+                    ? tr('仅绘制剖切面 · 保留全部原子','Planes only · all atoms retained')
+                    : (cfg.enabled?tr('剖切已开启','Section on'):tr('预览范围','Preview'))+' · '+n+' / '+f.atoms.length+
+                        tr(' 个源原子',' source atoms');
+                const current=visualOnly.checked&&!suppressCurrentPlane&&guide.checked;
+                const faces=visualPlanes.length+(current&&!visualPlanes.some(plane=>planeKey(plane)===planeKey(cfg))?1:0);
+                say(status,summary+' · '+coordinate+' '+units(f)+(faces
+                    ? tr(` · ${faces} 个参考面`,` · ${faces} guide plane${faces===1?'':'s'}`)
+                    : (n?'':tr(' · 该范围内无源原子',' · No source atoms in range'))),!visualOnly.checked&&!n);
             }else say(status,cache.error,true);
         }
-        return cfg.enabled?s:undefined;
+        return (cfg.enabled||visualOnly.checked||cut.open)?s:undefined;
     }
     function update(groupKey){
         try{
-            cfg=read();invalid=false;
+            cfg=read();invalid=false;suppressCurrentPlane=false;
             if(!editing)labels();
             const f=frame();
             if(f)refresh(f);
@@ -137,14 +178,32 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     }));
     const reset=tag('reset',button('重置剖切',()=>{
         cfg=defaultSection();if(!frame()?.cell)cfg.basis='normal';
+        visualOnly.checked=false;visualPlanes=[];suppressCurrentPlane=false;
         fill();update();
     }));
-    cut.append(group(field('启用剖切',enabled),field('显示参考面',guide)),
+    const addPlane=tag('add-plane',button(tr('添加当前面','Add current plane'),()=>{
+        try{
+            const value=planeConfig();
+            if(visualPlanes.some(item=>planeKey(item)===planeKey(value))){
+                say(status,tr('该剖切面已经添加。','This section plane is already added.'),true);return;
+            }
+            visualPlanes.push(clonePlane(value));
+            suppressCurrentPlane=false;
+            visualOnly.checked=true;
+            refreshPlaneList();changed(undefined,'添加剖切面');redraw();
+        }catch(e){say(status,issues[e.issue]||issues.limits,true);}
+    }));
+    const clearPlanes=tag('clear-planes',button(tr('清空已添加面','Clear added planes'),()=>{
+        if(!visualPlanes.length)return;
+        visualPlanes=[];suppressCurrentPlane=true;refreshPlaneList();changed(undefined,'清空剖切面');redraw();
+    }));
+    cut.append(group(field('启用剖切',enabled),field('仅绘制剖切面（保留原子）',visualOnly),field('显示参考面',guide)),
         group(field('定义方式',basis),sideField),
-        vectorRow,positionRow,axisRow,guideStyleRow,guideColorRow,slider,status,group(fromSelected,camera,align,reset));
+        vectorRow,positionRow,axisRow,guideStyleRow,guideColorRow,slider,status,
+        group(addPlane,clearPlanes),planeList,group(fromSelected,camera,align,reset));
     help.add(cut.firstElementChild,()=>localized(positionHint())+' '+
         localized('按原子中心筛选，每个周期镜像独立判断。键的两端都在范围内才显示。只影响画布、图片和动画，结构文件保持完整。'));
-    for(const c of [side,enabled,basis,guide,pos,width,...vector,rangeAxis,lower,upper,guideLine,guideWidth,guideOpacity,customGuideColor,guideColor])c.addEventListener('change',()=>{
+    for(const c of [side,enabled,visualOnly,basis,guide,pos,width,...vector,rangeAxis,lower,upper,guideLine,guideWidth,guideOpacity,customGuideColor,guideColor])c.addEventListener('change',()=>{
         if((c===guideWidth||c===guideOpacity)&&(!Number.isFinite(c.valueAsNumber)||c.valueAsNumber<Number(c.min)||c.valueAsNumber>Number(c.max))){
             c.value=String(c===guideWidth?cfg.style.width:cfg.style.opacity*100);return;
         }
@@ -156,6 +215,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
             }
         }
         if(c===enabled&&!c.checked&&invalid){cfg={...cfg,enabled:false};fill();}
+        if(c===visualOnly&&c.checked)guide.checked=true;
         labels();update();
     });
     slider.oninput=()=>{
@@ -295,14 +355,45 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     help.add(notes.firstElementChild,()=>localized(placementHint())+' '+
         localized('原子锚点按编号和元素跟随，同一原子的周期镜像可分别标注。换帧时需保持 ID 或行序一致。标注随视图和图片保存。'));
     hints();refreshList();
-    const language=()=>{labels();hints();refreshList();if(placing)step();if(cut.open)refresh(frame());};
+    const language=()=>{
+        addPlane.textContent=tr('添加当前面','Add current plane');
+        clearPlanes.textContent=tr('清空已添加面','Clear added planes');
+        labels();hints();refreshList();refreshPlaneList();if(placing)step();if(cut.open)refresh(frame());
+    };
     doc.defaultView.addEventListener('rdt-language-change',language);
     return {cut,notes,place,scene(f){
         if(placing&&(!notes.open||!notes.offsetWidth))cancelPick(false);
-        const section=cfg.enabled||cut.open?refresh(f):undefined;
-        return {section,notes:all.checked?items:[],pendingNotes:pending,placingNote:placing};
-    },capture:()=>({section:{...cfg},items,visible:all.checked}),restore(v){
+        const current=cfg.enabled||cut.open||visualOnly.checked?refresh(f):undefined;
+        const section=cfg.enabled&&!visualOnly.checked?current:undefined;
+        const sectionGuides=[],sectionGuideStyles=[];
+        let activeKey;
+        if(visualOnly.checked){
+            try{activeKey=planeKey(planeConfig());}catch{}
+        }
+        if(visualOnly.checked&&!suppressCurrentPlane&&current&&!visualPlanes.some(value=>planeKey(value)===activeKey)){
+            for(const polygon of current.polygons??[]){
+                sectionGuides.push(polygon);sectionGuideStyles.push(current.style);
+            }
+        }
+        for(const value of visualPlanes){
+            try{
+                const result=structureSection(f,value);
+                for(const polygon of result.polygons??[]){
+                    sectionGuides.push(polygon);sectionGuideStyles.push(result.style);
+                }
+            }catch{}
+        }
+        return {section,sectionGuides,sectionGuideStyles,sectionGuideStyle:current?.style??visualPlanes[0]?.style,
+            notes:all.checked?items:[],pendingNotes:pending,placingNote:placing};
+    },capture:()=>({section:{...cfg,visualOnly:visualOnly.checked,suppressCurrentPlane},visualOnly:visualOnly.checked,
+        planes:visualPlanes.map(clonePlane),suppressCurrentPlane,items,visible:all.checked}),restore(v){
         try{cfg=sectionConfig(v?.section);}catch{cfg=defaultSection();}
+        visualOnly.checked=Boolean(v?.visualOnly??v?.section?.visualOnly);
+        suppressCurrentPlane=Boolean(v?.suppressCurrentPlane??v?.section?.suppressCurrentPlane);
+        visualPlanes=Array.isArray(v?.planes)?v.planes.map(value=>{
+            try{return clonePlane(sectionConfig({...value,enabled:false,guide:true}));}
+            catch{return null;}
+        }).filter(Boolean):[];
         items=Array.isArray(v?.items)?v.items.slice(0,maxNotes).map(checkedNote).filter(Boolean):[];
         current=-1;all.checked=v?.visible!==false;cancelPick(false);fill();refreshList();hints();
     },dispose(){doc.defaultView.removeEventListener('rdt-language-change',language);canvas.removeEventListener('keydown',key,true);}};

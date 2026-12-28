@@ -19,6 +19,7 @@ public final class RestartCaseTest {
     }
     static final class Fake implements RestartCase.Store {
         final Map<String,byte[]> files=new HashMap<>();
+        final Set<String> reads=new HashSet<>();
         String peer="synthetic-identity";boolean created,race;
         Fake(){
             files.put(ROOT+"/INCAR",utf(INPUT));files.put(ROOT+"/CONTCAR",utf(GEOM));
@@ -31,6 +32,7 @@ public final class RestartCaseTest {
         }
         public boolean exists(String p){return files.containsKey(p)||DEST.equals(p)&&created;}
         public byte[] read(String p,int max)throws IOException{
+            reads.add(p);
             byte[] data=files.get(p);
             if(data==null||data.length>max||data.length==0)throw new IOException("missing/large/empty");
             return data.clone();
@@ -58,23 +60,91 @@ public final class RestartCaseTest {
         .put("directory",DEST).put("path",DEST+"/resume.slurm");
     JsonObject preview()throws Exception{return svc.run(remote,p,id->DETAIL,null);}
     void prepare()throws Exception{
-        JsonObject plan=preview();ok(!remote.created&&remote.files.size()==5);
+        int count=remote.files.size();
+        JsonObject plan=preview();ok(!remote.created&&remote.files.size()==count);
         ok(!Json.stringify(plan).contains("synthetic-potcar-not-for-ui"));
-        ok(plan.get("incar").equals(INPUT.replace("50","10")));
+        String original=new String(remote.files.get(ROOT+"/INCAR"),StandardCharsets.UTF_8);
+        ok(plan.get("incar").equals(original.replace("NSW = 50","NSW = 10")));
         ok(plan.get("script").equals(RestartCase.script(1,60)));
         p.put("op","create").put("proof",plan.get("proof")).put("confirmed",true);
         submit.put("hash",plan.get("scriptHash"));
     }
-    void create()throws Exception{
+    void create(String... seeds)throws Exception{
+        int count=remote.files.size();
+        byte[] original=remote.files.get(ROOT+"/INCAR").clone();
         prepare();JsonObject result=preview();
-        ok(remote.created&&remote.files.size()==10);
+        Set<String> expected=new HashSet<>(List.of("POSCAR","POTCAR","INCAR","resume.slurm"));
+        if(remote.files.containsKey(ROOT+"/KPOINTS"))expected.add("KPOINTS");
+        expected.addAll(List.of(seeds));
+        ok(remote.created&&remote.files.size()==count+expected.size());
+        remote.exact(DEST,expected);
         ok(Arrays.equals(remote.files.get(DEST+"/POSCAR"),utf(GEOM)));
-        ok(Arrays.equals(remote.files.get(ROOT+"/INCAR"),utf(INPUT)));
+        ok(Arrays.equals(remote.files.get(ROOT+"/INCAR"),original));
+        for(String seed:seeds)ok(Arrays.equals(remote.files.get(DEST+"/"+seed),remote.files.get(ROOT+"/"+seed)));
         ok(!remote.files.containsKey(DEST+"/run.sh"));
         p.put("receipt",result.get("receipt"));
     }
     void verify()throws Exception{svc.run(remote,p,id->DETAIL,submit);}
+    static RestartCaseTest fixture(String extra,String... files){
+        RestartCaseTest t=new RestartCaseTest();
+        t.remote.files.put(ROOT+"/INCAR",utf(INPUT+extra+"\n"));
+        for(String name:files)t.remote.files.put(ROOT+"/"+name,utf("synthetic "+name));
+        return t;
+    }
+    void rejectBeforeCopy()throws Exception{
+        int count=remote.files.size();
+        remote.reads.clear();
+        denied(this::preview);
+        ok(!remote.created&&remote.files.size()==count&&remote.reads.equals(Set.of(ROOT+"/INCAR")));
+    }
+    static void relaxationCases()throws Exception{
+        for(String extra:new String[]{"ISTART=3","ICHARG=11","ICHARG=12","ISTART=1\nLH5=.TrUe.","ISTART=2\nLH5=t",
+            "LSORBIT=T","lnoncollinear=TRUE","LPARD=.t.","METAGGA=MBJ","METAGGA=lmbj","XC=PE MBJ","XC=LMBJ PE",
+            "KPOINTS_OPT_MODE=0","KPOINTS_OPT_MODE=2\nLKPOINTS_OPT=F","LKPOINTS_OPT=.TRUE.",
+            "LH5=yes","LSORBIT=TRUEISH","LNONCOLLINEAR=0","LPARD=.F","LKPOINTS_OPT=disabled"})
+            fixture(extra,"TMPCAR","WAVECAR","CHGCAR","TAUCAR","vaspwave.h5").rejectBeforeCopy();
+        fixture("","KPOINTS_OPT").rejectBeforeCopy();
+        fixture("","KPOINTS_ELPH").rejectBeforeCopy();
+        fixture("LKPOINTS_OPT=F","KPOINTS_ELPH").rejectBeforeCopy();
+        RestartCaseTest disabled=fixture("LKPOINTS_OPT=F\nLSORBIT=false\nLPARD=.F.\nLNONCOLLINEAR=.false.\n"+
+            "ISTART=2\nLH5=F\nICHARG=0","KPOINTS_OPT","WAVECAR");
+        disabled.create("WAVECAR");disabled.verify();
+        ok(!disabled.remote.reads.contains(ROOT+"/KPOINTS_OPT"));
+        RestartCaseTest wave=fixture("ISTART=1\nICHARG=1","WAVECAR","CHGCAR");
+        wave.create("WAVECAR","CHGCAR");wave.verify();
+        for(String name:List.of("WAVECAR","CHGCAR")){
+            RestartCaseTest t=fixture("ISTART=1\nICHARG=1","WAVECAR","CHGCAR");
+            t.create("WAVECAR","CHGCAR");
+            t.remote.files.put(ROOT+"/"+name,utf("changed seed"));
+            denied(t::verify);
+        }
+        RestartCaseTest seed=fixture("ISTART=0\nLH5=T\nMETAGGA=SCAN\nICHARG=1","CHGCAR","TAUCAR","vaspwave.h5");
+        seed.create("CHGCAR");seed.verify();
+        ok(!seed.remote.reads.contains(ROOT+"/TAUCAR")&&!seed.remote.reads.contains(ROOT+"/vaspwave.h5"));
+        RestartCaseTest output=fixture("LH5=.TRUE.\nXC=PE # MBJ");
+        output.create();output.verify();
+        for(String v:new String[]{"3E-1","+.3d0","0.25","1.D-2"}){
+            RestartCaseTest t=fixture("KSPACING="+v);t.remote.files.remove(ROOT+"/KPOINTS");
+            t.create();t.verify();
+        }
+        for(String v:new String[]{"0","-0.2","0.3.1","1e","NaN","1d9999","1e-9999","0".repeat(64)+"1"}){
+            RestartCaseTest t=fixture("KSPACING="+v);t.remote.files.remove(ROOT+"/KPOINTS");
+            t.rejectBeforeCopy();
+        }
+        for(String name:List.of("INCAR","KPOINTS_OPT","KPOINTS_ELPH")){
+            byte[] change=utf(name.equals("INCAR")?INPUT+"LSORBIT=T\n":"new grid");
+            RestartCaseTest before=new RestartCaseTest();before.prepare();
+            before.remote.files.put(ROOT+"/"+name,change);before.rejectBeforeCopy();
+            RestartCaseTest after=new RestartCaseTest();after.create();after.remote.reads.clear();
+            after.remote.files.put(ROOT+"/"+name,change);denied(after::verify);
+            ok(after.remote.reads.equals(Set.of(ROOT+"/INCAR")));
+            if(name.equals("INCAR"))after.remote.files.put(ROOT+"/INCAR",utf(INPUT));
+            else after.remote.files.remove(ROOT+"/"+name);
+            denied(after::verify); // Even restoring the source cannot replay the receipt.
+        }
+    }
     public static void main(String[] args)throws Exception{
+        relaxationCases();
         RestartCaseTest good=new RestartCaseTest();good.create();good.verify();denied(good::verify);
         for(String bad:new String[]{"RUNNING","PENDING","COMPLETING","COMPLETED","CANCELLED+"}){
             RestartCaseTest t=new RestartCaseTest();t.p.put("state",bad);denied(t::preview);
@@ -88,7 +158,7 @@ public final class RestartCaseTest {
             RestartCaseTest t=new RestartCaseTest();t.p.put("destination",bad);denied(t::preview);
         }
         for(String bad:new String[]{INPUT.replace("= 2","= 0"),INPUT+"NSW=99\n",INPUT+"SYSTEM=../old\n",INPUT+"FILE = /tmp/a\n",
-            INPUT+"ISTART = 1\n",INPUT+"ICHARG=11\n",INPUT+"NSW=5;NSW=6\n","NSW=5\n"}){
+            INPUT+"ISTART = 1\n",INPUT+"ICHARG=1\n",INPUT+"ICHARG=11\n",INPUT+"NSW=5;NSW=6\n","NSW=5\n"}){
             RestartCaseTest t=new RestartCaseTest();t.remote.files.put(ROOT+"/INCAR",utf(bad));denied(t::preview);
         }
         for(String bad:new String[]{GEOM.replace("Si O","Xx O"),GEOM.replace("1 1","1 2"),GEOM.replace("0 4 0","4 0 0"),

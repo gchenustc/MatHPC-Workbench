@@ -13,7 +13,7 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
     (flag?'id element x y z fx\n3 O 4 0 0 9\n2 H 1 0 0 0\n1 O 0 0 0 -9\n':'element x y z fx\nO 4 0 0 9\nH 1 0 0 0\nO 0 0 0 -9\n')).join('');
    q.worker=structureWorker();const {request}=q.worker;
    const format='lammps-dump',info=await request('open',{format,text});
-   q.close=mountWorkbench(host,{path:'same-order.dump',sessionKey:'synthetic-fixed-groups',initialFocus:'selection',onClose(){},offline:true,
+   q.close=mountWorkbench(host,{path:'same-order.dump',sessionKey:'synthetic-fixed-groups',onClose(){},offline:true,
        source:{format,count:info.count,trajectory:true,
          getLammpsSegments:()=>request('lammpsSegments'),
          computeLammpsProperties:(settings,progress)=>request('lammpsProperties',{settings},progress),

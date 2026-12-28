@@ -115,7 +115,7 @@ module.exports=async function wb07({cdp,f,wait,nav,assert,click,clickText}){
             file:/^INCAR$/,initial:64,invalid:0,repaired:128,before:/NBANDS\s*=\s*64\b/,after:/NBANDS\s*=\s*128\b/,
             async prepare(){
                 assert.equal(await cdp.eval(node(rs('vg-version'))+'.value'),'5.4.4');
-                await activate(rs('vg-properties'));await activate(rs('vg-optics'));
+                await activate(rs('vg-electronic'));await activate(rs('vg-properties'));await activate(rs('vg-optics'));
             }
         },
         {
@@ -207,6 +207,7 @@ module.exports=async function wb07({cdp,f,wait,nav,assert,click,clickText}){
                 await checkLayout([dialog,snapshot]);
                 assert.equal(await cdp.eval('fixture.wbSaves.length'),expectedSaves.length,'invalid edit cannot trigger a save');
                 if(engine==='cp2k'){
+                    await clickText(dialog+' [role=tab]',language==='en'?'Other':'其他');
                     await clickText(dialog+' [role=tab]',language==='en'?'Project export':'项目导出');
                     await clickText(dialog+' button',language==='en'?'Export complete project ZIP':'导出完整项目 ZIP');
                 }else await activate(save);

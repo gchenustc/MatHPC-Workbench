@@ -1,16 +1,16 @@
 'use strict';
 
-// RDT_VIEW_CUBE_ONLY=1. All faces are clicked by screen coordinates, never
+// RDT_VIEW_CUBE_ONLY=1. All turns are clicked by screen coordinates, never
 // via element.click(): a clipped button or an overlay intercepting it must fail.
-module.exports=async ({cdp,wait,nav,assert,button,set,field})=>{
+module.exports=async ({cdp,wait,nav,assert,button,set,screenshot})=>{
     await wait('fixture home','!!document.querySelector("#downloadsHome")');
     await nav('概览');
     const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
     const settle=()=>call(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))));
-    const cube='.swb-view-controls .swb-view-cube',basis=cube+' select[data-view-basis]';
+    const cube='.swb-view-controls .swb-view-cube',basis=cube+' .swb-turn-step select';
     const toggle=cube+' .swb-view-cube-toggle',canvas='.swb-view > .swb-canvas';
-    const face=id=>cube+' button[data-view-face="'+id+'"]';
-    const sides=[['right','left'],['top','bottom'],['front','back']];
+    const turn=(axis,sign)=>cube+' button[data-turn-axis="'+axis+'"][data-turn-sign="'+sign+'"]';
+    const turns=[[1,-1],[0,1],[2,1],[1,1],[2,-1],[0,-1]];
     const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
     const unit=v=>v.map(x=>x/Math.hypot(...v));
     const snapshot=async()=>{
@@ -45,11 +45,13 @@ module.exports=async ({cdp,wait,nav,assert,button,set,field})=>{
                 const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
                 if (r.width<22 || r.height<22 || r.left<0 || r.right>innerWidth+1 || r.top<0 || r.bottom>box.top+1 ||
                     !node.contains(hit) || node.matches('button') && node.scrollWidth>node.clientWidth+1 ||
-                    language==='en' && /[\u4e00-\u9fff]/u.test(node.textContent))
-                    bad.push([selector,node.textContent,r.toJSON(),node.clientWidth,node.scrollWidth]);
+                    language==='en' && /[\u4e00-\u9fff]/u.test(node.textContent) ||
+                    node.matches('[data-turn-axis]') && (!node.title || node.getAttribute('aria-label')!==node.title ||
+                        language==='en' && /[\u4e00-\u9fff]/u.test(node.title)))
+                    bad.push([selector,node.textContent,node.title,r.toJSON(),node.clientWidth,node.scrollWidth]);
             }
             return bad;
-        },[toggle,basis,...sides.flat().map(face)],canvas,language);
+        },[toggle,basis,...turns.map(pair=>turn(...pair))],canvas,language);
         assert.deepEqual(failures,[],language+' '+width+'x'+height+' usable controls and canvas');
     }
     // A left-handed oblique cell catches normal sign errors. In particular,
@@ -72,69 +74,128 @@ module.exports=async ({cdp,wait,nav,assert,button,set,field})=>{
         try {
             await wait(key+' frame','document.querySelector(".swb-frame-label")?.textContent.includes("6 个原子")');
             await set('显示模式','atoms');await settle();
-            const menu=await call(selector=>{
-                const node=document.querySelector(selector);
-                return {value:node.value,locked:node.disabled,disabled:Object.fromEntries([...node.options].map(o=>[o.value,o.disabled]))};
-            },basis);
-            assert.equal(menu.value,cell?'lattice':'cartesian');
-            assert.equal(menu.locked,!cell);
-            const directions=field('定向观察','.swb-view-menu');
-            const presets=await cdp.eval('Object.fromEntries(Array.from('+directions+'.options,o=>[o.value,o.disabled]))');
-            for(const id of ['-3','-4','-5'])assert.equal(presets[id],!cell,'menu normal '+id);
-            assert.deepEqual(menu.disabled,{lattice:!cell,normal:!cell,cartesian:false});
-            assert.equal(await call(c=>document.querySelectorAll(c+' button[data-view-face]').length,cube),6);
+
+            const menu='.swb-view-menu',side=menu+' [data-view-side]',up=menu+' [data-view-up]';
+            const open=async()=>{if(!await cdp.eval('!!document.querySelector(".swb-view-menu.is-open")'))await press('.swb-view-toggle');};
+            const shut=async()=>{if(await cdp.eval('!!document.querySelector(".swb-view-menu.is-open")'))await press('.swb-view-toggle');};
+            const presets=await call(s=>Object.fromEntries(Array.from(document.querySelector(s).options,o=>[o.value,o.disabled])),side);
+            for(const id of ['-3','-4','-5','0','-a','1','-b','2','-c','3','4','5','uvw','hkl'])
+                assert.equal(presets[id],!cell,'uses cell '+id);
+            for(const id of ['X','-X','Y','-Y','Z','-Z','xyz'])assert.equal(presets[id],false,'no cell needed '+id);
+            assert.equal(await call(c=>document.querySelectorAll(c+' button[data-turn-axis]').length,cube),6);
             await press(toggle);
             assert.equal(await call(c=>document.querySelector(c).getClientRects().length,basis),0);
             await press(toggle);
+            if(cell)await screenshot('12-screen-turns',null,true);
+            await button('＋');
+            await call(()=>{
+                const c=document.querySelector('.swb-canvas');c.focus();
+                for(const key of ['ArrowRight','ArrowUp'])c.dispatchEvent(new KeyboardEvent('keydown',{key,shiftKey:true,bubbles:true,cancelable:true}));
+            });
+            const initial=await snapshot();
+            assert.ok(initial.camera.zoom!==1&&initial.camera.panX!==0&&initial.camera.panY!==0);
+            for(const [axis,sign] of turns){
+                const before=await snapshot();
+                await press(turn(axis,sign));
+                const after=await snapshot();
+                const {orientation:a,...rest}=before.camera,{orientation:b,...next}=after.camera;
+                assert.deepEqual(next,rest,'preserves pan, zoom, extent and origin');
+                assert.deepEqual(after.picked,before.picked);
+                assert.deepEqual(after.scenePicks,before.scenePicks);
+                for(let i=0;i<3;i++)for(let k=0;k<3;k++){
+                    const index=(i-axis+3)%3;
+                    const expected=index===0?a[i][k]:index===1?-sign*a[(i+1)%3][k]:sign*a[(i+2)%3][k];
+                    assert.ok(Math.abs(b[i][k]-expected)<1e-10,'screen-relative turn '+[axis,sign,i,k]);
+                }
+                await button('撤销');assert.deepEqual(await snapshot(),before,'undo turn');
+                await button('重做');assert.deepEqual(await snapshot(),after,'redo turn');
+            }
+            await call(s=>{
+                const a=document.querySelector(s);a.value='custom';a.dispatchEvent(new Event('change'));
+                a.previousElementSibling.value='22.5';
+            },basis);
+            const prior=await snapshot();
+            await press(turn(2,-1));
+            const custom=await snapshot();
+            assert.ok(Math.abs(dot(prior.camera.orientation[0],custom.camera.orientation[0])-Math.cos(Math.PI/8))<1e-10);
+            await call(s=>{const a=document.querySelector(s);a.value='45';a.dispatchEvent(new Event('change'));},basis);
+            await button('适应窗口');
             for(const mode of (cell?['lattice','normal','cartesian']:['cartesian'])) {
-                const initial=await snapshot();
-                if(cell)await call((selector,value)=>{
-                    const node=document.querySelector(selector);node.value=value;
-                    node.dispatchEvent(new Event('change',{bubbles:true}));
-                },basis,mode);
-                await settle();
-                assert.deepEqual(await snapshot(),initial,'changing basis alone must not move camera or alter picks');
-                for(const [i,pair] of sides.entries())for(const [j,id] of pair.entries()) {
-                    const sign=j?-1:1,selector=face(id),label=key+' '+mode+' '+id;
-                    const name=mode==='cartesian'?'XYZ'[i]:'abc'[i]+(mode==='normal'?'*':'');
-                    const symbol=await call(s=>document.querySelector(s+' small').textContent.trim(),selector);
-                    assert.equal(symbol.replace('−','-'),(j?'-':'+')+name,label);
+                for(let i=0;i<3;i++)for(const sign of [1,-1]) {
+                    const id=mode==='normal'?String(sign*(i+3)):mode==='lattice'&&sign>0?String(i):
+                        (sign<0?'-':'')+(mode==='lattice'?'abc':'XYZ')[i],label=key+' '+mode+' '+id;
                     const before=await snapshot();
-                    await press(selector);
+                    await open();
+                    await set('从哪边看',id,menu);
+                    const draft=await snapshot();
+                    assert.deepEqual(draft,before,'preview must not move the structure');
+                    if(cell&&i===2&&sign===1&&mode==='lattice'){
+                        await set('画面向上','1',menu);
+                        await settle();await screenshot('13-directed-view',null,true);
+                        await press('.swb-index-compare summary');
+                        assert.match(await cdp.eval('document.querySelector(".swb-index-compare").innerText'),/晶面间距/);
+                        await screenshot('13a-plane-direction',null,true);
+                        await press('[data-aim-hkl]');
+                        assert.equal(await call(s=>document.querySelector(s).value,side),'hkl');
+                        assert.deepEqual(await snapshot(),before);
+                        await press('[data-aim-uvw]');
+                        assert.equal(await call(s=>document.querySelector(s).value,side),'uvw');
+                        await press('.swb-index-compare summary');
+                        await set('从哪边看',id,menu);
+                    }
+                    await press('[data-apply-view]');await shut();
                     const after=await snapshot(),{camera}=after,v=camera.orientation[2];
                     assert.deepEqual(after.picked,before.picked,label+' changed atom');
                     assert.deepEqual(after.scenePicks,before.scenePicks,label+' changed selection');
                     if(mode==='normal') {
                         for(let k=0;k<3;k++)if(i!==k)assert.ok(Math.abs(dot(v,unit(cell[k])))<1e-10,label+' not perpendicular');
                         const side=sign*dot(v,unit(cell[i]));
-                        assert.ok(side>0 && side<.99999,label+' must be the signed plane normal, not the direct vector');
+                        assert.ok(side>0 && side<.99999,label+' wrong half-space');
                     } else {
                         const target=unit((mode==='lattice'?cell:cartesian)[i]);
                         assert.ok(Math.abs(dot(v,target)-sign)<1e-10,label+' wrong camera side');
                     }
                     await button('撤销');assert.deepEqual(await snapshot(),before,label+' undo');
                     await button('重做');assert.deepEqual(await snapshot(),after,label+' redo');
-                    if(mode==='normal' && j===1) {
-                        await button('撤销');
-                        await press('.swb-view-toggle');
-                        await set('定向观察','-'+(3+i),'.swb-view-menu');
-                        assert.equal(await cdp.eval(directions+'.value'),'');
-                        if(await cdp.eval('!!document.querySelector(".swb-view-menu.is-open")'))await press('.swb-view-toggle');
-                        assert.deepEqual(await snapshot(),after,'menu and face disagree: '+label);
-                    }
                     if(mode==='lattice' || !cell) {
-                        // Opposite atoms project onto the same point: only the near one may be picked.
                         await press(canvas,camera.panX,camera.panY);
-                        assert.equal((await snapshot()).picked?.id,String(71+2*i+j),label+' near-side atom');
+                        assert.equal((await snapshot()).picked?.id,String(71+2*i+Number(sign<0)),label+' near-side atom');
                     }
                 }
             }
             if(cell) {
                 for(const locale of ['zh-CN','en'])for(const size of [[960,700,1],[480,800,1.25],[640,480,1],[430,820,1],[390,760,1.5]])
                     await layout(...size,locale);
+                for(const language of ['en','zh-CN']){
+                    await layout(390,760,1,language);
+                    await open();
+                    await call(()=>document.querySelector('.swb-axis-guide').scrollIntoView({block:'nearest'}));await settle();
+                    await press('.swb-axis-guide');
+                    const note=await cdp.eval('document.querySelector("dialog.rd-reading-dialog[open]").innerText');
+                    assert.match(note,language==='en'?/Screen X always points right/:/屏幕 X 始终向右/);
+                    assert.ok(note.includes('+c')&&note.includes('−a')&&note.includes('a*'));
+                    if(language==='en')assert.doesNotMatch(note,/[\u4e00-\u9fff]/u);
+                    assert.ok(await call(()=>{
+                        const panel=document.querySelector('dialog.rd-reading-dialog[open] .rd-reading-body');
+                        const pictures=panel.querySelectorAll('.swb-axis-examples svg');
+                        return pictures.length===2&&pictures[0].getBoundingClientRect().width>100
+                          &&pictures[1].getAttribute('aria-label').includes('−a')
+                          &&panel.scrollWidth<=panel.clientWidth+1;
+                    }));
+                    await screenshot('47-axes-'+language);
+                    await press('.rd-reading-close');
+                    await wait('orientation button focus','document.activeElement.matches(".swb-axis-guide")');
+                    assert.ok(await cdp.eval('document.querySelector(".swb-view-menu.is-open").scrollWidth<=document.querySelector(".swb-view-menu").clientWidth+1'));
+                    await call(()=>{document.querySelector('.swb-view-menu').scrollTop=0;});
+                    await settle();
+                    const visible=await call(s=>document.querySelector(s).innerText,menu);
+                    if(language==='en')assert.doesNotMatch(visible,/[\u4e00-\u9fff]/u);
+                    await shut();
+                }
                 await layout(480,800,1.25,'zh-CN');
-                await press(face('right'));
-                assert.ok((await snapshot()).camera.orientation[2][0]>.99999,'narrow screen right button');
+                await open();await set('从哪边看','X',menu);await press('[data-apply-view]');
+                assert.ok((await snapshot()).camera.orientation[2][0]>.99999,'narrow screen right direction');
+                await shut();
             }
             assert.equal(await cdp.eval('JSON.stringify(fixture.cube.frame)===fixture.cube.initial'),true,'source coordinates changed');
         } finally {
@@ -143,5 +204,5 @@ module.exports=async ({cdp,wait,nav,assert,button,set,field})=>{
         }
     }
     assert.deepEqual(cdp.errors,[]);
-    console.log('PASS: six clicked sides, direct/normal/Cartesian bases, near-side picks, history, no cell, immutable frame and responsive layout');
+    console.log('PASS: six relative rotations and signed views, bilingual tooltips, direct/normal/Cartesian bases, near-side picks, history, no cell, immutable frame and responsive layout');
 };

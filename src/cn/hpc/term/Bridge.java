@@ -17,6 +17,7 @@ import java.util.regex.*;
 public final class Bridge {
     private final Store store;
     private final Ssh ssh;
+    private final TerminalSessions terminals;
     private final String appVersion;
     private final TransferJournal checkpoints;
     private final DirectorySync sync;
@@ -33,12 +34,14 @@ public final class Bridge {
     public Bridge(Store store, Ssh ssh) {
         this.store = store;
         this.ssh = ssh;
+        this.terminals = new TerminalSessions(ssh);
         this.checkpoints = new TransferJournal(store);
         this.sync = new DirectorySync(ssh);
         this.appVersion = readAppVersion(Paths.get(store.rootPath(), "VERSION"));
     }
 
     String startupVersion() { return appVersion; }
+    void closeTerminals() { terminals.closeFor(null); }
 
     private static String readAppVersion(Path file) {
         try {
@@ -111,13 +114,14 @@ public final class Bridge {
     private Object execute(String a, LinkedHashMap<String,Object> p) throws Exception {
         switch (a) {
             case "state": return state();
-            case "quit": return Json.object();
+            case "quit": closeTerminals(); return Json.object();
             case "notifications": return Json.object();
-            case "disconnect": ssh.disconnect(); return state();
+            case "disconnect": closeTerminals(); ssh.disconnect(); return state();
 
             case "saveServer": return saveServer(p);
             case "deleteServer": {
                 String id = Json.opt(p, "id");
+                terminals.closeFor(id);
                 LinkedHashMap<String,Object> d = store.db();
                 Json.asArr(d.get("servers")).removeIf(o -> Json.opt(o, "id").equals(id));
                 for (String key : new String[]{"favorites","recent","templates","watched"})
@@ -452,58 +456,9 @@ public final class Bridge {
             case "importBackup": return importBackup(p);
 
             // ---- terminal (real PTY) ----
-            case "ptyOpen": {
-                String srv = Json.opt(p, "server");
-                String dir = Json.opt(p, "directory");
-                ssh.openPty(srv, dir);
-                // Give the shell a moment to paint its prompt.
-                long until = System.currentTimeMillis() + 1200;
-                StringBuilder first = new StringBuilder();
-                while (System.currentTimeMillis() < until) {
-                    String chunk = ssh.readPty();
-                    if (chunk != null && !chunk.isEmpty()) first.append(chunk);
-                    else if (first.length() > 0) break;
-                    Thread.sleep(20);
-                }
-                return Json.object().put("data", first.toString()).put("seq", ssh.ptySeq());
-            }
-            case "ptyInput": {
-                String srv = Json.opt(p, "server");
-                ssh.writePty(srv, Json.opt(p, "data"));
-                return Json.object();
-            }
-            case "ptyRead": {
-                String data = ssh.readPty();
-                return Json.object().put("data", data).put("seq", ssh.ptySeq()).put("alive", ssh.ptyReadable());
-            }
-            case "ptyTail": {
-                int chars = (int) Json.num(p.get("chars"));
-                if (chars <= 0 || chars > 200000) chars = 60000;
-                return Json.object().put("data", ssh.ptyTail(chars)).put("alive", ssh.ptyAlive());
-            }
-            case "ptyResize": {
-                ssh.resizePty((int) Json.num(p.get("cols")), (int) Json.num(p.get("rows")));
-                return Json.object();
-            }
-            case "ptyCwd":
-            case "ptySetCwd": {
-                synchronized (ssh) {
-                    if ("ptySetCwd".equals(a)) {
-                        String server=Json.opt(p, "server");
-                        if (ssh.ptyAlive() && !server.isEmpty() && server.equals(ssh.ptyServerId())) {
-                            // An independent exec("pwd") returns a different shell's
-                            // initial directory. Leave unresolved paths unknown.
-                            ssh.setPtyCwd(Json.opt(p, "cwd"));
-                        }
-                    }
-                    return Json.object().put("cwd", ssh.ptyCwd()).put("reported", ssh.ptyReportsCwd())
-                            .put("alive", ssh.ptyAlive()).put("server", ssh.ptyServerId());
-                }
-            }
-            case "ptyClose": {
-                ssh.closePty();
-                return Json.object();
-            }
+            case "ptyOpen": case "ptyInput": case "ptyRead": case "ptyTail":
+            case "ptyResize": case "ptyCwd": case "ptySetCwd": case "ptyClose":
+                return terminals.execute(a, p);
 
             case "terminalExec": {
                 String cmd = Json.opt(p, "command");
@@ -589,6 +544,7 @@ public final class Bridge {
         finally { test.disconnect(); }
         ArrayList<Object> servers = Json.asArr(store.db().get("servers"));
         final String finalId = id;
+        terminals.closeFor(id);
         servers.removeIf(o -> Json.opt(o, "id").equals(finalId));
         servers.add(s);
         if (!Json.bool(p.get("remember"))) { s.remove("password"); s.remove("key"); }

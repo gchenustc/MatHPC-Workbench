@@ -1,4 +1,5 @@
-import {calculate,calculatorFrame,energyTable,potentials,pressureFactor} from './energy-calculator.mjs';
+import {calculate,calculatorFrame,checkModel,modelOptions,energyTable,potentials,pressureFactor} from './energy-calculator.mjs';
+import {evolutionSettings,isEvolution,runEvolution} from './energy-evolution.mjs';
 import {supported} from './nep89.mjs';
 
 // These are reusable trial inputs, not claims about the stable phase or
@@ -13,15 +14,27 @@ export const presets=Object.freeze({
 });
 export const calculatorElements=supported.join(' ');
 const format='MatHPC-Energy-1';
-const keys=Object.keys(defaults);
+const evolutionFormat='MatHPC-Evolution-1';
 const valid=(value,min,max)=>Number.isFinite(value)&&value>=min&&value<=max;
 function check(ok,message,english){
   if(!ok)throw Object.assign(Error(message),{english});
 }
 
+export function modelIds({model,firstModel='nep89',secondModel='mattersim'}){
+  return model==='both'?[firstModel,secondModel]:[model];
+}
 export function settings(input){
   const {model,mode,minPercent:lo,maxPercent:hi,steps,externalGPa:p}=input??{};
-  check(['nep89','mattersim','both'].includes(model),'请选择内置模型。','Choose a built-in model.');
+  const ids=modelIds(input??{}),params={};
+  for(const id of ids)Object.assign(params,modelOptions(id,input));
+  if(ids.length===2){
+    check(ids[0]!==ids[1],'请选择两个不同的势函数版本。','Choose two different potential versions.');
+    check(!!potentials[ids[0]].molecular===!!potentials[ids[1]].molecular,
+      '请比较采用相同电荷和自旋条件的势函数。','Compare models using the same charge and spin inputs.');
+    if(Object.hasOwn(input,'firstModel')||Object.hasOwn(input,'secondModel')){
+      params.firstModel=ids[0];params.secondModel=ids[1];
+    }
+  }
   check(mode==='single'||mode==='scan','请选择单点或体积扫描。','Choose a single point or volume scan.');
   check(valid(p,-1000,1000),'外压须为 −1000 至 1000 GPa 之间的有限数值。','Enter an external pressure from −1000 to 1000 GPa.');
   // Always validate the entire saved profile, including inactive fields.
@@ -29,7 +42,7 @@ export function settings(input){
     '体积范围须在 10% 到 300% 之间，起点小于终点。','Volume limits must increase and lie between 10% and 300%.');
   check(Number.isInteger(steps)&&valid(steps,3,31),'扫描点数须为 3 到 31 的整数。','Use an integer from 3 to 31 for the number of samples.');
   check((hi-lo)/(steps-1)>=0.00001,'相邻体积点至少相差 0.00001 个百分点。','Separate volume points by at least 0.00001 percentage points.');
-  return {model,mode,minPercent:lo,maxPercent:hi,steps,externalGPa:p};
+  return {model,mode,minPercent:lo,maxPercent:hi,steps,externalGPa:p,...params};
 }
 function boundary(pbc){
   check(Array.isArray(pbc)&&pbc.length===3&&[0,1,2].every(i=>typeof pbc[i]==='boolean'),
@@ -37,14 +50,22 @@ function boundary(pbc){
   return pbc.slice();
 }
 export function saveSettings(input,pbc){
+  if(isEvolution(input?.mode))return JSON.stringify({format:evolutionFormat,...evolutionSettings(input),pbc:boundary(pbc)},null,2)+'\n';
   return JSON.stringify({format,...settings(input),pbc:boundary(pbc)},null,2)+'\n';
 }
 export function readSettings(text){
   let input;
   if(typeof text==='string'&&text.length<16384)try{input=JSON.parse(text.replace(/^\uFEFF/,''));}catch{}
-  check(input?.format===format&&Object.keys(input).every(k=>keys.includes(k)||k==='format'||k==='pbc'),
+  if(input?.format===evolutionFormat){
+    const normalized=evolutionSettings(input),fields=Object.keys(normalized);
+    check(fields.every(k=>Object.hasOwn(input,k))&&Object.keys(input).length===fields.length+2,
+      '请选择完整的计算器优化或动力学参数文件。','Choose a complete relaxation or dynamics profile exported by this calculator.');
+    return {...normalized,pbc:boundary(input.pbc)};
+  }
+  const normalized=input?.format===format&&settings(input);
+  check(normalized&&Object.keys(normalized).every(k=>Object.hasOwn(input,k))&&Object.keys(input).length===Object.keys(normalized).length+2,
     '请选择由计算器导出的参数 JSON，仅接受计算设置。','Choose a parameter JSON exported by this calculator. Only calculation settings are accepted.');
-  return {...settings(input),pbc:boundary(input.pbc)};
+  return {...normalized,pbc:boundary(input.pbc)};
 }
 export function volumeFrame(f,percent){
   check(f.cell&&f.pbc.every(Boolean),'体积扫描需要三轴周期晶胞。','Volume scans require a 3D periodic cell.');
@@ -63,7 +84,7 @@ export function compareForces(a,b){
   const norms=a.forces.map((force,i)=>Math.hypot(...force.map((x,k)=>x-b.forces[i][k])));
   const max=Math.max(...norms);
   return {rms:Math.sqrt(norms.reduce((s,x)=>s+x*x,0)/norms.length),max,index:norms.indexOf(max),norms,
-    pressure:a.pressure==null?null:Math.abs(a.pressure-b.pressure)};
+    pressure:Number.isFinite(a.pressure)&&Number.isFinite(b.pressure)?Math.abs(a.pressure-b.pressure):null};
 }
 
 export function sampling(input){
@@ -103,22 +124,29 @@ export function checkWorkload(n,cfg){
     '本次计算累计超过 90,000 个位点，请减少采样点、模型或原子数。','Over 90,000 site evaluations. Reduce the point, model or atom count.');
 }
 
-export async function runCalculator(frame,input,{progress,boundary='frame'}={}){
+export async function runCalculator(frame,input,{progress,boundary='frame',signal,evaluate}={}){
+  if(isEvolution(input?.mode)){
+    const {predictions,series,settings,status,extxyz,dat}=await runEvolution(frame,input,{progress,boundary,signal,evaluate});
+    return {settings,samples:series.map(x=>x.step),series:[predictions],comparisons:[],
+      summaries:[{points:series,rises:[]}],evolution:{status,extxyz,dat}};
+  }
   const cfg=settings(input),geometry=calculatorFrame(frame,boundary);
   const {model,mode,externalGPa}=cfg,periodic=geometry.pbc.every(Boolean);
   check(periodic||mode==='single'&&externalGPa===0,
     '体积扫描和外压仅用于三轴周期模型。请先确认边界，或使用零外压单点。','Volume scans and external pressure require 3D periodicity. Check the boundaries or run a zero-pressure single point.');
   checkWorkload(geometry.atoms.length,cfg);
-  const ids=model==='both'?['nep89','mattersim']:[model],samples=sampling(cfg);
+  const ids=modelIds(cfg),samples=sampling(cfg);
+  for(const id of ids)checkModel(geometry,id,cfg);
   const series=ids.map(()=>[]),comparisons=[],count=samples.length*ids.length;
   let step=0;
-  for(let i=0;i<samples.length;i++){
-    const percent=samples[i],structure=mode==='single'?geometry:volumeFrame(geometry,percent);
-    for(let m=0;m<ids.length;m++){
+  // Finish one series before loading another large checkpoint.
+  for(let m=0;m<ids.length;m++){
+    for(let i=0;i<samples.length;i++){
+      const percent=samples[i],structure=mode==='single'?geometry:volumeFrame(geometry,percent);
       const id=ids[m],label=potentials[id].name;
       let result;
       try{
-        result=await calculate(structure,{model:id,progress:fraction=>progress?.({fraction:(step+fraction)/count,
+        result=await calculate(structure,{...cfg,model:id,progress:fraction=>progress?.({fraction:(step+fraction)/count,
           step:step+1,count,percent,label})});
       }catch(e){
         const prefix=label+' · '+Number(percent.toFixed(6))+'% · ';
@@ -128,8 +156,8 @@ export async function runCalculator(frame,input,{progress,boundary='frame'}={}){
       series[m].push(result);
       step++;
     }
-    if(ids.length===2)comparisons.push(compareForces(series[0][i],series[1][i]));
   }
+  if(ids.length===2)series[0].forEach((r,i)=>comparisons.push(compareForces(r,series[1][i])));
   const maxGap=comparisons.length>1?comparisons.reduce((best,d,k)=>d.pressure>comparisons[best].pressure?k:best,0):null;
   return {settings:cfg,samples,series,comparisons,maxGap,summaries:series.map(v=>describeSeries(v,externalGPa))};
 }
@@ -155,10 +183,21 @@ export function scanTable(run){
 }
 export function pointTable(run,m,i,ref){
   const r=run.series[m][i],settings=run.settings,summary=run.summaries[m].points[i],diff=run.comparisons[i];
-  const head=['# input '+saveSettings(settings,r.pbc).trim().replace(/\s+/g,''),'# V_over_V0_percent '+r.percent];
+  const head=['# input '+saveSettings(settings,r.pbc).trim().replace(/\s+/g,'')];
+  if(run.evolution){
+    head.push('# step '+summary.step);
+    if(summary.timeFs!=null)head.push('# time_fs '+summary.timeFs,'# kinetic_energy_eV '+summary.kineticEnergy,
+      '# total_energy_eV '+summary.totalEnergy,(settings.mode==='nve'?'# energy_drift_eV ':'# energy_change_eV ')+summary.energyDrift,
+      '# instantaneous_temperature_K '+summary.temperature);
+    if(summary.instantPressure!=null)head.push('# instantaneous_pressure_GPa '+summary.instantPressure);
+    if(summary.targetTemperature!=null)head.push('# target_temperature_K '+summary.targetTemperature);
+    if(summary.targetPressure!=null)head.push('# target_pressure_GPa '+summary.targetPressure);
+    return head.join('\n')+'\n'+energyTable(r,ref);
+  }
+  head.push('# V_over_V0_percent '+r.percent);
   if(r.volume!=null)head.push('# external_pressure_GPa '+settings.externalGPa,'# static_enthalpy_eV '+summary.enthalpy);
   if(summary.warnings.includes('pressure_rise'))head.push('# pressure_rise adjacent pressure increases with volume');
-  if(diff)head.push('# NEP89_vs_MatterSim rms_dF_eV_per_A '+diff.rms+' max_dF_eV_per_A '+diff.max+
+  if(diff)head.push('# '+modelIds(settings).map(id=>potentials[id].tag).join('_vs_')+' rms_dF_eV_per_A '+diff.rms+' max_dF_eV_per_A '+diff.max+
     ' max_index '+(diff.index+1)+' abs_dP_GPa '+(diff.pressure??'NA'));
   return head.join('\n')+'\n'+energyTable(r,ref);
 }

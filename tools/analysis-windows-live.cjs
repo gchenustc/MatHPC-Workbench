@@ -19,9 +19,10 @@ module.exports=async({cdp,wait,assert,click,button})=>{
             const save=async data=>{fixture.windowDat=data;};
             fixture.windowDat='';
             fixture.disposeWindow=mountWorkbench(host,{source,path:'synthetic-'+kind+'.xyz',sessionKey:'window-'+kind,
-                initialFocus:kind,onClose(){},onExportMsd:save,onExportAnalysis:(name,data)=>save(data)});
+                initialFocus:{kind:'catalog',featureId:kind},onClose(){},onExportMsd:save,onExportAnalysis:(name,data)=>save(data)});
         },kind);
         await wait('seven frames for '+kind,'document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 7")');
+        await wait('visible '+kind+' calculation','!!document.querySelector(".swb-'+kind+'[open] button[type=submit]")?.getClientRects().length');
     };
     const set=(selector,value)=>call((selector,value)=>{
         const node=document.querySelector(selector);

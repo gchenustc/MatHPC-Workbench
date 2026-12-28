@@ -1,4 +1,4 @@
-import {readCp2kInput} from './cp2k-input.mjs';
+import {cp2kInitialSource,readCp2kInput,cp2kFileArgument,cp2kFileRisk} from './cp2k-input.mjs';
 import {cp2kPrintActive,cp2kRestartInfo} from './cp2k-delivery.mjs';
 import {cp2kDependencies} from './cp2k-workflows.mjs';
 import {cp2kProbeTables} from './cp2k-output.mjs';
@@ -17,7 +17,8 @@ const restartEnabled=(section,key)=>{
 const sameNames=(a,b)=>a.length===b.length && a.every((v,i)=>upper(v)===upper(b[i]));
 export function restartEvidence(p,{restart,origin,wfn}={}) {
   const external=only(p,'EXT_RESTART',true),d=only(p,DFT),s=only(p,SCF);
-  const name=get(external,'RESTART_FILE_NAME','BINARY_RESTART_FILE_NAME'),wf=get(d,'WFN_RESTART_FILE_NAME');
+  const name=get(external,'RESTART_FILE_NAME','BINARY_RESTART_FILE_NAME');
+  const wfnRow=one(d,'WFN_RESTART_FILE_NAME','RESTART_FILE_NAME'),wf=wfnRow&&cp2kFileArgument(wfnRow.expanded);
   const frame=frameOf(p),kinds=frame.atoms.map(atomName),md=only(p,mdPath,true);
   const model=restart?.text?readCp2kInput(restart.text):null;
   const info=model?cp2kRestartInfo(restart.name,model):null;
@@ -51,13 +52,13 @@ export function restartEvidence(p,{restart,origin,wfn}={}) {
   if (rows.some(r=>r.key==='POS' && r.use && (r.differs || r.state!=='present'))) issues.push('RESTART_POS');
   if (rows.some(r=>r.key==='CELL' && r.use && (r.differs || r.state!=='present'))) issues.push('RESTART_CELL');
   const requested=/RESTART|HISTORY/.test(guess);
-  rows.push({key:'WFN',name:wf,guess,use:requested,row:one(s,'SCF_GUESS')??s.open,local:one(d,'WFN_RESTART_FILE_NAME'),
-    state:!requested?(wf?'unused':'local'):!wf?'implicit':issues.length?'changed':!wfn?.size?'unchecked':
+  rows.push({key:'WFN',name:wf,guess,use:requested,row:one(s,'SCF_GUESS')??s.open,local:wfnRow,
+    state:!requested?(wf?'unused':'local'):cp2kFileRisk(wfnRow,'DFT')?'file-syntax':!wf?'implicit':issues.length?'changed':!wfn?.size?'unchecked':
       wf!==wfn.name?'name':origin?'inputs-match':'unverified',issues});
   return {rows,info};
 }
 export function freshGuess(p,reset=false) {
-  const op=plan(p).set(only(p,DFT),'WFN_RESTART_FILE_NAME',null).set(only(p,SCF),'SCF_GUESS','ATOMIC');
+  const op=plan(p).set(only(p,DFT),'WFN_RESTART_FILE_NAME',null,['RESTART_FILE_NAME']).set(only(p,SCF),'SCF_GUESS','ATOMIC');
   if (reset) op.group(p.root,'EXT_RESTART');
   return op.finish();
 }
@@ -107,8 +108,8 @@ export function aimdDraft(p,series,index,previous) {
   const gate=checkStage(p,series,index,previous);
   if (gate.state!=='ready') return {gate};
   const stage=series[index],g=only(p,'GLOBAL'),m=only(p,'MOTION',true),d=only(p,DFT);
-  const op=plan(p).set(g,'RUN_TYPE',stage.run).set(g,'PROJECT',stage.project,['PROJECT_NAME']).set(g,'PRINT_LEVEL','MEDIUM');
-  op.set(d,'WFN_RESTART_FILE_NAME',null).set(only(p,SCF),'SCF_GUESS','ATOMIC');
+  const op=plan(p).set(g,'RUN_TYPE',stage.run).set(g,'PROJECT',stage.project,['PROJECT_NAME']).set(g,'PRINT_LEVEL','MEDIUM',['IOLEVEL']);
+  op.set(d,'WFN_RESTART_FILE_NAME',null,['RESTART_FILE_NAME']).set(only(p,SCF),'SCF_GUESS','ATOMIC');
   op.group(only(p,SUB),'VELOCITY');
   const restart=index?wrap('EXT_RESTART',['RESTART_FILE_NAME previous.restart','RESTART_DEFAULT FALSE',
     ...stage.inherit.map(k=>'RESTART_'+k+' TRUE')]):[];
@@ -145,10 +146,13 @@ export const needs={msd:['TRAJECTORY','CELL'],vacf:['VELOCITIES'],variable:['TRA
 const gcd=(a,b)=>b?gcd(b,a%b):a;
 const lcm=(a,b)=>a&&b?Math.min(1e12,a/gcd(a,b)*b):0;
 export function printPlan(p,goals,custom={},useExisting=false) {
-  const md=only(p,mdPath),g=only(p,'GLOBAL'),pr=only(p,'MOTION/PRINT',true);
-  insist(upper(get(g,'RUN_TYPE'))==='MD','此预报需要 MD 任务。','The output planner needs an MD input.');
+  const md=only(p,mdPath),pr=only(p,'MOTION/PRINT',true);
+  only(p,'GLOBAL');
+  only(p,SUB);
+  const model=readCp2kInput(p.expanded);
+  insist(upper(model.settings.runType)==='MD','此预报需要 MD 任务。','The output planner needs an MD input.');
   const steps=bounded(get(md,'STEPS')??3,1,1e9,true),first=bounded(get(md,'STEP_START_VAL')??0,0,1e10,true);
-  const atoms=frameOf(p).atoms.length,level=upper(get(g,'PRINT_LEVEL')??'MEDIUM');
+  const frame=cp2kInitialSource(model).getFrame(0),atoms=frame.atoms.length,level=upper(model.settings.print??'MEDIUM');
   const requested=new Set(goals.flatMap(key=>needs[key]??[]));
   insist(requested.size,'请至少选择一个分析目标。','Select at least one analysis goal.');
   const rows=[],files=new Map(),mdPrint=child(md,'PRINT');
@@ -199,7 +203,7 @@ export function printPlan(p,goals,custom={},useExisting=false) {
     if(requested.has('STRESS')) op.set(only(p,'FORCE_EVAL'),'STRESS_TENSOR','ANALYTICAL');
     draft=op.finish();
   }
-  const elements=frameOf(p).atoms.map(a=>[upper(atomName(a)),upper(a.element)]);
+  const elements=frame.atoms.map(a=>[upper(atomName(a)),upper(a.element)]);
   return {rows,collisions,sync,together,steps,first,elements,draft,estimate:rows.some(r=>r.bytes==null)?null:rows.reduce((s,r)=>s+r.bytes,0)};
 }
 export function checkPrinted(report,actual) {

@@ -50,6 +50,12 @@ const error = /^ERROR(?:\s+on\s+proc\s+\d+)?\s*:/i;
 const startsNewRun = (prior,step,time) => prior && (
     Number.isSafeInteger(step) && Number.isSafeInteger(prior.step) && step<=prior.step ||
     Number.isFinite(time) && Number.isFinite(prior.time) && time<prior.time);
+// Missing readings are gaps, not a clock reset. Keep evidence outside the
+// exported rows so a prior value never fills a gap or leaks into another run.
+function rememberClocks(recent,step,time) {
+    if (Number.isSafeInteger(step)) recent.step=step;
+    if (Number.isFinite(time)) recent.time=time;
+}
 const restartMessage = 'Non-increasing step or reversed simulation time; opened a separate segment.';
 function number(token) {
     if (!numeric.test(token)) return null;
@@ -166,14 +172,13 @@ function columnsFor(raw,ctx,projected=false) {
         const renamed = ctx.aliases.findLast(rule=>columnSelector(rule.selector,i,raw.length,declared));
         if (declared && renamed?.alias === name) key = declared;
         // Named selectors work without seeing the thermo_style declaration.
-        let unverifiedPressure=false;
+        let unverifiedLabel=false;
         if (!declared) {
             const matches = ctx.aliases.filter(rule=>names.has(rule.selector) && rule.alias === name);
             if (matches.length === 1) key = matches[0].selector;
-            // A numbered colname can relabel any quantity as Pxx. Preserve
-            // legacy headings and raw data, but don't use a label alone as
-            // evidence of a tensor component in an otherwise unknown layout.
-            if (pressures.has(key)) unverifiedPressure=matches.length>1 ||
+            // A numbered or custom colname can mask any quantity as Step,
+            // Time, Temp etc. Resolve before coercing steps or splitting runs.
+            unverifiedLabel=matches.length>1 ||
                 ctx.aliases.some(rule=>rule.alias===name && (customField.test(rule.selector) ||
                     // A projected multi body can omit Step and/or CPU at
                     // unknown positions. Its alias indices are not proof.
@@ -182,8 +187,12 @@ function columnsFor(raw,ctx,projected=false) {
         }
         const format=ctx.formats.findLast(rule=>columnSelector(rule.selector,i,raw.length,declared ?? key))?.spec
             ?? ctx.floatFormat ?? (lineFormats?.length===raw.length ? lineFormats[i]?.spec : null);
-        return {name,key,unit:thermoColumnUnit(key,ctx.units,normalization(ctx),ctx.dimension),
-            ...(unverifiedPressure && {unverifiedPressure}),...(format && {format})};
+        // Retain a disputed pressure key for the tensor card's specific
+        // "unverified column" explanation. No unit follows from its heading.
+        if (unverifiedLabel) return {name,key:pressures.has(key)?key:null,unit:null,unverifiedLabel,
+            ...(pressures.has(key) && {unverifiedPressure:true}),...(key==='time' && {ambiguousTime:true}),
+            ...(format && {format})};
+        return {name,key,unit:thermoColumnUnit(key,ctx.units,normalization(ctx),ctx.dimension),...(format && {format})};
     });
     for (const key of ['step','time']) {
         const matches=columns.filter(column=>column.key===key);
@@ -268,6 +277,7 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
 // records and one lookahead line between UTF-8 chunks and refreshes.
 export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
     const {segments=[],diagnostics=[]}=checkpoint;
+    let recent={...checkpoint.recent};
     let {ctx=freshContext(),segment=null,pending=null,opening=[],yamlData=false,yamlStart=null,lastClosed=null,
         summary=null,waitingSummary=null,breakNext=false,rowLayout=null,allowTimeMapping=false,
         candidate=null,lineNumber=0,deferred=null,omitted=0}=checkpoint;
@@ -280,6 +290,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
     };
 
     function start(style,raw,startLine,columns=columnsFor(raw,ctx)) {
+        recent={};
         segment = {id:segments.length+1,style,kind:ctx.kind,units:ctx.units,dimension:ctx.dimension,
             ...(ctx.version && {version:ctx.version}),
             ...(ctx.phaseState?.evidence && {stageEvidence:{...ctx.phaseState.evidence}}),
@@ -339,14 +350,14 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
             }
             ctx.runRequest=null;
         }
-        const prior=segment.rows.at(-1);
-        if (startsNewRun(prior,step,time)) {
+        if (startsNewRun(recent,step,time)) {
             const previous = segment;
             close();
             start(previous.style,null,line,previous.columns);
             yamlData = previous.style === 'yaml';
             warn(line,restartMessage);
         }
+        rememberClocks(recent,step,time);
         const item={values,line,step,time,timeTolerance:timeRounding,...(timeFormatOverrides && {timeFormatOverrides}),
             ...(breakNext && {breakBefore:true})};
         if (compact) appendThermoRow(segment,item);
@@ -658,7 +669,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         return createThermoParser(sourceName,compact,{
             segments:copy,diagnostics:diagnostics.slice(),ctx:structuredClone(ctx),segment:active,pending:structuredClone(pending),opening:structuredClone(opening),
             yamlData,yamlStart,lastClosed:closed,summary:summary && closed,waitingSummary:structuredClone(waitingSummary),
-            breakNext,rowLayout,allowTimeMapping,candidate,lineNumber,deferred,omitted
+            breakNext,rowLayout,allowTimeMapping,candidate,lineNumber,deferred,omitted,recent
         });
     }
     return {write,end,fork};
@@ -678,7 +689,9 @@ export function mapLammpsThermoSegment(segment,mapping) {
     const columns=segment.columns.map((column,i)=>{
         const key=mapping.step===i ? 'step' : mapping.time===i ? 'time' : column.key;
         const inferred=thermoColumnUnit(key,units,segment.normalization,segment.dimension);
-        return {...column,key,unit:key===column.key ? column.unit || inferred : inferred};
+        if (key===column.key) return {...column,unit:column.unverifiedLabel || column.unverifiedPressure ? null : column.unit || inferred};
+        const {unverifiedPressure,unverifiedLabel,ambiguousTime,...source}=column;
+        return {...source,key,unit:inferred};
     });
     const apply=row=>{
         const time=mapping.time>=0 ? row.values[mapping.time] : row.time;
@@ -704,10 +717,15 @@ export function mappedLammpsThermoReport(report,mappings) {
         }
         const mapped=mapLammpsThermoSegment(source,mapping);
         const {failed,failureLine,...table}=mapped;
-        let start=0;
-        for (let i=1;i<=mapped.rows.length;i++) {
+        let start=0,recent={};
+        for (let i=0;i<=mapped.rows.length;i++) {
             const next=mapped.rows.at(i);
-            if (next && !startsNewRun(mapped.rows.at(i-1),next.step,next.time)) continue;
+            if (next) {
+                const split=startsNewRun(recent,next.step,next.time);
+                if (split) recent={};
+                rememberClocks(recent,next.step,next.time);
+                if (!split) continue;
+            }
             const splitByMapping=start>0 || !!next;
             const rows=splitByMapping ? mapped.rows.slice(start,i) : mapped.rows;
             segments.push({...table,id:segments.length+1,mappingSource:source,splitByMapping,rows,

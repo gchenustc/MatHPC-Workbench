@@ -2,15 +2,17 @@
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
-Use **MatHPC Workbench 2.11.0** on Windows to prepare inputs, inspect structures and analyze results. Try the local steps below before connecting to a server.
+**MatHPC Workbench 0.1.0** · Use the task atlas to find a workflow. Upgrading from an older version? Check [Installation and updates](#upgrade) first.
 
 [Install or upgrade](#upgrade) · [Full contents](#contents) · [Troubleshooting](#help) · [Benchmark results](#potential-checks)
 
-**Read offline.** Download the [bilingual guide ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip) and its [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip.sha256). Verify the ZIP, extract the entire folder and open `English.html`. Press `/` to search. Keep the `images` folder alongside the HTML files. Links marked ↗ need a connection.
+**Read offline.** Download the [bilingual guide ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip) and its [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip.sha256). Verify the ZIP, extract the entire folder and open `English.html`. Press `/` to search. Keep the `images` folder alongside the HTML files. Links marked ↗ need a connection.
 
 <a name="workbench-256"></a>
 
 ## From input setup to checking results
+
+[Open the task atlas](#task-atlas) · [Try an ML potential](#energy-290) · [Verify outputs](#calculation-review-281)
 
 **You can start without a structure.** Choose CP2K, VASP or LAMMPS in **Overview → Calculation input** and draft the control files. Already have results? Jump to step 4.
 
@@ -22,6 +24,19 @@ Use **MatHPC Workbench 2.11.0** on Windows to prepare inputs, inspect structures
 | 04 [Review a completed run](#calculation-review-281) | Choose a run receipt and actual outputs to compare settings with recorded results. | Trace [velocity samples](#cp2k-velocity-interval-check), [energy grids](#vasp-dos-grid-check) or [pressure tensors](#lammps-pressure-check) to their source lines. |
 
 **Where do changes go?** Previews and model checks stay on your computer. Exporting a ZIP saves inputs. Run the target solver separately. Uploads, remote saves and job cancellations affect the selected server. Check the connection and directory first.
+
+<a name="task-atlas"></a>
+
+### Task atlas
+
+| Task | Start here | Check your work |
+| --- | --- | --- |
+| [Prepare inputs](#calculation-input-builders) | Choose a task before opening advanced controls. | Find a setting you changed in the preview. Check the file, value and units. |
+| [Try an ML potential](#energy-290) | Run a single point on a small structure. | Verify the model version, atom count and site with the largest force. |
+| [Compare structures](#compare) | Select sources and frames for A and B. | Check species order and site matching before interpreting displacements. |
+| [Orient a structure](#view) | Pick a viewing side and an up direction. | Check the projected right and up directions for a skewed cell. |
+| [Verify outputs](#calculation-review-281) | Compare settings with recorded results. | Follow suspect values back to the source. Check the segment, step and units. |
+| [Use terminal tabs](#terminal) | Open a terminal for each working directory. | Check the active tab and run `pwd` there before issuing commands. |
 
 <a name="task-finder"></a>
 
@@ -46,7 +61,7 @@ Switch languages at the top of Overview or in **Settings → Appearance & langua
 
 In **Overview → Workbench tools**, choose a tab: **Structures & trajectories**, **Calculation inputs**, **Calculation results**, **Plotting**, **Jobs & remote**, or **Help & checks**. On a narrow first-launch window, scroll below the welcome area. The active tab has a visible marker, and you can use the arrow keys within the tab strip. **Find and manage features** keeps favorites, comparisons and saved filter views together.
 
-Choose **All features** to open the full catalog of 184 entries before filtering. In **Features**, pick a category, then a subgroup; under **Calculation inputs** you can group entries by task or by engine. These filters do not remove or duplicate tools. Pick an engine to [start with control files](#control-first). **Advanced input workflows** opens the separate [30-tool reference](#input-tools-280). The reference covers three shared tools and 27 engine options; it is not a count of the whole catalog. **Local** and `Ctrl+K` remain available. Browsing categories does not read files, connect to a server or submit jobs.
+Choose **All features** to open the full catalog before filtering. In **Features**, pick a category, then a subgroup; under **Calculation inputs** you can group entries by task or by engine. These filters do not remove or duplicate tools. Pick an engine to [start with control files](#control-first). **Advanced input workflows** opens the separate [30-tool reference](#input-tools-280). The reference covers three shared tools and 27 engine options; it is not a count of the whole catalog. **Local** and `Ctrl+K` remain available. Browsing categories does not read files, connect to a server or submit jobs.
 
 <a name="calculation-input-and-output-checks"></a>
 
@@ -87,7 +102,7 @@ Check the third value after `iso` for the pressure damping time. Switching unit 
 
 #### Attach a structure and check it
 
-Select **Choose structure or trajectory** or **Create structure**. Verify the selected frame, atom order and periodic axes. Use the [Energy & force calculator](#energy-290) here or after **Open full generator** to compare independent NEP89 and MatterSim 1M predictions on that frame. Only geometry and the selected boundaries go into this check. Solver parameters and control files stay unchanged. Review the full preview and required files before exporting. If a replacement fails to load, change or remove it before exporting again. For files over 32 MiB or trajectories requiring type or unit mapping, save your controls first and open the file separately in Structure Workbench.
+Select **Choose structure or trajectory** or **Create structure**. Verify the selected frame, atom order and periodic axes. Use the [Energy & force calculator](#energy-290) here or after **Open full generator** to compare single-point predictions on the same frame after verifying the models in the [model library](#model-library-guide). Only geometry and the selected boundaries go into this check. Solver parameters and control files stay unchanged. Review the full preview and required files before exporting. If a replacement fails to load, change or remove it before exporting again. For files over 32 MiB or trajectories requiring type or unit mapping, save your controls first and open the file separately in Structure Workbench.
 
 <a name="choose-run-outputs"></a>
 
@@ -100,7 +115,7 @@ Select **Choose structure or trajectory** or **Create structure**. Verify the se
 | A CP2K trajectory | In **Output**, turn on positions. Enable velocity XYZ if you need velocities. For frame-by-frame comparison, start with the same MD interval for both files. | Match step numbers and times across the two files. For a variable cell, check the cell at each corresponding step. [Check velocity intervals](#cp2k-velocity-interval-check) |
 | LAMMPS temperature and pressure | Confirm [`units`](#lammps-units) and the thermodynamic reporting interval. Add a trajectory if you also need atomic positions. | Look for `Step`, `Temp` and `Press` in the log. For diffusion, also check unwrapped coordinates or image flags. [Review pressure](#lammps-pressure-check) |
 | A VASP density of states | Start with the DOS task and an automatic energy window. Check the sampling mesh and `NEDOS`. Enter `EMIN` and `EMAX` only if you have a specific range in mind. | Open `DOSCAR` and check that actual energy points cover the range of interest. Choose the Fermi reference for plotting. [Inspect sampling](#vasp-dos-grid-check) |
-| Forces on a single structure | Once you have a structure, check its periodic axes and try the [built-in potentials](#energy-290). | Inspect the atom with the largest force and compare both models on the same geometry. Read the [benchmarks and limitations](#potential-checks) before relying on a prediction. |
+| Forces on a single structure | Once you have a structure, check its periodic axes and try the [ML potential workbench](#energy-290). | Inspect the atom with the largest force and compare both models on the same geometry. Read the [benchmarks and limitations](#potential-checks) before relying on a prediction. |
 
 **Check the interval with a simple example.** At 0.5 fs per MD step, saving every 5 steps gives a regular interval of 2.5 fs. The interval alone cannot tell you the first step. After a restart or an extra last frame, check the recorded steps within each run segment.
 
@@ -113,15 +128,27 @@ Select **Choose structure or trajectory** or **Create structure**. Verify the se
 3. Choose the task, check settings and read the tooltips on underlined titles. Hover or focus a title to see applicable versions, dependencies or a parameter explanation when available. Use **Parameter guide** or **Parameter lessons** for the engine-specific guidance. Enter the actual target version and build information where supported. A release number alone does not prove that a compile-time capability is present.
 4. Preview the actual files. Separate **files to export**, **expected runtime outputs** and **files to supply or verify**. Save the ZIP locally and open the contents to check paths and settings. This does not save unsaved structure edits, upload files or submit jobs. CP2K's separate **Export to server…** command writes to the selected server; check the destination before using it.
 
-**LAMMPS.** Choose from minimization, NVE, NVT, NPT and run 0. Confirm the unit style, boundary conditions, type masses and force field. Under **Structure & version**, enter the release date and installed packages reported by the target's `lmp -help`; a blank entry is unverified. For example, EAM or Tersoff styles may require the `MANYBODY` package and a compatible potential file. Check the [target build settings](https://docs.lammps.org/Build_settings.html). Under **Run & output**, choose thermo columns and a trajectory interval, then choose coordinates, velocities and forces to record. A zero trajectory or restart interval turns off that output. When continuation applies, review the added `in.continue` and its restart prerequisites separately. `in.workbench` reads `structure.data` with `read_data`; do not paste atom coordinates into the control script. See the [LAMMPS output reference](https://docs.lammps.org/Howto_output.html). For a target dated **30Sep2026** or later, the initial and restart scripts use `info system out log` to record the unit style and dimension. Check the complete system information block in each log and `ITEM: UNITS` in the first text dump frame. Wrapped coordinates are brought back into the periodic cell at output. Unwrapped trajectories retain boundary crossings. For earlier or unspecified targets, check the script and file headers before interpreting a value in physical units.
+**LAMMPS.** Under **Single job**, choose **Single point** to inspect the geometry with `run 0`, **Minimization** to relax it, or **Molecular dynamics → Integrator** for NVT, NPT or NVE. To equilibrate before sampling, switch to [Workflow](#lammps-workflow-290). Review step counts, bath targets and write intervals under **Stages & output**. Reassigning velocities between stages affects trajectory continuity.
+
+![Choose a single LAMMPS job or a workflow before configuring integration and output](images/manual-010-lammps-tasks-en.png)
+
+**Before export.** Confirm the unit style, boundary conditions, type masses and force field. Under **Structure & version**, enter the release date and installed packages reported by the target's `lmp -help`; a blank entry is unverified. For example, EAM or Tersoff styles may require the `MANYBODY` package and a compatible potential file. Check the [target build settings](https://docs.lammps.org/Build_settings.html). Under **Run & output**, choose thermo columns and a trajectory interval, then choose coordinates, velocities and forces to record. A zero trajectory or restart interval turns off that output. When continuation applies, review the added `in.continue` and its restart prerequisites separately. `in.workbench` reads `structure.data` with `read_data`; do not paste atom coordinates into the control script. See the [LAMMPS output reference](https://docs.lammps.org/Howto_output.html). For a target dated **30Sep2026** or later, the initial and restart scripts use `info system out log` to record the unit style and dimension. Check the complete system information block in each log and `ITEM: UNITS` in the first text dump frame. Wrapped coordinates are brought back into the periodic cell at output. Unwrapped trajectories retain boundary crossings. For earlier or unspecified targets, check the script and file headers before interpreting a value in physical units.
 
 ![LAMMPS input generator: target metadata and a separate in.workbench preview](images/manual-270-lammps-input-en.png)
 
-**VASP.** The default target is 5.4.4. Pick a preset and verify its k mesh or path, spin, occupations and output controls. Some newer options are version-gated (for example, `LVACPOTAV` requires [6.4.3 or later](https://vasp.at/wiki/Changelog#6.4.3)); verify build-dependent HDF5 or Wannier90 support separately under **Extra tags**. In the DOS preset, automatic mode need not emit explicit `EMIN`/`EMAX`. For a custom window, enter finite, increasing energy limits on the native scale, not the plot's relative-to-Fermi scale, and check `NEDOS`. The displayed spacing is an estimate; read the actual energies from DOSCAR. The project ZIP keeps control (`INCAR`), sampling (`KPOINTS`) and structure (`POSCAR`) separate. Check the species order and supply licensed potentials in that order using `POTCAR.spec`; the template ZIP does not contain a licensed `POTCAR`. See [VASP project export](#vasp-files).
+**VASP.** Under **Static calculation → Method**, choose **Static SCF**, **Density of states** or **Non-SCF bands**. Under **Relaxation → Relax**, choose **Positions only** or **Variable cell**. For MD, use **Molecular dynamics → Dynamics** to select temperature control or NVE. **Vibrations** uses finite displacements at Γ.
+
+![Choose a VASP static, relaxation, dynamics or vibration task](images/manual-010-vasp-tasks-en.png)
+
+**Check the model and version.** The default target is 5.4.4. Verify the k mesh or path, spin, occupations and outputs. Some newer options are version-gated (for example, `LVACPOTAV` requires [6.4.3 or later](https://vasp.at/wiki/Changelog#6.4.3)); verify build-dependent HDF5 or Wannier90 support separately under **Extra tags**. In the DOS preset, automatic mode need not emit explicit `EMIN`/`EMAX`. For a custom window, enter finite, increasing energy limits on the native scale, not the plot's relative-to-Fermi scale, and check `NEDOS`. The displayed spacing is an estimate; read the actual energies from DOSCAR. The project ZIP keeps control (`INCAR`), sampling (`KPOINTS`) and structure (`POSCAR`) separate. Check the species order and supply licensed potentials in that order using `POTCAR.spec`; the template ZIP does not contain a licensed `POTCAR`. See [VASP project export](#vasp-files).
 
 ![VASP input generator: target version and INCAR preview with independent file selection](images/manual-270-vasp-input-en.png)
 
-**CP2K.** The Quickstep builder targets **CP2K 9.1**. Verify basis sets, potential names and any external files on the target. In **Output**, position trajectories and MD velocity XYZ have independent controls and intervals; velocity output is not the restart setting for reading velocities. Check the preview for imported names, formats and intervals. `EACH MD 0` disables regular output, while `ADD_LAST` requests a final record but does not guarantee it. Check `.cell` sampling separately for a variable-cell trajectory. **Export .inp** and **Project export → Export complete project ZIP** are separate choices. The ZIP can include an independent structure fragment referenced by the main input. See [CP2K input and print settings](#builder) and the [CP2K 9.1 velocity reference](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/PRINT/VELOCITIES.html).
+**CP2K.** Select **Single point** and check **Calculate atomic forces**. The preview changes `RUN_TYPE` from `ENERGY` to `ENERGY_FORCE`. Under **Output**, open the projected DOS, local DOS by atom group, k-mesh total density of states or band path settings you need. Check your CP2K version, k points and solver before inspecting the print sections. Use **Relaxation → Relax** to switch between positions only and positions and cell. For dynamics, set the ensemble, steps and time step first, then adjust the thermostat and write intervals.
+
+![Choose a CP2K single point and request forces when needed](images/manual-010-cp2k-tasks-en.png)
+
+**Basis sets and printing.** The Quickstep builder targets **CP2K 9.1** by default. Verify basis sets, potential names and any external files on the target. In **Output**, position trajectories and MD velocity XYZ have independent controls and intervals; velocity output is not the restart setting for reading velocities. Check the preview for imported names, formats and intervals. `EACH MD 0` disables regular output, while `ADD_LAST` requests a final record but does not guarantee it. Check `.cell` sampling separately for a variable-cell trajectory. **Export .inp** and **Project export → Export complete project ZIP** are separate choices. The ZIP can include an independent structure fragment referenced by the main input. See [CP2K input and print settings](#builder) and the [CP2K 9.1 velocity reference](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/PRINT/VELOCITIES.html).
 
 ![CP2K 9.1 Quickstep input builder: structure, preview and project export tab](images/manual-270-cp2k-input-en.png)
 
@@ -287,20 +314,123 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 | 6. [Check ENCUT and k-mesh convergence together](#vasp-compare) | Open **VASP output → Compare run curves**, then choose **ENCUT × k-mesh convergence** as the comparison mode. Check one static run per cell, set the highest cutoff and finest mesh as the reference, enter tolerances and review **Case-by-case checks**. |
 | 7. [Track a solvent shell](#events) | In an original trajectory, open **Analysis → Trajectory → Solvent-shell exchange and residence**. Specify the center, neighbors, entry and exit radii, clock and minimum dwell. Choose **Analyze solvent shell**, then review or export DAT per segment. |
 | 8. [Keep cases and results across servers](#cases) | Create a project under **Overview → Research cases → Project library**. Filter and check rows in remote **Case summary**, select a metric and open **Project library** to review and freeze it. Later, use **Reread and compare** to check for changes. |
-| 9. [Identify duplicate inputs before submission](#batch) | Review **VASP duplicate check** in a batch or [dependency workflow](#workflow-jobs) submission preview. To include a prior case, enter its absolute folder on the same server and choose **Compare read-only**. |
+| 9. [Identify duplicate inputs before submission](#batch) | Review **VASP duplicate check** in a batch submission preview. To include a prior case, enter its absolute folder on the same server and choose **Compare read-only**. |
 | 10. [Check a handoff](#handoff-240) and [verify the running version](#desktop) | Use **Local → Calculation inputs & cases → Check handoff ZIP** to review an original bundle. Ask the sender about missing, changed or unverified files. In **Settings → About**, check the local running version to compare desktop, page, backend and standard shortcut evidence. |
 
 <a name="energy-290"></a>
 
-## Estimate energy, forces and pressure offline
+## ML potential workbench
 
-Open a structure or pause on a trajectory frame. Choose **Analysis → Structure → Energy & force calculator**, or search `NEP89` or `MatterSim` with `Ctrl+K`. The desktop package includes the model weights, evaluation code and presets. Calculation stays on your computer and needs no model download, Python interpreter or solver.
+**Start with a single point.** Open **ML potential workbench** under **Local → Structures & trajectories**, or search for it with `Ctrl+K`. A single point evaluates the current geometry. Check the structure, units and model before committing to relaxation or dynamics.
 
-1. Choose the working copy or the source frame. Check the chemical symbols, positions in Å and periodic axes. Use **Open** for an isolated molecule and **Periodic** for a 3D crystal. For a sheet, enable only the repeated directions. A box drawn around a molecule need not be periodic.
-2. Choose a preset and select **Calculate**. Start with a small cell. **Cancel** stops the calculation without changing the structure. You can use **Save inputs** and **Load inputs** for a parameter JSON that stores the model, task, scan settings and periodic flags. Load the structure separately and check the axes again.
-3. Read **Peak force** and **RMS force** in eV/Å. Inspect the largest force or select a particular site to see its components and direction. The model reports the full force before constraints. A large force can point to a short contact or a geometry far from a local minimum.
-4. To compare two distortions, select **Set reference** for the first result. Keep the same model, composition and periodic axes. For a comparison of the two models on one geometry, inspect the force difference by site and the pressure difference. Each model has its own energy zero.
-5. Export the selected result as DAT, save its structure and predictions as extended XYZ, or export the scan table. These are local files. Keep the prediction label when sharing a file or preparing a dataset.
+1. In **New calculation**, click **Choose structure**. Select the frame if you loaded a trajectory. Verify species, atom count, coordinate units and periodic axes. A molecule in a box can still be isolated.
+2. Select a single point and a potential. Open **Model scope**. On first use, visit the [model library](#model-library-guide) to get and verify the model. Once ready, it runs locally.
+3. Select **Run calculation** and check the **Queue**. In **Results**, find the atom with the largest force and check its distance to its neighbors. Forces are in eV/Å.
+4. [Save the result](#potential-output-guide), reopen it and verify the model revision and frame. Use this first result to get familiar with the readouts.
+
+| Next task | First check |
+| --- | --- |
+| [Relax a structure](#potential-optimization-guide) | Which sites and cell degrees of freedom can move |
+| [Sample at a target temperature or pressure](#potential-md-guide) | Ensemble, initial velocities and time step |
+| [Compare models](#potential-comparison-guide) | Shared starting point, energy differences at fixed composition and site forces |
+| [Assess reliability](#potential-checks) | Benchmark scope, reference method and errors |
+
+<a name="model-library-guide"></a>
+
+### Model library and scope
+
+1. Open **Model scope** and check elements, boundaries and the task. Read **Training scope** and **Temperature & pressure**. Treat missing limits as unknown. Even supported elements may form unfamiliar bonds, defects or high-pressure phases.
+2. Select **Get & check** on the model card, or **Import** if you already have a matching file. Files of the same size can belong to different revisions. Wait for the digest check and local trial.
+3. **Versions & updates** shows the source and revision and leaves your installation unchanged. **Verify** checks the local file and repeats the trial. Keep the original file and model identifier. Recalculate the same frame after changing revisions.
+
+**Choosing a model.** Filter for the intended task, then try the same small structure with the remaining candidates. Check forces, pressure and energy differences against reference calculations on representative configurations. **Local support** addresses compatibility. Use [benchmarks](#potential-checks) to assess accuracy.
+
+<a name="potential-optimization-guide"></a>
+
+### Relaxation and degrees of freedom
+
+| Goal | Setup | Final check |
+| --- | --- | --- |
+| Resolve a close contact | Relax positions at fixed cell | Shortest distance and largest residual force on free sites |
+| Preserve local geometry | Add constraints one at a time where supported | Site indices, directions, targets and constraint residuals |
+| Relax at applied pressure | Use a variable-cell task and a model that supports stress. Enter the pressure. | Volume, forces along free directions and stress residuals |
+
+**Freeze rows or axes.** To hold a bottom layer in place, add its sites to the fixed list. Verify that other sites can move as intended. Preview individual constraints before combining them. Recheck indices after reordering sites.
+
+**Check convergence.** Positive pressure denotes compression. Variable-cell optimization targets enthalpy `E + PV`. If the forces drop but the stress is still off target, check which cell degrees of freedom are free. At the step limit, save the last frame and check the stop reason before assuming convergence.
+
+<a name="potential-md-guide"></a>
+
+### Dynamics, one run or several stages?
+
+| Goal | From Molecular dynamics | Set |
+| --- | --- | --- |
+| Check energy drift | Single run → Basic MD → NVE | Initial velocities, time step and step count. No thermostat during the run |
+| Hold temperature or ramp it | Single run → Basic MD → NVT | Start T and Final T. Equal values hold the target constant |
+| Let the volume respond to pressure | Single run → Basic MD → NPT | Start and end temperatures and pressures. Use GPa and check full periodicity and model stress support |
+| Choose a thermostat, a barostat or a restart | Single run → Sampling | Select an ensemble to reveal the available algorithms and controls |
+| Heat, hold and cool or change pressure in stages | Multi-stage | Start with a custom schedule, annealing or melt and quench, then check each stage |
+
+![Single runs, multi-stage runs and specialized sampling](images/manual-010-md-tasks-en.png)
+
+**A single run can ramp the bath.** In NVT the two temperatures start out equal. Change Final T from 300 K to 600 K to heat the bath, or reverse the values to cool it. Set Start P and End P independently in NPT. Measured temperature and pressure fluctuate around their targets. The example takes 100 steps of 0.4 fs for a total of 40 fs. One pressure trial every five steps gives 20 attempts.
+
+![A single 100-step NPT run from 300 to 600 K and 1 to 5 GPa](images/manual-010-md-npt-en.png)
+
+**Three-stage annealing.** Choose **Multi-stage** with NPT at 2 GPa and a shared 0.4 fs step. Generate velocities at 300 K once. The next stages inherit the preceding state and velocities. Open the schedule and compare each stage with the table.
+
+| Stage | Target temperature | Steps | Elapsed time |
+| --- | --- | ---: | ---: |
+| Heat | 300 → 900 K | 40 | 16 fs |
+| Hold | 900 K | 20 | 24 fs |
+| Cool | 900 → 300 K | 60 | 48 fs |
+
+In stage two, select **Use previous T** and **Hold T**. In stage three, keep the previous starting target, clear **Hold T** and set the end to 300 K. For adjacent NPT stages, choose **Use previous P** and **Hold P** independently or clear them to enter pressure endpoints. Separate equilibration from production when computing averages.
+
+![A 48 fs NPT schedule with heating, holding and cooling at 2 GPa](images/manual-010-md-plan-en.png)
+
+**Velocities and checkpoints.** Record the seed when generating velocities from temperature. Check units, atom order and frame number before reusing imported velocities. Removing center-of-mass motion subtracts mass-weighted drift without restoring the requested temperature. A new task from the last frame uses only the geometry and velocities that were read. To restore integrator state, use a compatible checkpoint in a supported task.
+
+**Bath controls.** A shorter Langevin τT in fs couples more strongly. Keep it at least one time step long. For MC, set the volume trial amplitude and interval. For a pressure coupling time τP, select SCR under **Sampling** and supply the compressibility. Keep τP at least as long as the time step times the pressure interval. Trial amplitudes and coupling times are specific to each algorithm.
+
+**Try a different step size.** A single 30-step stage at 0.5 fs per step lasts 15 fs. An MC interval of 4 steps gives seven trials at steps 4, 8, 12, 16, 20, 24 and 28. Fewer moves may be accepted. This short example checks scheduling only. It cannot establish equilibration.
+
+<a name="potential-comparison-guide"></a>
+
+### Comparing energies across models
+
+Under **Compare models**, select at least two compatible models. Start them on the same structure and frame with identical boundaries. Check each job’s status, then inspect the range sampled by all models.
+
+**Compare A and B at fixed composition.** Calculate `E(B) − E(A)` within each model and divide by the number of atoms. Different models can have different energy zeros, making a direct comparison of totals misleading.
+
+| Two-atom example | Total at A (eV) | Total at B (eV) | B − A (meV/atom) |
+| --- | ---: | ---: | ---: |
+| Model 1 | −10.00 | −9.90 | +50 |
+| Model 2 | −42.00 | −41.94 | +30 |
+
+Both models favor A. Their energy differences disagree by **20 meV/atom**. A reference calculation is needed to determine accuracy. A change of composition requires explicit chemical references.
+
+**Forces and pressure.** Keep the cell, coordinates and site mapping fixed. Compare force components and internal pressures at the shared starting point. Independent trajectories may differ even at identical step numbers. To isolate the model response, evaluate the same frozen frame with each model.
+
+<a name="potential-output-guide"></a>
+
+### Save, reopen and export results
+
+| What to keep | Action | Purpose |
+| --- | --- | --- |
+| A job’s results | **Save .mhresult** | Revisit recorded structures, parameters and results |
+| A multi-model summary | **Export comparison** | Check the comparison tables and individual results separately |
+| The current table | **Export DAT** or **More exports** | Plot elsewhere. Read column names and units first. |
+
+By default, jobs live in the current window. Enable **Keep jobs and results locally** before starting to revisit jobs across sessions. You can delete them individually in the **Queue**. Save a separate copy of important results.
+
+In **Results**, select **Open .mhresult or comparison ZIP** or **Choose result folder**. Reading an existing result requires no new calculation. Verify the frames, columns and units actually written. A coordinate table alone cannot recover missing velocities or forces.
+
+<a name="potential-legacy-guide"></a>
+
+### Legacy controls and pressure scans
+
+When entering through the structure calculator, choose **Open legacy settings and site comparison** where available. Verify the required models locally before using these presets. The next two figures show that panel. Single points report forces before constraint projection.
 
 ![Two models and atom-resolved force vectors for a displaced silicon atom](images/v290-energy-forces-en.png)
 
@@ -321,9 +451,9 @@ In the example, start with the 100 GPa preset, choose both models and select 80%
 
 ![Pressure as a function of sampled volume for the same silicon cell](images/v290-energy-pressure-en.png)
 
-**Scope.** The calculator accepts 89 elements from H to Bi and Ac to Pu. Expand **Model parameters & elements** for the list. NEP89 is a compact neuroevolution potential. MatterSim 1M supports exploratory bulk and high-pressure calculations. A model can accept every element in a structure and still perform poorly on its bonding, charge state, magnetic order or pressure range. These models use geometry and species. They cannot distinguish electronic states of the same geometry. Check representative points against appropriate reference calculations, particularly for very close contacts, unusual chemistry or phase comparisons. Agreement of two predictions alone cannot establish accuracy.
+**Scope.** The NEP89 and MatterSim 1M presets shown here accept 89 elements from H to Bi and Ac to Pu. Expand **Model parameters & elements** for the list. NEP89 is a compact neuroevolution potential. MatterSim 1M supports exploratory bulk and high-pressure calculations. A model can accept every element in a structure and still perform poorly on its bonding, charge state, magnetic order or pressure range. These models use geometry and species. They cannot distinguish electronic states of the same geometry. Check representative points against appropriate reference calculations, particularly for very close contacts, unusual chemistry or phase comparisons. Agreement of two predictions alone cannot establish accuracy.
 
-A calculation allows up to 10,000 atoms and 90,000 site evaluations across points and models. Dense periodic neighborhoods can hit a smaller memory limit. Reduce the model count, cell size in atoms or point count as appropriate. Custom scans allow 3–31 points between 10% and 300% of the original volume. The external-pressure field accepts −1000 to 1000 GPa. These input limits do not certify a range of accuracy. See the [model sources and licenses](../THIRD_PARTY_NOTICES.md).
+These scan presets allow up to 10,000 atoms and 90,000 site evaluations across points and models. Dense periodic neighborhoods can hit a smaller memory limit. Reduce the model count, cell size in atoms or point count as appropriate. Custom scans allow 3–31 points between 10% and 300% of the original volume. The external-pressure field accepts −1000 to 1000 GPa. These input limits do not certify a range of accuracy. See the [model sources and licenses](../THIRD_PARTY_NOTICES.md).
 
 <a name="potential-checks"></a>
 
@@ -331,9 +461,9 @@ A calculation allows up to 10,000 atoms and 90,000 site evaluations across point
 
 **Start with MatterSim 1M for high-pressure screening and recheck selected points.** Its pressure and force errors were smaller than those of NEP89 in both sets below. Both models overestimated pressure at all 16 points in the first set. Two similar curves can share a systematic error.
 
-The reference was a static VASP PAW-PBE calculation at 600 eV cutoff with no applied stress. Each comparison used the same cell, coordinates and atom order. The first set covered several periodic geometries and compression levels with reference pressures of about 30–155 GPa. The second covered six substitution variants at target external pressures of 30, 100 and 150 GPa. A separate potential, Orb-v3 MPA, relaxed those structures before both bundled models and VASP evaluated the same snapshots.
+The reference was a static VASP PAW-PBE calculation at 600 eV cutoff with no applied stress. Each comparison used the same cell, coordinates and atom order. The first set covered several periodic geometries and compression levels with reference pressures of about 30–155 GPa. The second covered six substitution variants at target external pressures of 30, 100 and 150 GPa. A separate potential, Orb-v3 MPA, relaxed those structures before both tested models and VASP evaluated the same snapshots.
 
-| Test set | Bundled model | Mean absolute pressure error (GPa) | Force component RMSE (eV/Å) |
+| Test set | Model tested | Mean absolute pressure error (GPa) | Force component RMSE (eV/Å) |
 |---|---|---:|---:|
 | High pressure, 16 points | MatterSim 1M | 19.33 | 0.74 |
 | High pressure, 16 points | NEP89 | 110.05 | 2.11 |
@@ -403,21 +533,32 @@ For diffusion, verify units, time origins and the treatment of center-of-mass mo
 
 ## Installation and updates
 
-**Using the 2.6.2 portable ZIP?** [Migrate to 2.11.0 in a new folder](#portable-262-to-2110). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
+**Version numbering restarts at 0.1.0.** An older app may report that it is up to date. Choose a package below and verify it before running it.
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#2110--2026-12-21)
+| Current setup | Next step |
+| --- | --- |
+| First installation | Download 0.1.0 directly. Choose Setup for bundled Java |
+| Installed 2.11.0 | Fully quit and run 0.1.0 Setup in the same location. Keep the existing installation in place |
+| Portable 2.x | Keep the original folder and [move to a new, empty folder](#portable-262-to-010) |
+| Already on 0.1.0 | Check **Settings → About** for subsequent 0.x updates |
 
-Download the Windows package and matching `.sha256` file from the [2.11.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.11.0). A source archive is not an installer.
+**Before switching**　Save edits, finish transfers, close terminals and quit from the tray. Wait for the app and Java backend to exit, then back up your personal data and settings. Keep the same edition.
+
+**After switching**　Start the new copy. Check 0.1.0 and the release identifier in **Settings → About** and confirm your saved settings.
+
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#010--2026-12-28)
+
+Download the Windows package and matching `.sha256` file from the [0.1.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-2.11.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.11.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
+**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-0.1.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.11.0-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq "$hash  $file"
@@ -427,25 +568,23 @@ $check.TrimEnd() -eq "$hash  $file"
 <a name="portable-262-to-282"></a>
 <a name="portable-262-to-290"></a>
 <a name="portable-262-to-2100"></a>
-<a name="portable-262-to-2110"></a>
+<a name="portable-262-to-010"></a>
 
-### Move from portable 2.6.2 to portable 2.11.0
+### Move from portable 2.x to portable 0.1.0
 
-The 2.6.2 portable updater is not compatible with the newer ZIP layout. Its allowlist rejects a required entry, such as `resources/app/electron/generated-archive.js`, even when the SHA-256 matches. Do not change the updater or ZIP. Use Setup instead if you installed through Setup.
+Keep the two folders separate to avoid mixing program files. Use a manual transfer for this change and keep the original intact for rollback.
 
-1. **Verify the ZIP.** Download the official 2.11.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
-2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire 2.6.2 folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
+1. **Verify the ZIP.** Download the official 0.1.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
+2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire original folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
    - `hpc-db.json`, `known_hosts`, `profiles.json`, `settings.json`, `history.json`.
    - These files may contain credentials. Keep them private.
 3. **Extract separately.** With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.
 4. **Copy only your data.** Copy, do not move, the files verified in step 2 from the backup to the new `resources/app/runtime/data`. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root `data` folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.
-5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.11.0. Compare the release package marker with the commit tagged `v2.11.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
-6. **To go back**, save any new work separately. Fully quit 2.11.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 0.1.0. Compare the release package marker with the commit tagged `v0.1.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
+6. **To go back**, save any new work separately. Fully quit 0.1.0, wait for its backend to stop, then run the original executable and check the version and data. Do not copy newer data back over the old files.
 
 <a name="portable-262-to-270"></a>
 <a name="portable-262-to-280"></a>
-
-For an older target, see the English guides for [2.10.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.10.0/docs/user-guide.en.md#portable-262-to-2100), [2.9.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.9.0/docs/user-guide.en.md#portable-262-to-290), [2.8.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280) or [2.7.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.7.0/docs/user-guide.en.md#portable-262-to-270). For 2.11.0 use the procedure immediately above.
 
 <a name="first-installation"></a>
 
@@ -462,9 +601,9 @@ For an older target, see the English guides for [2.10.0](https://github.com/gche
 
 <a name="updates-240"></a>
 
-### Updating from 2.4.0 in the app
+### Check for updates in the app
 
-For **portable 2.6.2 → 2.11.0**, use the [manual ZIP procedure](#portable-262-to-2110) instead of step 3.
+For **portable 2.x → 0.1.0**, use the [manual ZIP procedure](#portable-262-to-010) instead of step 3.
 
 1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
 2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
@@ -475,7 +614,7 @@ For **portable 2.6.2 → 2.11.0**, use the [manual ZIP procedure](#portable-262-
 **Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
-2. For portable copies, use separate folders. See [portable 2.6.2 → 2.11.0](#portable-262-to-2110) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
+2. For portable copies, use separate folders. See [portable 2.x → 0.1.0](#portable-262-to-010) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
 3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
 4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
 
@@ -499,7 +638,7 @@ For **portable 2.6.2 → 2.11.0**, use the [manual ZIP procedure](#portable-262-
 7. [Exports, help, and maintenance](#export-help)
    - [Plot studio, overlays and reusable styles](#plot-studio)
 8. [LAMMPS logs and linked structures](#lammps-analysis)
-9. [Cases, verified transfers and job dependencies](#workflows)
+9. [Cases, verified transfers and job checks](#workflows)
 10. [Structural changes and publication figures](#figures)
 11. [VASP inputs, pressure and electronic structure](#vasp-project)
 12. [Elastic tensors and directional response](#elastic)
@@ -543,7 +682,6 @@ Select **Collapse sidebar** at the lower left for more space. Use the same contr
 
 ![Overview and shortcuts in dark mode](images/293-dashboard-dark-en.png)
 
-
 <a name="connection"></a>
 
 ### 1.2 Add servers, SSH keys, and expiry reminders
@@ -562,7 +700,6 @@ Check Caps Lock if a warning appears while typing a password. Tab and Shift+Tab 
 
 ![Check the server name before signing in](images/275-login-en.png)
 
-
 <a name="settings"></a>
 
 ### 1.3 Language, appearance, backups, and connections
@@ -577,13 +714,11 @@ Check Caps Lock if a warning appears while typing a password. Tab and Shift+Tab 
 
 ![Connections, language, scaling, reminders and backups](images/247-preferences-en.png)
 
-
 <a name="files"></a>
 
 ### 1.4 Remote folders, sorting, filters, and favorites
 
 **File system used / total** near the Remote files heading reports capacity for the current mount. On a shared system this includes other users’ files. The listing appears first. Refresh the folder to request a new reading.
-
 
 1. Choose a server from Files.
 2. Use breadcrumbs, Home, Up, or Path to navigate, and Refresh to reload.
@@ -641,7 +776,6 @@ Downloads to the default location, batch downloads, and repeat downloads keep ex
 
 [Reading filesystem capacity](images/181-remote-capacity-en.png)
 
-
 <a name="preview"></a>
 
 ### 1.6 File preview, editing, and text comparison
@@ -681,23 +815,21 @@ The text editor preserves a file's line endings when the file consistently uses 
 
 **Save PNG** writes the current plot or both plots to a local file. One panel is 1800 × 900 pixels and two panels are 1800 × 1800. Open **Plot studio** beside either series to edit the legend or overlay data.
 
-
 <a name="terminal"></a>
 
 ### 1.7 Terminal, working directory, and clipboard
 
-1. Connect from Terminal, or open it in the current directory from Files.
+1. Choose a server and connect in Terminal, or open it from the current Files folder.
 2. When the shell reports its path, select Open in Files to browse there.
 3. The toolbar clears the view, copies the selection, pastes, fits the terminal, changes font size, or enters fullscreen.
 4. Use Reconnect for a new connection or Disconnect to close it.
-5. Commands run on the selected server.
+5. Commands run on the selected server. Keep up to eight terminal tabs open, each with its own server connection, working directory and output.
 
-**Open in Terminal** reuses the live shell when it is connected to the same server. The terminal toolbar uses the active session's server. Multi-line pastes follow the shell's paste mode. **Open in Files** requires a known directory from the current session.
+Switching tabs preserves each live shell, working directory and screen contents. Closing a tab ends that session; reconnect after a disconnect to open a new connection. The toolbar shows the active tab's server. Use **Split** for two side-by-side tabs, or **Tile** to arrange three or more. **Pop out** moves a tab to another window that can be dragged to another monitor; closing that window docks the tab again. Only the focused pane receives keyboard input. Multi-line pastes follow the shell's paste mode. **Open in Files** requires a confirmed directory from the current session.
 
 The toolbar shows the active connection and folder. Resizing the window or collapsing the sidebar adjusts the rows and columns in the current session. Press Esc to leave full screen.
 
 ![Terminal connection, working directory and text size controls](images/243-terminal-en.png)
-
 
 <a name="jobs"></a>
 
@@ -722,14 +854,13 @@ Changing the server or scheduler clears the list. Run a new query. When current 
 
 ![Job output, resources, timings and working folder](images/285-job-detail-en.png)
 
-
 <a name="job-progress"></a>
 
 #### Calculation progress in a job
 
 [Wall-time warnings, read-only preview and remote restart](#restart-240)
 
-[Check dependencies and submit the next batch](#workflow-jobs)
+[Check job progress and notifications](#workflow-jobs)
 
 1. In **Jobs**, choose a server and Slurm or PBS, query current jobs, then open **Details / Actions**. Check the working directory, output file and state. Queued jobs skip older output in their directory.
 2. One candidate can load automatically. If both scheduler output and a calculation log exist, choose the file for this job and click **Read**. Use **Other filename** for custom CP2K names. Enter a file name inside the job directory and select the engine if needed. Check **Open analysis** for an older run in a reused folder.
@@ -768,7 +899,6 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ![Transfers, history, and structure tasks, figure 2](images/64-structure-tasks-en.png)
 
-
 <a name="cases"></a>
 
 ### 1.10 Calculation cases and saved entry points
@@ -786,7 +916,6 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 4. Opening a project does not scan servers. Use **Reread and compare** on a snapshot to check the original server, file, engine and run. The app uses the output type saved at freezing (VASP, CP2K or LAMMPS) rather than guessing from a custom filename or the start of the log. A parse failure or a different run is not a match. Changes to signatures, values, units or status are distinguished from unavailable evidence. Cancellation or failure leaves the snapshot intact. Removing a reference keeps snapshots. Confirming deletion of a project removes its local records.
 
 ![Resuming work with structures, results, inputs and job files](images/265-case-en.png)
-
 
 <a name="offline"></a>
 
@@ -930,7 +1059,6 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 
 ![Atom table alongside the canvas](images/229-table-dock-en.png)
 
-
 <a name="view"></a>
 
 ### 2.2 Rotation, panning, projection, and cell lines
@@ -941,12 +1069,15 @@ If a trajectory opens before any frame has been indexed, the first complete fram
    In a skew cell, a lattice vector need not be perpendicular to its corresponding face. To face (100), (010) or (001) directly, choose the plane normal `a*`, `b*` or `c*`, respectively. For the opposite side, choose `−a*`, `−b*` or `−c*`.
 
    **Switch sides quickly.** **Six views** starts open on the canvas toolbar. Click its heading to collapse or expand it. Choose a view basis, then click a face. Changing the basis alone leaves the camera in place. With **Cell vectors** (the default), Front/Back use `+c/−c`, Left/Right use `−a/+a`, and Top/Bottom use `+b/−b`. Choose **Face normals** to use the same signs with `a*`, `b*` and `c*` instead, or **Cartesian axes** for `X/Y/Z`. Clicking a face fits the structure to the window. You can undo the view change. The atomic coordinates stay the same.
+   **Front +c** means the observer is on the cell's `+c` side, looking toward the center along `−c`. **Back −c** means looking from the `−c` side toward `+c`. These labels do not change when the viewport rotates.
 3. Under **Display → Cell**, set the outline, color, line type, width and opacity.
 4. Set the background from the viewport toolbar.
 5. Under **View → Rotation axis**, choose **Structure X/Y/Z** for a Cartesian axis fixed to the structure, or **Cell a/b/c** for a lattice vector when the cell is valid. **Screen X/Y/Z** stay fixed to the screen (right, up and toward you). Enter an angle such as `5` or `-37.5` in **Custom angle (°)** and press Enter or select **Rotate view**. Positive angles follow the right-hand rule. The axis passes through the camera’s current rotation center, which moves with the structure when you pan. Rotating the view never changes atomic coordinates.
    Select **Collapse canvas tools** to free space over the canvas and **Expand canvas tools** to restore the controls.
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
 7. Resize the window without reopening the structure. At 960 × 700 the five tool tabs sit beside the canvas. At smaller widths use **Go to structure tools** to open the floating inspector, then **Back to structure view** or Escape to return.
+
+**Move selected atoms in a direction.** Under **Edit → Rigid selection**, choose **Move along direction**, then select a Cartesian axis, cell axis, custom Cartesian vector or direction from atom A to B. Enter a nonzero distance. Review the preview and affected atoms before applying. This edits only the working copy and can be undone; it does not unfold or wrap atoms across periodic boundaries. In Coordination, choose fill-only or edge-only rendering to draw one polyhedron style; **Hide** turns off the polyhedron without changing the structure.
 
 **Shorten vacuum in an illustration**
 
@@ -968,7 +1099,6 @@ To change the size of text and controls, choose **Settings → Appearance & lang
 ![Interface scale in Settings](images/177-interface-scale-en.png)
 
 ![Rotation, panning, projection, and cell lines, figure 2](images/18-cell-appearance-en.png)
-
 
 <a name="appearance"></a>
 
@@ -1034,7 +1164,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Atom and element appearance, material, and lighting, figure 2](images/28-attribute-colors-en.png)
 
-
 <a name="bonds-measure"></a>
 
 ### 2.4 Bonds, bond lengths, bond styles, and measurement
@@ -1056,7 +1185,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 [Screenshot 20](images/20-materials-en.png)
 
-
 <a name="periodic"></a>
 
 ### 2.5 Periodic images, individual outside objects, and wrapping
@@ -1075,7 +1203,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ![An asymmetric four-cell supercell and its boundary thresholds](images/129-periodic-range-en.png)
 
 ![Independent cell outlines and the internal division toggle](images/133-cell-frame-en.png)
-
 
 <a name="selection"></a>
 
@@ -1105,7 +1232,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Single-atom and batch controls under Edit → Atom constraints](images/127-workbench-constraints-en.png)
 
-
 <a name="edit"></a>
 
 ### 2.7 Coordinates, cell matrix, frame copies, and undo
@@ -1131,7 +1257,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Coordinates, cell matrix, frame copies, and undo, figure 2](images/13-cell-edit-en.png)
 
-
 <a name="lammps"></a>
 
 ### 2.8 LAMMPS types, units, periodicity, and image flags
@@ -1144,7 +1269,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ![LAMMPS types, units, periodicity, and image flags, figure 1](images/76-lammps-metadata-en.png)
 
 [Screenshot 13](images/13-cell-edit-en.png)
-
 
 <a name="planes"></a>
 
@@ -1160,7 +1284,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ![Plane and layer views, normals, and coordination polyhedra, figure 1](images/14-planes-en.png)
 
 ![Plane and layer views, normals, and coordination polyhedra, figure 2](images/15-coordination-en.png)
-
 
 <a name="modeling"></a>
 
@@ -1188,7 +1311,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Slabs, terminations, vacuum, and matrix supercells, figure 2](images/31-matrix-supercell-en.png)
 
-
 <a name="symmetry"></a>
 
 ### 2.11 Space groups and cell standardization
@@ -1200,7 +1322,6 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Space groups and cell standardization, figure 1](images/27-standard-cell-en.png)
 
-
 <a name="compare"></a>
 
 ### 2.12 Split and overlay comparison
@@ -1209,7 +1330,7 @@ Choose **Compare with original** in **Analysis → Structure and trajectory comp
 
 ![Overlay of the original structure and working copy](images/140-working-copy-compare-en.png)
 
-1. Use the current structure as A. For B, choose another frame, a local file, or a file on the same server.
+1. Use the current structure as A. For B, choose another frame, a local file, or a file on the same server. To compare a CP2K input on that server, set B source to **Same server**, enter the server path to `input.inp`, and load it. Companion include, restart or coordinate files must be resolvable from the server folder opened in the workspace. A separately selected local CP2K input is read as self-contained and does not access server companions. This reads and compares geometry; it does not run CP2K.
 2. Verify ID or order-based pairing, configure alignment and linking, and select Load comparison. After loading, choose Split or Overlay.
 3. When linking by step or physical time, review the matched values and residual and verify time step and atom count.
 4. Changing a source, frame, pairing, or alignment clears the previous view and displacement table. Select Load comparison to refresh. Step and time linking update automatically when you change the A frame or time step.
@@ -1217,7 +1338,6 @@ Choose **Compare with original** in **Analysis → Structure and trajectory comp
 ![Split and overlay comparison, figure 1](images/23-comparison-split-en.png)
 
 ![Split and overlay comparison, figure 2](images/24-comparison-overlay-en.png)
-
 
 <a name="structure-changes"></a>
 
@@ -1254,7 +1374,6 @@ While an edit recovery point is loading, closing the session manager, choosing a
 ![Saving the camera view and edited copy together](images/137-session-with-draft-en.png)
 
 ![Quick sessions, named sessions, and drafts, figure 2](images/21-saved-view-en.png)
-
 
 <a name="export"></a>
 
@@ -1307,7 +1426,6 @@ In the desktop app choose **Audit last local batch** and select its original out
 | LAMMPS data | Box, types, positions, atom style, and units. Check topology and optional columns in the export review. |
 | CP2K INC + constraints INP | Include hierarchy, CELL/COORD, and FIXED_ATOMS indices and axes |
 
-
 <a name="images"></a>
 
 ### 2.15 Save PNG, TIFF, SVG or PDF
@@ -1331,7 +1449,6 @@ All formats have a limit of 8192 px per side and 16 million pixels overall. Vect
 ![Transparent SVG preview](images/227-vector-preview-en.png)
 
 ![Custom dimensions and crop guide](images/142-custom-image-size-en.png)
-
 
 <a name="substitution"></a>
 
@@ -1379,7 +1496,9 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 
 **Check atom identity.** Do not mix explicit atom IDs with generated row numbers in an event scan, a migration path for selected atoms or a two-frame displacement comparison. Analyze ranges separately or supply stable IDs. If no frame has IDs, verify the elements and order. Migration paths check the frame used for selection, the start frame and all frames actually read. Use stride 1 to detect brief changes between samples.
 
-**Select one run at a time.** MSD and migration paths cannot cross known run boundaries or a repeated or decreasing source step or timestamp. Narrow the frame range and unwrap each run separately. Switching to frame intervals does not remove these boundaries. If no source clock or run information is available, check for restarts yourself.
+**Check run boundaries and sampling first.** In **Analysis → MSD**, neither MSD nor migration paths can cross a known run boundary or a repeated or decreasing source step or timestamp. Narrow the frame range and unwrap each run separately; changing to frame intervals does not remove a boundary. If the source has no clock or run information, check for restarts yourself. MSD also offers **Multiple time origins**, which averages squared displacements from several starting frames at the same time intervals. It requires an evenly sampled trajectory. Use a single reference frame for variable-step trajectories.
+
+**Why are long lags noisier?** Take five equally spaced frames from one run and average over time origins. A lag of one frame gives four pairs (1→2, 2→3, 3→4, 4→5). A lag of four leaves only 1→5. Check how many origins contribute at each lag before fitting. Overlapping pairs share information and are not independent experiments.
 
 Element, atom ID, type, and molecule filters apply together. If an element has no matching atoms, the message identifies it. Adjust the filters and recalculate. Check the actual elements and counts on the chart. The DAT comments record the selection and the composition of each exported group.
 
@@ -1400,7 +1519,6 @@ If MSD, atom paths, RDF, per-atom displacement or LAMMPS atom-property history i
 
 A manual MSD fit includes both endpoints when they differ from a sample time only by floating-point rounding. The interval still needs at least three samples. This does not establish a physical diffusion coefficient.
 
-
 <a name="rdf"></a>
 
 ### 3.2 RDF, coordination statistics, and presets
@@ -1416,10 +1534,9 @@ Check the frame range, atom pairs, and length unit beside the calculation button
 3. Read g(r), cumulative coordination, and shell statistics with legends and units.
 4. Export DAT or SVG and save or reload parameters as a preset.
 
-Coordination statistics include center atoms with zero selected neighbors. The normalized g(r) uses frames with a defined neighbor density. Cumulative coordination includes the zero-neighbor frames.
+RDF summarizes the distance distribution for the selected center and neighbor species over the chosen frames. Normalized g(r) uses frames with a defined neighbor density, while cumulative coordination still includes centers with zero neighbors. To inspect each atom’s coordination in one frame, open **Atom table → Atom sets and property coloring**, set **Atomic property** to **Local coordination**, enter a cutoff in the current structure’s length unit, optionally filter neighbor species, and choose **Calculate atomic properties**. Every atom is a center, and periodic images count as neighbors. The histogram and colors can help screen sites. Export the DAT for the current property to retain every coordination center, regardless of filters or color scale.
 
 ![RDF, coordination statistics, and presets, figure 1](images/26-rdf-en.png)
-
 
 <a name="attributes"></a>
 
@@ -1428,7 +1545,7 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 **Select by condition.** Expand **Atom sets and property coloring** at the top of **Atom table**. Applying a rule selects the matches in both the [table and viewport](#selection). Periodic images share one atom row. Physical supercell copies have separate rows. A dashed ring is a hint, not a selection.
 
 1. Enter `Li` under **Select elements**. Editing the element, layer or range leaves the selection unchanged. Choose **Apply selection criteria** to replace the selection with the matches. No matches leave it empty. Use **Clear current selection** to deselect.
-2. For displacement or coordination, set the reference frame or cutoff and choose **Calculate atomic properties**. This updates the values and property colors without selecting atoms. Drag across the histogram, or enter a range and apply the criteria. Before comparing frames, check that the property exists and whether the color scale is locked.
+2. Under **Atomic property**, choose **Displacement from reference frame** or **Local coordination**. Set the displacement reference frame and coordinate mode, or the coordination cutoff and optional neighbor species, then choose **Calculate atomic properties**. Displacement uses file-unwrapped coordinates when available; automatic handling uses minimum-image displacement where applicable. The coordination cutoff uses the current structure’s length unit and includes periodic neighbors. Calculation updates values and colors but does not select atoms. Drag across the histogram or enter a value range, then choose **Apply selection criteria** to replace the current selection. Displacement and coordination DAT exports keep the full per-atom detail regardless of filters or colors; unavailable displacement values are marked NaN.
 3. Give the set a name, choose a save mode and click **Save selection set**. **Keep these atom IDs** saves the current members. **Save filter criteria** reruns the rule on each frame. Changing the selection manually pauses this filtering without editing any saved set or rule. Choose the rule and click **Load selection set** to resume.
 4. On the original trajectory, fixed groups and manual colors do not treat explicit file IDs as temporary row numbers. If LAMMPS property history cannot verify a fixed group’s IDs, it clears the ID field. Select the atoms again on a frame with stable IDs.
 5. For migration paths, choose the frame range within one run, stride and highlighted atoms. Minimum-image unwrapping still reads every frame. You can cancel a read. Exported path DAT retains the original step numbers.
@@ -1436,7 +1553,6 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 ![Atom sets, property colors, and migration paths, figure 2](images/29-paths-en.png)
 
 For variable-cell trajectories with boundary crossings, save each cell, stable atom IDs and unwrapped positions or image flags. A LAMMPS example is `dump traj all custom 100 traj.lammpstrj id type xu yu zu`. Use `x y z ix iy iz` to write wrapped positions with image flags. Open the dump, use **Return to original trajectory** if editing a copy, and select **Auto unwrap** or **Use unwrapped data from file**. Use **Raw coordinates** when you have confirmed that the positions in the file are continuous. [LAMMPS dump documentation](https://docs.lammps.org/dump.html)
-
 
 <a name="events"></a>
 
@@ -1460,7 +1576,6 @@ Local coordination includes distances at the cutoff. Bond-length and transfer ev
 
 [Screenshot 29](images/29-paths-en.png)
 
-
 <a name="hydrogen"></a>
 
 ### 3.5 Hydrogen bonds and occupancy
@@ -1476,7 +1591,6 @@ While waiting for a segment index or a frame, choose **Cancel Statistics** to st
 Hydrogen-bond statistics and raw-coordinate paths check for boundaries even between sampled frames. They use a complete LAMMPS segment index when available. Without one, narrow the range if the check would require more than 4,096 additional frames.
 
 ![Hydrogen bonds and occupancy, figure 1](images/09-hydrogen-en.png)
-
 
 <a name="multiwfn"></a>
 
@@ -1499,7 +1613,6 @@ Hydrogen-bond statistics and raw-coordinate paths check for boundaries even betw
 ![Charges, QTAIM, bond orders and weak interactions, figure 1](images/10-multiwfn-en.png)
 
 ![Charges, QTAIM, bond orders and weak interactions, figure 2](images/78-multiwfn-topology-en.png)
-
 
 <a name="vasp"></a>
 
@@ -1538,7 +1651,6 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 
 ![VASP output analysis in English](images/83-vasp-english.png)
 
-
 <a name="vasp-curves"></a>
 
 ### 4.2 Energy, temperature, pressure, forces, moments, and per-step SCF
@@ -1558,7 +1670,6 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 
 ![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 4](images/79-vasp-scf-en.png)
 
-
 <a name="vasp-links"></a>
 
 ### 4.3 Linked geometry, atom IDs, and trajectory matching
@@ -1571,7 +1682,6 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 [Screenshot 36](images/36-vasp-atom-view-en.png)
 
 [Screenshot 33](images/33-source-audit-en.png)
-
 
 <a name="vasp-md"></a>
 
@@ -1586,7 +1696,6 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 
 [Screenshot 05](images/05-vasp-outcar-en.png)
 
-
 <a name="vasp-compare"></a>
 
 ### 4.5 Run comparison and ENCUT/k-mesh convergence
@@ -1599,7 +1708,6 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 ![Run comparison and ENCUT/k-mesh convergence, figure 1](images/40-convergence-en.png)
 
 [Screenshot 32](images/32-cases-en.png)
-
 
 <a name="electronic"></a>
 
@@ -1624,7 +1732,6 @@ See [DOS grid and ΔIDOS checks](#vasp-dos-grid-check) for real samples, overlap
 
 ![Bands, DOS/PDOS, projections, gaps, and integration, figure 2](images/37-dos-integrals-en.png)
 
-
 <a name="band-compare"></a>
 
 ### 4.7 Band overlays, split views, and Origin columns
@@ -1637,7 +1744,6 @@ See [DOS grid and ΔIDOS checks](#vasp-dos-grid-check) for real samples, overlap
 
 [Screenshot 06](images/06-electronic-en.png)
 
-
 <a name="vacuum"></a>
 
 ### 4.8 LOCPOT planar potential, vacuum, and work function
@@ -1649,7 +1755,6 @@ See [DOS grid and ΔIDOS checks](#vasp-dos-grid-check) for real samples, overlap
 **Check alignment one case at a time.** A missing k-mesh reference in one case does not invalidate a verified LOCPOT vacuum zero in another. Inspect the value and source for each row. Supply the missing case’s own mesh output rather than copying another case’s reference.
 
 ![LOCPOT planar potential, vacuum, and work function, figure 1](images/39-work-function-en.png)
-
 
 <a name="cp2k-analysis"></a>
 
@@ -1696,7 +1801,6 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 
 ![CP2K output analysis in English](images/84-cp2k-english.png)
 
-
 <a name="cp2k-geometry"></a>
 
 ### 5.2 PDB/XYZ geometry, cells, and independent frame browsing
@@ -1711,7 +1815,6 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 
 [Screenshot 07](images/07-cp2k-output-en.png)
 
-
 <a name="cp2k-atomic"></a>
 
 ### 5.3 Atom forces, populations, charges, SCF, and source text
@@ -1722,12 +1825,11 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 4. Unprinted values are missing.
 5. Export rows with their original step IDs.
 
-**Check the whole run.** Case summary and its DAT, job progress and the case timeline match SCF outcomes to `FORCE_EVAL` records within each run. Explicit failure takes priority. Missing matches are counted and leave convergence unverified, but reported energies remain available. For example, `1/1` means the one explicit SCF report shows convergence, not that all force evaluations have a report. In **Calculation workflow → Check progress**, partial evidence cannot satisfy SCF or relaxation checks. A successful job or normal exit alone does not prove SCF convergence.
+**Check the whole run.** Case summary and its DAT, job progress and the case timeline match SCF outcomes to `FORCE_EVAL` records within each run. Explicit failure takes priority. Missing matches are counted and leave convergence unverified, but reported energies remain available. For example, `1/1` means the one explicit SCF report shows convergence, not that all force evaluations have a report. A job state or normal exit alone does not prove SCF convergence; check the complete run and matching `FORCE_EVAL` records in CP2K log analysis.
 
 ![Atom forces, populations, charges, SCF, and source text, figure 1](images/46-cp2k-atomic-en.png)
 
 ![Atom forces, populations, charges, SCF, and source text, figure 2](images/47-cp2k-scf-en.png)
-
 
 <a name="cp2k-restarts"></a>
 
@@ -1743,7 +1845,6 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 
 ![Restart files, timelines, and run comparison, figure 2](images/49-cp2k-timeline-en.png)
 
-
 <a name="cp2k-scan"></a>
 
 ### 5.5 Parameter sweeps and convergence summaries
@@ -1756,7 +1857,6 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 ![Parameter sweeps and convergence summaries, figure 1](images/56-scan-results-en.png)
 
 ![Parameter sweeps and convergence summaries, figure 2](images/52-cp2k-scan-builder-en.png)
-
 
 <a name="cp2k-electronic"></a>
 
@@ -1773,7 +1873,6 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ![CP2K PDOS, bands, and joint aligned plots, figure 2](images/60-joint-bands-en.png)
 
-
 <a name="cube"></a>
 
 ### 5.7 CUBE isosurfaces and slices
@@ -1787,7 +1886,6 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 CP2K may fill an entire 13-character column with a negative value. Open the original file without inserting spaces. To compare two grid spacings, use the Cartesian coordinates in the exported slices to match points on the same plane. Matching grid indices alone can select different positions.
 
 ![CUBE isosurfaces and slices, figure 1](images/58-cube-en.png)
-
 
 <a name="neb-vibration"></a>
 
@@ -1804,7 +1902,6 @@ Changing either the Molden or frequency log path clears the plot and animation a
 
 ![NEB paths, vibrations, and IR spectra, figure 2](images/59-vibrations-en.png)
 
-
 <a name="metad"></a>
 
 ### 5.9 Enhanced sampling, COLVAR distributions, and free energy
@@ -1817,7 +1914,6 @@ Changing either the Molden or frequency log path clears the plot and animation a
 ![Enhanced sampling, COLVAR distributions, and free energy, figure 1](images/61-colvar-en.png)
 
 ![Enhanced sampling, COLVAR distributions, and free energy, figure 2](images/62-metad-en.png)
-
 
 <a name="cp2k-input"></a>
 
@@ -1844,7 +1940,6 @@ Changing either the Molden or frequency log path clears the plot and animation a
 
 ![Import geometry and constraints from INP/INC, figure 2](images/53-project-sync-en.png)
 
-
 <a name="cp2k-export"></a>
 
 ### 6.2 Export CP2K cell, coordinates, and fixed-atom fragments
@@ -1859,7 +1954,6 @@ Changing either the Molden or frequency log path clears the plot and animation a
 ![CP2K structure fragment options and file review](images/150-cp2k-export-options-en.png)
 
 [Screenshot 41](images/41-format-review-en.png)
-
 
 <a name="builder"></a>
 
@@ -1901,12 +1995,11 @@ Set **KIND-specific potential file** under the relevant KIND. Leave it blank to 
 
 ![Suggested grid starting values by element, basis, and potential](images/177-cp2k-grid-starting-values-en.png)
 
-In **System**, check the run type and periodic boundaries. Three shortcuts open **Electronic structure**, **Run settings** and **Output**. Review the structure and input preview as you edit.
+Check the boundary conditions in **System**. Open **Electronic structure**, **Run settings** or **Output** as needed for the task. Confirm the written keywords in the preview. The next image shows an earlier navigation layout.
 
 ![CP2K input builder shortcuts and preview](images/269-cp2k-builder-en.png)
 
 ![Build CP2K inputs and configure printing, figure 2](images/80-builder-controls-en.png)
-
 
 <a name="project"></a>
 
@@ -1926,7 +2019,6 @@ In **System**, check the run type and periodic boundaries. Three shortcuts open 
 Check the status beside the title. **Source unchanged** means there are no staged changes. With **Unstaged edits**, stage the source edits in the working copy first. When it reads **Changes staged**, review the differences, run preflight and save the project ZIP. Staging leaves the original files intact.
 
 ![CP2K parameter tree, source, staging and review](images/271-cp2k-project-en.png)
-
 
 <a name="check"></a>
 
@@ -1950,7 +2042,6 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 
 [Screenshot 54](images/54-project-source-en.png)
 
-
 <a name="package"></a>
 
 ### 6.6 Export INP or project ZIP and generate convergence sweeps
@@ -1965,7 +2056,6 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 [Screenshot 52](images/52-cp2k-scan-builder-en.png)
 
 [Screenshot 56](images/56-scan-results-en.png)
-
 
 <a name="export-help"></a>
 
@@ -1990,7 +2080,6 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 [Screenshot 04](images/04-msd-en.png)
 
 [Screenshot 45](images/45-cp2k-md-en.png)
-
 
 <a name="plot-studio"></a>
 
@@ -2026,7 +2115,6 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 [Screenshot 21](images/21-saved-view-en.png)
 
 [View the Settings page](images/247-preferences-en.png)
-
 
 <a name="desktop"></a>
 
@@ -2139,9 +2227,9 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 <a name="workflows"></a>
 
-## 9. Cases, verified transfers and job dependencies
+## 9. Cases, verified transfers and job checks
 
-[9.1 Find a tool and resolve remote edits](#remote-review) · [9.2 Resume a transfer or compare two folders](#verified-transfer) · [9.3 Trace a plotted point and review a restart](#timeline) · [9.4 Plan a batch and test convergence](#batch) · [9.5 Review dependent jobs and receive notifications](#workflow-jobs)
+[9.1 Find a tool and resolve remote edits](#remote-review) · [9.2 Resume a transfer or compare two folders](#verified-transfer) · [9.3 Trace a plotted point and review a restart](#timeline) · [9.4 Plan a batch and test convergence](#batch) · [9.5 Check job progress and receive notifications](#workflow-jobs)
 
 <a name="remote-review"></a>
 
@@ -2207,24 +2295,11 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 <a name="workflow-jobs"></a>
 
-### 9.5 Review dependent jobs and receive notifications
+### 9.5 Check job progress and receive notifications
 
-1. Open **Jobs → Calculation workflow**. Set the case root, solver and pass criteria. Assign directories and scripts to steps and specify which steps must finish first. Save the plan locally.
-2. Refresh. Inspect scheduler state, new log evidence and required products for each dependency. Prepare transfers such as CONTCAR or CHGCAR between directories in your scripts. The dependency graph only checks the stated conditions.
-3. Preview the ready steps, confirm that batch, then check the returned job IDs. If a receipt is missing, check the queue and accounting records before retrying to avoid duplicate jobs. Each new batch needs confirmation.
-   If a prerequisite fails a preview or pre-submit check, a required output is missing or scheduler evidence is unavailable, the list, counts and receipts update. Blocked dependents are unchecked; independent ready branches remain available. After fixing the issue, choose **Recheck after repair** or **Check progress**, then select, preview and confirm again. There is no automatic submission or rollback of jobs already sent.
+The older **Jobs → Calculation workflow** entry is hidden. It can no longer create or submit dependency workflows. For existing jobs, refresh Slurm/PBS in **Jobs** and open job details to check the working directory and raw scheduler output. **Overview → Watched jobs** shows watched items and the last verification time. For file handoffs, open the matching server folder in **Files** and verify inputs and required products. Check and run your own scripts for cross-directory copies or restarts. Scheduler state, disappearance from the queue or an output file alone does not prove convergence.
 
-**Reset step record** and **Confirm link** after verifying job ownership change only the target step’s local receipt. Other steps’ edits remain drafts. Discarding drafts on reload does not undo a confirmed receipt action. If another window changed the record, reload and verify it. **Preview submission** still saves the current plan, without automatically resubmitting jobs.
-
-During submission or an update for the same server and root, other windows cannot save a workflow (including before preview), reset a receipt or confirm a link. Rejected actions are not queued or retried. Reload when the operation finishes and check the scheduler manually if the outcome is uncertain. Cross-window protection requires Web Locks and the same origin. Without Web Locks it covers only one renderer. It does not lock other devices or the remote directory.
-
-When switching roots, choose **Cancel** at the discard prompt to keep the original root, unsaved edits and receipts. After editing a saved workflow’s path, choose **Load root**. Receipt actions apply only to the loaded root.
-
-![Inspect the dependency graph and pass criteria](images/v230-flow-plan-en.png)
-
-![Review the ready steps for this submission](images/v230-flow-review-en.png)
-
-1. In **Settings → Reminders & background checks**, enable Windows job notifications for watched Slurm or PBS jobs if needed. The option starts off. Keep the server connected and enable background checks for minimized operation. A verified transition triggers a notification. Disappearance from the queue alone may leave the result unknown.
+Under **Settings → Reminders & background checks**, enable Windows notifications for watched Slurm or PBS jobs if needed. This option starts off. Enable background checks for minimized operation. A verified state change triggers a notification; disappearance from the queue alone cannot establish the result. If a submission receipt is uncertain, follow [Batch results](#batch) to check the queue and history before deciding whether to retry.
 
 [Back to contents](#contents)
 
@@ -2264,9 +2339,9 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 ### 10.2 Track order and local strain
 
-1. Choose **Analysis → Structure → Local order & strain**. Set the neighbor cutoff and inspect a known reference frame. Compare the FCC, HCP, BCC and icosahedral labels with Q₄ and Q₆. Recheck the cutoff if many sites have no label.
-2. Choose the reference and current frame. Use stable IDs or explicitly verify row order where IDs are missing. A local deformation fit requires at least three noncoplanar reference neighbor vectors. An unavailable fit stays missing.
-3. Color by strain or D²min, select a flagged site and compare its neighbors with the reference. D²min describes the residual after fitting local deformation. Scan frames and export per-site and per-frame tables. Check temperature and cutoff sensitivity before inferring a phase change.
+1. Open **Analysis → Structure → Local order and strain**. Set the neighbor cutoff and inspect a known reference frame. Check FCC, HCP, BCC and icosahedral labels together with Q₄ and Q₆. If many sites are unclassified, review the cutoff. Distances use the structure length unit shown in the interface; compared frames must use the same length unit and periodic axes.
+2. Choose a reference frame and scan range. Match by stable atom IDs when available. Without IDs, match by row only after confirming the atom count, elements and ordering. A local deformation fit needs at least three noncoplanar reference-neighbor vectors; sites without a reliable fit remain missing. Review restart or run boundaries, including repeated or decreasing steps and reset times, as separate runs. Do not interpret adjacent samples across a run break as continuous change.
+3. Color by local order, strain or D²min and inspect flagged sites. Strain is dimensionless; D²min is a squared nonaffine displacement residual, in the square of the length unit. Export the per-atom and per-frame DAT tables and check valid-site counts, source steps and run breaks. Missing values do not mean zero change. Check temperature, cutoff and sampling interval before interpreting a possible phase change.
 
 ![Local environment labels and strain relative to a reference frame](images/v230-local-order-en.png)
 
@@ -2744,7 +2819,7 @@ See the [2.4.1 change history](../CHANGELOG.md#source-241-en) for the origins of
 
 **Check before retrying**
 
-- **Watched jobs** and job details show the last verification time. A disconnect, denied access or missing scheduler record does not imply completion. Cancellation and safe restart in details are disabled after a failed refresh. In **Jobs → Calculation workflows**, enter the candidate job ID and select **Check ownership**. Match the account, actual directory and submission time before confirming the link. Missing evidence leaves the job unverified. Restore missing outputs and select **Recheck after repair** to recheck the full workflow and clear old selections. No automatic resubmission or downstream launch occurs.
+- **Overview → Watched jobs** and job details show the last verification time. A disconnect, denied access or missing scheduler record does not imply completion. Cancellation and safe restart in details are disabled after a failed refresh. If a submission result is uncertain, refresh the job and check the candidate ID, account, actual directory and submission time. Without enough evidence, leave it unverified. After restoring missing outputs, reload the relevant analysis and check the complete run segment. Jobs are not resubmitted automatically.
 - **Remote files:** return to the same server and folder in this session to restore the filter, sort, position and unchanged selections. Use **Show selected only** to review selections outside the filter. **Transfers → Active → Batch reports → Retry unfinished only** covers failed, cancelled and unstarted items. Resume paused transfers separately and verify unknown outcomes manually. Reselect upload originals by name, size and modification time, or choose a fresh download destination. Recheck conflicts.
 - **Two panes → Last sync report:** return to the same servers, paths and recursion setting. **Reselect unfinished** scans again. Check sources and destinations, preview the changes and confirm replacements before copying. Reports stay in this local app profile. Nothing retries automatically. Transfers and sync write to the destination you confirm.
 

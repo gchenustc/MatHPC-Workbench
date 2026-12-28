@@ -47,8 +47,8 @@ export function forceView(ui,host,onSelect){
   cell.onchange=arrows.onchange=()=>render(true);
   magnitude.oninput=()=>render(true);
   return {
-    update(result,index){
-      const changed=current!==result;
+    update(result,index,preserveView=false){
+      const changed=current!==result&&(!preserveView||!current);
       current=result;picked=index;
       render(changed);
     },
@@ -90,7 +90,7 @@ export function plotScan(ui,host,run,key,selected,onPoint){
     graph.append(svg('line',{x1:90,x2:614,y1:Y(ext),y2:Y(ext),stroke:'currentColor','stroke-dasharray':'3 4'}));
   const legend=el('div','rs-row ec-line-key');
   lines.forEach((series,m)=>{
-    const alternate=run.series[m][0].modelId==='mattersim';
+    const alternate=m===1;
     const color=alternate?'var(--ec-alt)':'var(--green)';
     const tag=el('strong','',(alternate?'○ ':'● ')+run.series[m][0].model+' · '+fmt(series[selected]));
     tag.style.color=color;legend.append(tag);

@@ -97,6 +97,68 @@ test('explicit inputs, known restart files, and prerequisite products retain the
     }
 });
 
+test('restart and charge augmentation follows INCAR declarations; valid KSPACING can replace only absent KPOINTS',async()=>{
+    const {probe,put,files}=mock();
+    const d='/qa/a';
+
+    // LH5 is the selected restart source when ISTART=1. WAVECAR may exist,
+    // but it must not stand in for the HDF5 restart file.
+    put(d,{...core,INCAR:'ISTART=1; LH5=T\n',WAVECAR:'waves'});
+    assert.deepEqual([(await probe()).reason,(await probe()).file],['missing','vaspwave.h5']);
+    files.delete(d+'/WAVECAR');
+    put(d,{'vaspwave.h5':'hdf5 bytes'});
+    const h5=await probe();
+    assert.ok(h5.identity);
+    assert.ok(h5.names.includes('vaspwave.h5'));
+    assert.ok(!h5.names.includes('WAVECAR'));
+    put(d,{'vaspwave.h5':'HDF5 bytes'});
+    assert.notEqual((await probe()).identity,h5.identity,'restart identity includes every original byte');
+
+    // ISTART=3 still requires both restart products.
+    put(d,{...core,INCAR:'ISTART=3\n',WAVECAR:'waves'});
+    assert.deepEqual([(await probe()).reason,(await probe()).file],['missing','TMPCAR']);
+
+    // R2SCAN and explicit SCAN_X/SCAN_C request the kinetic-energy density
+    // file only for ICHARG=11. ICHARG=1 and SCANL remain ordinary CHGCAR cases.
+    for(const incar of ['ICHARG=11; METAGGA=R2SCAN\n','ICHARG=11; XC=SCAN_X SCAN_C\n']){
+        files.delete(d+'/TAUCAR');
+        put(d,{...core,INCAR:incar,CHGCAR:'charge'});
+        assert.deepEqual([(await probe()).reason,(await probe()).file],['missing','TAUCAR']);
+        put(d,{TAUCAR:'tau'});
+        const result=await probe();
+        assert.ok(result.identity);assert.ok(result.names.includes('TAUCAR'));
+    }
+    files.delete(d+'/TAUCAR');
+    put(d,{...core,INCAR:'ICHARG=1; METAGGA=R2SCAN\n',CHGCAR:'charge'});
+    assert.ok((await probe()).identity);
+    assert.ok(!(await probe()).names.includes('TAUCAR'));
+    files.delete(d+'/TAUCAR');
+    put(d,{...core,INCAR:'ICHARG=11; METAGGA=SCANL\n',CHGCAR:'charge'});
+    assert.ok((await probe()).identity);
+    assert.ok(!(await probe()).names.includes('TAUCAR'));
+
+    // A missing KPOINTS file may be replaced by a positive finite decimal
+    // KSPACING. Existing KPOINTS is still part of the identity and cannot be
+    // silently ignored when it is empty.
+    const withoutGrid={...core};delete withoutGrid.KPOINTS;
+    files.delete(d+'/KPOINTS');
+    put(d,{...withoutGrid,INCAR:'KSPACING=3D-1\n'});
+    const spacing=await probe();assert.ok(spacing.identity);assert.ok(!spacing.names.includes('KPOINTS'));
+    put(d,{...withoutGrid,INCAR:'ENCUT=400\n'});
+    assert.deepEqual([(await probe()).reason,(await probe()).file],['missing','KPOINTS']);
+    put(d,{...withoutGrid,INCAR:'KSPACING=0\n'});
+    assert.deepEqual([(await probe()).reason,(await probe()).file],['missing','KPOINTS']);
+    put(d,{...core,INCAR:'KSPACING=3D-1\n',KPOINTS:''});
+    assert.deepEqual([(await probe()).reason,(await probe()).file],['file','KPOINTS']);
+
+    // Boolean tags must have one valid value. Contradictory duplicates are
+    // unverified settings rather than a choice of whichever value came last.
+    for(const incar of ['ISTART=1; LH5=T; LH5=F\n','ISTART=1; LH5=YES\n','ICHARG=11; METAGGA=R2SCAN; LH5=F; LH5=T\n']){
+        put(d,{...core,INCAR:incar});
+        assert.equal((await probe()).reason,'settings');
+    }
+});
+
 test('missing, unsafe, ambiguous, stale or failed evidence stays unverified; partial results never match',async()=>{
     const {api,files,probe,put,calls,opened}=mock();
     for(const path of ['/x/../y','/x/*','relative','//x','/qa/a\n','/qa/./a','/qa/?'])assert.equal((await probe(path)).reason,'folder');

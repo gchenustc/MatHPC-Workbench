@@ -1,6 +1,13 @@
 import {networkScan,snapshot} from './network-series.mjs';
 import {mdStatistics} from './md-statistics.mjs';
+import {createDistanceKernel,tryDistanceKernel} from './trajectory-kernel.mjs';
 let run,last=0;
+// One worker belongs to exactly one scan or inspection. Small structures
+// and unrelated statistical analyses don't load the optional Wasm bytes.
+let kernel;
+function contacts(frame){
+    if(frame.atoms.length>=64)return kernel??=tryDistanceKernel(createDistanceKernel);
+}
 function progress(fraction){
     const now=performance.now();
     if(now-last<65)return;
@@ -23,12 +30,12 @@ self.onmessage=async({data})=>{
         else if(action==='inspect'){
             const hash=await stamp(frame);
             if(data.hash && data.hash!==hash)throw Error('该帧已变化，已暂停着色。请重新扫描。');
-            result=snapshot(frame,settings,index,{progress});
+            result=snapshot(frame,settings,index,{progress,kernel:await contacts(frame)});
             result.row.hash=hash;
         }else if(action==='start')run=networkScan(settings);
         else if(action==='append'){
             const hash=await stamp(frame);
-            run.append(frame,index,progress,hash);
+            run.append(frame,index,progress,hash,await contacts(frame));
         }else if(action==='finish')result=run.finish();
         else throw Error('Invalid analysis request');
         self.postMessage({result});

@@ -9,8 +9,8 @@ const record = (source,values) => Object.freeze({...values,source:analysisBasena
 
 export function msdRecord(source,r) {
     const averaging=r.averageOrigins ? 'atom + time-origin mean' : 'atom mean, ref '+(r.start+1);
-    const clock=r.timeStyle ? r.timeStyle : r.dt+' fs/step'+(r.defaultDt?' (default)':'');
-    const time=r.timeSource==='dump' || r.timeSource==='log' ? r.timeSource :
+    const clock=r.fileClock ? 't0='+r.fileClock.startFs+' fs' : r.timeStyle ? r.timeStyle : r.dt+' fs/step'+(r.defaultDt?' (default)':'');
+    const time=r.fileClock ? r.fileClock.origin : r.timeSource==='dump' || r.timeSource==='log' ? r.timeSource :
         r.withSteps ? 'file steps' : r.stepsPerFrame+' steps/frame';
     return record(source,{frames:range(r),units:unit(r.unit)+', '+r.timeUnit,normalization:averaging,
         parameters:[clock,time,r.positions,'drift='+r.drift,'N='+r.selection.atoms].join(' · ')});

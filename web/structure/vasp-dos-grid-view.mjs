@@ -92,7 +92,19 @@ export function mountDosGrid({el,button,tr,saveData,notice}) {
     panel.hidden=true;panel.open=true;
     const title=el('summary'),body=el('div','output-check-panel');
     const header=el('div','output-check-head'),caption=el('strong'),cards=el('div','output-check-grid');
-    const help=el('p','output-check-note');
+    const method=()=>[
+        {label:tr('覆盖与步距','Coverage and grid steps'),tone:'value',
+            text:tr('能量和步距以 eV 计。完整覆盖要求采样范围包含整个闭区间，且窗内至少有两个实采点。点之间仍可能有空隙。',
+                'Energy and step size are in eV. Full coverage requires the sampled range to span the closed interval and at least two measured samples in the window. Gaps may remain.')},
+        {label:tr('定位原始采样','Locate a sample'),
+            text:tr('定位显示未经镜像或归一化的原始总 DOS。积分只在重叠区间内插值，插值不会增加命中点数。',
+                'The locator shows original total DOS without mirroring or normalization. Integration can interpolate within the overlap. Interpolation never adds hits.')},
+        {label:tr('差值的含义','Reading the difference'),tone:'risk',
+            text:tr('总 DOS 对照只用同一自旋在窗内的首末实点及其间采样。差值 = 梯形积分 − ΔIDOS。仅凭差值无法判定物理错误或收敛。',
+                'The comparison uses samples between the first and last hits, inclusive, for the same spin. Difference = trapezoid − ΔIDOS. The difference alone cannot establish physical validity or convergence.')}
+    ];
+    const help=panel.ownerDocument.defaultView.rdtReading?.details('',()=>tr('DOS 覆盖与积分','DOS coverage and integration'),method);
+    const note=help?null:el('p','output-check-note');
     let rows=[],pending=false,saving=false;
     function exportButton(name,format,saved) {
         const control=button('',async()=>{
@@ -110,7 +122,11 @@ export function mountDosGrid({el,button,tr,saveData,notice}) {
     const save=exportButton('dos-grid',reportDat,()=>tr('DOS 网格报告已保存。','DOS grid report saved.'));
     const saveWindow=exportButton('dos-window',windowReportDat,()=>tr('DOS 积分对照已保存。','DOS comparison saved.'));
     function updateSave(){save.disabled=saveWindow.disabled=saving || pending || !rows.some(row=>row.report);}
-    header.append(caption,save,saveWindow);body.append(header,cards,help);panel.append(title,body);
+    header.append(caption);
+    if(help)header.append(help);
+    header.append(save,saveWindow);body.append(header,cards);
+    if(note)body.append(note);
+    panel.append(title,body);
 
     // Read a single original total-DOS record on demand, not the plotted,
     // normalized, spin-mirrored or display-decimated series.
@@ -254,10 +270,8 @@ export function mountDosGrid({el,button,tr,saveData,notice}) {
         caption.textContent=tr('图示能窗 ','Plot window ')+bounds(state.window)+' eV';
         saveWindow.textContent=tr('另存积分对照 DAT','Save comparison DAT');
         save.textContent=tr('另存网格报告 DAT','Save grid report DAT');
-        help.textContent=tr('能量和步距单位为 eV。完整覆盖指采样范围包含整个闭区间且窗内至少两点，不代表采样连续。定位显示未镜像、未归一化的原始总 DOS。',
-            'Energies and steps in eV. Full: sampled extent spans the closed window with at least two hits. Gaps may remain. Records show original total DOS without mirroring or normalization.')+' '+
-            tr('区间积分可在重叠范围内插值。总 DOS 对照只用同一自旋的窗内首末实点及其间采样。差值 = 梯形积分 − ΔIDOS，不能据此判定物理错误或收敛。',
-                'Interval integrals may interpolate within the overlap. Comparisons use only actual samples of the same spin. Difference = trapezoid − ΔIDOS, not a test of physical validity or convergence.');
+        if(help)help.firstElementChild.textContent=tr('如何解读','How to read');
+        if(note)note.textContent=method().map(row=>row.text).join(' ');
         // Rebuild from fresh records, retaining disclosure and keyboard position
         // only for the same source (e.g. after a language change).
         const previous=new Map([...cards.children].map(item=>[item.dataset.source,item]));

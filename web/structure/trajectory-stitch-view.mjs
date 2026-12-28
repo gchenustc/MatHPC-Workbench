@@ -53,10 +53,15 @@ export function showTrajectoryStitch(doc,{save}={}){
     const units=input('checkbox','stitch-units'),gaps=input('checkbox','stitch-gaps');
     const exportDump=btn(tr('另存拼接轨迹','Save new trajectory'),'stitch-export',()=>download(false),'primary');
     const exportReport=btn(tr('导出检查报告','Save JSON report'),'stitch-report',()=>download(true));
-    const note=el('div','rs-note',tr(
+    const note=el('div','rd-reading-line');
+    note.append(el('span','',tr('按列表顺序去重，保留原步号，不插帧。','Deduplicate in list order. Keep step numbers and skip interpolation.')),
+        win.rdtReading.details(tr('重叠判定与限制','Overlap rules and limits'),tr('轨迹拼接','Trajectory stitching'),[
+            {label:tr('重叠帧','Overlapping frames'),text:tr(
         '按列表顺序拼接，不平移步号、不插帧。仅去除与前段末尾连续重叠、ID 一致且笛卡尔距离和盒参数差不超过容差的帧；其他字段逐项核对。不同步的盒尺寸可以变化。',
-        'List order only. No step offsets or interpolation. A continuous suffix overlap requires matching IDs, Cartesian distances and box differences within tolerance, and matching other fields. Box dimensions may vary across distinct steps.'));
-    const limits=el('div','rs-note',tr('2–16 段，共 ≤16 MiB、6,000 帧、25 万行原子记录，每帧 ≤10 万原子。需 id 和边界标志。只保存到本机。','2–16 files, ≤16 MiB, 6,000 frames and 250,000 atom rows total, ≤100,000 atoms/frame. Requires IDs and boundary flags. Local saves only.'));
+        'List order only. No step offsets or interpolation. A continuous suffix overlap requires matching IDs, Cartesian distances and box differences within tolerance, and matching other fields. Box dimensions may vary across distinct steps.')},
+            {label:tr('文件限制','File limits'),text:tr('2–16 段，共 ≤16 MiB、6,000 帧、25 万行原子记录，每帧 ≤10 万原子。需 id 和边界标志。只保存到本机。','2–16 files, ≤16 MiB, 6,000 frames and 250,000 atom rows total, ≤100,000 atoms/frame. Requires IDs and boundary flags. Local saves only.')}
+        ]));
+    const limits=el('p','rs-note',tr('2–16 段 · 合计 ≤16 MiB · 需 ID 和边界标志','2–16 files · ≤16 MiB total · IDs and boundary flags required'));
     main.append(row(pick,add,clear,tally),limits,tableBox,row(field(tr('绝对容差（原生长度单位）','Abs. tolerance (native length)'),tolerance),
         field(tr('预期步间隔','Expected stride'),stride),run),note,result,details,checks,row(exportDump,exportReport),feedback);
 

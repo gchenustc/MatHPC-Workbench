@@ -1,7 +1,9 @@
 // Text geometry I/O only. Box vectors are rows; positions are absolute Cartesian
 // coordinates. No force-field reconstruction or unit assumptions for LAMMPS files.
 import {decimalFormatter, vectorColumns} from './precision.mjs';
+import {velocityScale,lammpsVelocityScale,velocityClockConflict,completeVelocities} from './potential-velocity.mjs';
 import {createLammpsTimeline} from './lammps-timeline.mjs';
+import {clockRecord,createNetworkIndex} from './trajectory-clock.mjs';
 import {DUMP_COORDINATES, resolveDumpColumns} from './lammps-columns.mjs';
 import {fileBondPlan,parseFileBonds,MAX_FILE_BONDS} from './lammps-topology.mjs';
 
@@ -13,7 +15,7 @@ const DUMP_GEOMETRY = Object.values(DUMP_COORDINATES).flat().concat('id','type',
 const MAX_ATOMS = 100_000;
 const MAX_FRAMES = 100_000;
 const MAX_TEXT = 64 * 1024 * 1024;
-const words = (line) => line.trim().split(/\s+/).filter(Boolean);
+const words = (line) => line.match(/\S+/g) ?? [];
 const linesOf = (text) => {
   if (typeof text !== 'string') throw new TypeError('Structure input must be text.');
   if (text.length > MAX_TEXT) throw new RangeError('Structure text exceeds the 64 Mi code-unit limit.');
@@ -22,7 +24,12 @@ const linesOf = (text) => {
 const error = (line, message) => new Error(`Line ${line + 1}: ${message}`);
 class Incomplete extends Error {}
 
-const dumpScalar = token => DECIMAL.test(token ?? '') ? Number(token.replace(/[dD]/, 'e')) : NaN;
+function dumpScalar(token) {
+  if (!DECIMAL.test(token ?? '')) return NaN;
+  const value = Number(token);
+  // Only a Fortran exponent needs a replacement after the decimal grammar passes.
+  return Number.isNaN(value) ? Number(token.replace(/[dD]/, 'e')) : value;
+}
 function real(token, line, field) {
   const value = dumpScalar(token);
   if (!Number.isFinite(value)) throw error(line, `Invalid ${field}: ${token ?? 'missing'}.`);
@@ -46,7 +53,7 @@ function atomCount(token, line) {
 }
 function atomId(token, line, field = 'atom ID') {
   if (!/^\+?\d+$/.test(token ?? '')) throw error(line, `Invalid ${field}: ${token ?? 'missing'}.`);
-  const exact = token.replace(/^\+?0+(?=\d)|^\+/, '');
+  const exact = token[0] === '+' || token[0] === '0' ? token.replace(/^\+?0+(?=\d)|^\+/, '') : token;
   const n = Number(exact);
   return Number.isSafeInteger(n) ? n : exact;
 }
@@ -110,10 +117,15 @@ function parser(format, title, frames, warnings, totalFrameCount) {
     ...(count === 1 && frames[0].meta.title !== undefined && { frameTitle: frames[0].meta.title }),
     warnings: [...new Set([...frames.flatMap((f) => f.meta.warnings), ...warnings])],
     stepAt(index) { return frames[index]?.meta.step; },
+    clockAt(index) {
+      if (Number.isInteger(index) && frames[index]) return clockRecord(frames[index].meta);
+    },
     getFrame(index, {dumpFields} = {}) {
       if (!Number.isInteger(index) || index < 0 || index >= count) throw new RangeError(`Frame index must be between 0 and ${count - 1}.`);
       const { meta, readAtoms, explicitIds, coordinateKind, lammpsProperties } = frames[index];
-      return { ...meta, atoms: readAtoms(false, dumpFields), cell: meta.cell?.map((v) => [...v]) ?? null, origin: [...meta.origin],
+      const atoms=readAtoms(false,dumpFields);
+      const unreadVelocity=lammpsProperties?.some(name=>/^v[xyz]$/.test(name))&&atoms.some(a=>!a.velocity);
+      return { ...meta, atoms, ...(unreadVelocity&&{unreadVelocity:true}), cell: meta.cell?.map((v) => [...v]) ?? null, origin: [...meta.origin],
         ...(lammpsProperties && {lammpsProperties:[...lammpsProperties]}),
         ...(explicitIds !== undefined && {explicitIds}), ...(coordinateKind && {coordinateKind}),
         pbc: [...meta.pbc], ...(meta.pbcKnown && { pbcKnown: [...meta.pbcKnown] }),
@@ -127,26 +139,32 @@ function readRows(lines, start, count, read, { sort = false } = {}) {
     const ids = new Set();
     for (let row = 0; row < count; row++) {
       const i = start + row;
-      const atom = read(lines[i], i, row, options);
+      const atom = read(lines[i], i, row, options, validateOnly);
       if (ids.has(atom.id)) throw error(i, `Duplicate atom ID ${atom.id}.`);
       ids.add(atom.id);
       if (!validateOnly) atoms.push(atom);
     }
-    if (sort) atoms.sort((a, b) => {
+    if (sort && !validateOnly) atoms.sort((a, b) => {
+      if (typeof a.id === 'number' && typeof b.id === 'number') return a.id - b.id;
       const x = String(a.id), y = String(b.id);
       return x.length - y.length || (x < y ? -1 : x !== y ? 1 : 0);
     });
     return atoms;
   };
 }
-function scanFrames(lines, read, label) {
+function scanFrames(lines, read, label, singleRead) {
   const frames = [], warnings = [];
   let i = skipBlank(lines, 0);
   if (i === lines.length) throw new Error(`Empty ${label} input.`);
   while (i < lines.length) {
     try {
       const { frame, end } = read(i);
-      frame.readAtoms(true);
+      if (singleRead && !frames.length) {
+        // The byte reader needs this frame immediately. Validate and collect its
+        // atoms together, without retaining an atom cache on an indexed source.
+        const atoms = frame.readAtoms(false, singleRead.dumpFields);
+        frame.readAtoms = () => atoms;
+      } else frame.readAtoms(true);
       if (frames.length >= MAX_FRAMES) throw new RangeError('Structure exceeds the 100000 frame limit.');
       frames.push(frame);
       i = skipBlank(lines, end);
@@ -182,11 +200,15 @@ function unquote(text, line) {
   if (/(?:^|[^\\])(?:\\\\)*\\$/.test(text)) throw error(line, 'Dangling ExtXYZ escape.');
   return text.replace(/\\(.)/g, (_, c) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c);
 }
-function xyzHeader(line, i) {
+const extendedXyz = attrs => attrs.has('properties') || attrs.has('lattice') || attrs.has('origin') || attrs.has('pbc');
+function xyzHeader(line, i, strict = false) {
   const attrs = new Map();
+  let duplicateTime=false;
   const pattern = /(?:^|\s)([A-Za-z_][\w.-]*)\s*=\s*/g;
   for (let m; (m = pattern.exec(line));) {
     const key = m[1].toLowerCase();
+    if (strict && attrs.has(key)) throw error(i, 'Duplicate ExtXYZ metadata key.');
+    if (key==='time_fs' && attrs.has(key)) duplicateTime=true;
     let pos = pattern.lastIndex;
     const open = line[pos];
     const close = ({ '"': '"', "'": "'", '[': ']', '{': '}' })[open];
@@ -202,6 +224,7 @@ function xyzHeader(line, i) {
       pattern.lastIndex = pos + value.length;
     }
   }
+  if (duplicateTime && extendedXyz(attrs)) throw error(i,'Duplicate ExtXYZ time_fs.');
   return attrs;
 }
 function xyzProperties(schema, i) {
@@ -232,10 +255,11 @@ function xyzProperties(schema, i) {
   const label = property(['label'], 'S', [1]);
   const mass=property(['mass','masses'],'RI',[1]);
   const force=property(['forces','force'],'RI',[3]);
+  const velocity=props.get('velocity');
   const moment=property(['magmom','magmoms','magnetic_moment','magnetic_moments'],'RI',[1,3]);
   if (!pos || !(species || z)) throw error(i, 'ExtXYZ Properties must declare species (or Z) and a three-column pos field.');
   const used=new Set([species,z,pos,id,movable,type,label,mass,force,moment]);
-  return {species,z,pos,id,movable,type,label,mass,force,moment,width,unused:[...props.values()].filter(p => !used.has(p)).map(p => p.name)};
+  return {species,z,pos,id,movable,type,label,mass,force,moment,velocity,width,unused:[...props.values()].filter(p => !used.has(p)).map(p => p.name)};
 }
 function xyzTokens(line, i) {
   if (!line.includes('"') && !line.includes("'")) return words(line);
@@ -253,8 +277,10 @@ function xyzTokens(line, i) {
   return tokens;
 }
 
-export function parseXyz(text) {
-  const lines = linesOf(text);
+export function parseXyz(text, options) {
+  return xyzParser(linesOf(text), options);
+}
+function xyzParser(lines, options, singleRead) {
   let last = lines.length - 1;
   while (last >= 0 && !lines[last].trim()) last--;
   const scan = scanFrames(lines, (i) => {
@@ -264,8 +290,9 @@ export function parseXyz(text) {
     if (h >= lines.length || (h === lines.length - 1 && lines[h] === '')) throw new Incomplete('missing comment line');
     ensureRows(start, n, last, 'atom');
     const title = lines[h].trim();
-    const attrs = xyzHeader(title, h);
-    const extended = ['properties', 'lattice', 'origin', 'pbc'].some((key) => attrs.has(key));
+    const attrs = xyzHeader(title, h, options?.strictMetadata);
+    options?.onHeader?.(new Map(attrs));
+    const extended = extendedXyz(attrs);
     const origin = attrs.has('origin') ? finiteVector(words(attrs.get('origin')), 3, h, 'Origin') : undefined;
     let cell = null;
     if (attrs.has('lattice')) {
@@ -290,9 +317,15 @@ export function parseXyz(text) {
     const stepText = attrs.get('step') ?? attrs.get('timestep') ?? /^Atoms\.\s+Timestep:\s*([+-]?\d+)/i.exec(title)?.[1] ?? cp2kStep;
     const step = stepText === undefined ? undefined : integer(stepText, h, 'timestep', Number.MIN_SAFE_INTEGER);
     const props = attrs.has('properties') ? xyzProperties(attrs.get('properties'), h) : null;
+    // time_fs is a frame timestamp. It is independent of optional velocity columns.
+    const velocityUnit=attrs.get('velocity_units');
+    const readVelocity=props?.velocity?.size===3&&props.velocity.kind==='R'&&/^Angstrom\/(fs|ps)$/i.test(velocityUnit);
+    if(readVelocity)props.unused=props.unused.filter(k=>k!==props.velocity.name);
+    const timeFs=extended&&attrs.has('time_fs')?real(attrs.get('time_fs'),h,'time_fs'):undefined;
     if (props?.unused.length) losses.push(`ExtXYZ properties not modeled: ${props.unused.join(', ')}.`);
     if (extended && !props) warnings.push('ExtXYZ Properties is absent; atom rows are read as species x y z.');
-    const omitted = [...attrs.keys()].filter((key) => !['properties', 'lattice', 'origin', 'pbc', 'units', 'length_units', 'step','timestep','title','force_units','moment_units'].includes(key));
+    const omitted = [...attrs.keys()].filter((key) => !['properties', 'lattice', 'origin', 'pbc', 'units', 'length_units', 'step','timestep','title','force_units','moment_units',
+      'time_fs',...(readVelocity?['velocity_units']:[])].includes(key));
     if (extended && omitted.length) losses.push(`ExtXYZ metadata not modeled: ${omitted.join(', ')}.`);
     if (n && !props && words(lines[start]).length > 4) losses.push('Plain XYZ columns after species x y z are not modeled.');
     const readAtoms = readRows(lines, start, n, (line, j, row) => {
@@ -302,12 +335,13 @@ export function parseXyz(text) {
       const z = props?.z ? integer(f[props.z.start], j, 'atomic number', 0) : null;
       if (z !== null && z > SYMBOLS.length) throw error(j, `Unknown atomic number ${z}.`);
       const raw = props ? (props.species ? f[props.species.start] : null) : f[0];
-      const element = raw ? symbol(raw) : (SYMBOLS[z - 1] ?? 'X');
+      const kind=raw&&options?.kinds?.get(raw.toUpperCase());
+      const element = raw ? kind??symbol(raw) : (SYMBOLS[z - 1] ?? 'X');
       if (raw && z !== null && element !== (SYMBOLS[z - 1] ?? 'X')) throw error(j, 'ExtXYZ species and atomic number disagree.');
       const start = props?.pos.start ?? 1;
       const atom = { id: props?.id ? atomId(f[props.id.start], j) : row + 1, element,
         position: finiteVector(f.slice(start, start + 3), 3, j, 'Cartesian position') };
-      if (raw && element === 'X' && raw !== 'X') atom.label = raw;
+      if (raw && (element === 'X' || kind) && raw !== element) atom.label = raw;
       if (props?.type) atom.type = props.type.kind === 'I' ? integer(f[props.type.start], j, 'atom type', Number.MIN_SAFE_INTEGER) : f[props.type.start];
       // Plain LAMMPS XYZ uses its first column for type IDs (or supplied names).
       // Keep an unresolved first-column token as a type key, not a chemical element.
@@ -315,6 +349,7 @@ export function parseXyz(text) {
       if (props?.label) atom.label = f[props.label.start];
       if (props?.mass) atom.mass=real(f[props.mass.start],j,'mass');
       if (props?.force) atom.force=finiteVector(f.slice(props.force.start,props.force.start+3),3,j,'force');
+      if (readVelocity) atom.velocity=finiteVector(f.slice(props.velocity.start,props.velocity.start+3),3,j,'velocity');
       if (props?.moment) {
         const {start,size}=props.moment;
         atom.moment=size===1 ? real(f[start],j,'magnetic moment') : finiteVector(f.slice(start,start+3),3,j,'magnetic moment');
@@ -327,15 +362,37 @@ export function parseXyz(text) {
       return atom;
     });
     const pbcKnown = Array(3).fill(attrs.has('pbc'));
-    return { frame: { readAtoms, extended, explicitIds: Boolean(props?.id), meta: geometry({ title: attrs.get('title') ?? title, cell, origin, pbc, pbcKnown, lammps, step, unit,warnings,losses,forceUnit:attrs.get('force_units'),momentUnit:attrs.get('moment_units')})},end:start+n};
-  }, 'XYZ');
+    const meta=geometry({ title: attrs.get('title') ?? title, cell, origin, pbc, pbcKnown, lammps, step, unit,warnings,losses,forceUnit:attrs.get('force_units'),momentUnit:attrs.get('moment_units')});
+    if(readVelocity)meta.velocityUnit=velocityUnit.toLowerCase();
+    if(props?.unused.some(name=>/^(?:vel|velo|velocity|velocities)$/i.test(name)))
+      meta.unreadVelocity=true;
+    if(timeFs!==undefined)meta.timeFs=timeFs;
+    return {frame:{readAtoms,extended,explicitIds:Boolean(props?.id),meta},end:start+n};
+  }, 'XYZ', singleRead);
+  if (options?.strictMetadata && scan.warnings.length) throw Error(scan.warnings[0]);
   const ext = scan.frames.some((f) => f.extended);
   if (scan.total > 1) {
     for (const frame of scan.frames) {
       if (!frame.explicitIds) frame.meta.warnings.push('XYZ has no explicit atom IDs; generated row IDs do not establish identity across frames.');
     }
   }
-  return parser(ext ? 'extxyz' : 'xyz', scan.frames[0].meta.title ?? (ext ? 'Extended XYZ' : 'XYZ'), scan.frames, scan.warnings, scan.total);
+  const source=parser(ext ? 'extxyz' : 'xyz', scan.frames[0].meta.title ?? (ext ? 'Extended XYZ' : 'XYZ'), scan.frames, scan.warnings, scan.total);
+  function addHeaders(index){
+    for(const frame of scan.frames) index.append(frame.meta,frame.explicitIds);
+  }
+  if(options?.networkIndex)addHeaders(options.networkIndex);
+  else if(!singleRead){
+    let snapshot;
+    source.getNetworkSegments=()=>{
+      if(!snapshot){
+        const index=createNetworkIndex();
+        addHeaders(index);
+        snapshot=index.snapshot();
+      }
+      return snapshot();
+    };
+  }
+  return source;
 }
 
 function boxFromBounds(lo, hi, tilt, i) {
@@ -370,7 +427,7 @@ function readDumpBox(tokens, rows, i, warnings) {
 function items(line) {
   return /^ITEM:\s*(.*)$/.exec(line.trim())?.[1] ?? null;
 }
-function dumpParser(lines, mappings) {
+function dumpParser(lines, mappings, singleRead) {
   let last = lines.length - 1;
   while (last >= 0 && !lines[last].trim()) last--;
   let sourceUnits;
@@ -443,8 +500,8 @@ function dumpParser(lines, mappings) {
     const structuralFields = new Set([...DUMP_GEOMETRY, ...keys, ...imageNames, mapping.id, mapping.element, mapping.type]);
     const lammpsProperties = columns.filter(name => !structuralFields.has(name));
     const coord = keys.map((key) => columns.indexOf(key));
-    const readAtoms = readRows(lines, i, n, (line, j, row, fields) => {
-      if (items(line) !== null) throw error(j, 'Unexpected ITEM before the declared number of atoms.');
+    const readAtoms = readRows(lines, i, n, (line, j, row, fields, validateOnly) => {
+      if (line.includes('ITEM:') && items(line) !== null) throw error(j, 'Unexpected ITEM before the declared number of atoms.');
       const f = words(line);
       rowWidth(f, columns.length, lines, j, 'LAMMPS atom');
       const value = coord.map((index) => real(f[index], j, 'position'));
@@ -453,12 +510,16 @@ function dumpParser(lines, mappings) {
         if (!Number.isFinite(x)) throw error(j, 'Scaled position overflows Cartesian coordinates.');
         return x;
       }) : value;
-      const atom = { id: id < 0 ? row + 1 : atomId(f[id], j), element: element < 0 ? 'X' : symbol(f[element]), position };
+      const atom = { id: id < 0 ? row + 1 : atomId(f[id], j), element: validateOnly || element < 0 ? 'X' : symbol(f[element]), position };
       if (imageFlags) {
         const images = imageIndices.map(index => integer(f[index],j,'image flag',Number.MIN_SAFE_INTEGER));
-        atom.imageFlags=images;
-        atom.unwrappedPosition = position.map((n,k) => n + box.cell.reduce((sum,row,i) => sum + images[i]*row[k],0));
-        if (!atom.unwrappedPosition.every(Number.isFinite)) throw error(j,'Unwrapped position overflows Cartesian coordinates.');
+        // Zero image flags cannot overflow. During indexing there is no reason
+        // to construct another coordinate array just to discard it.
+        if (!validateOnly || images[0] || images[1] || images[2]) {
+          atom.imageFlags=images;
+          atom.unwrappedPosition = position.map((n,k) => n + box.cell.reduce((sum,row,i) => sum + images[i]*row[k],0));
+          if (!atom.unwrappedPosition.every(Number.isFinite)) throw error(j,'Unwrapped position overflows Cartesian coordinates.');
+        }
       }
       if (type >= 0) atom.type = typeValue(f[type], j);
       if (mass>=0) {
@@ -488,7 +549,7 @@ function dumpParser(lines, mappings) {
       explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
       meta: geometry({ ...box, lammps: true, step, time, unit:unitInfo(sourceUnits,true),warnings,losses,forceUnit:sourceUnits?.toLowerCase()==='metal' ? 'eV/Å' :
           sourceUnits?.toLowerCase()==='real' ? 'kcal/(mol·Å)' : undefined})},end:i+n};
-  }, 'LAMMPS dump');
+  }, 'LAMMPS dump', singleRead);
   const source = parser('lammps-dump', 'LAMMPS dump', scan.frames, scan.warnings, scan.total);
   // Streaming uses this parser to validate individual frames. Only build a text
   // source's own search index when a caller actually requests a match.
@@ -496,12 +557,16 @@ function dumpParser(lines, mappings) {
   function index() {
     if (!timeline) {
       const records = createLammpsTimeline();
-      for (const {meta,ownUnits} of scan.frames) records.append(meta.step, meta.time, meta.sourceUnits,ownUnits);
+      for (const {meta,ownUnits,explicitIds} of scan.frames) {
+        records.append(meta.step,meta.time,meta.sourceUnits,ownUnits,{pbc:meta.pbc,pbcKnown:meta.pbcKnown,explicitIds});
+      }
       timeline = records.snapshot();
     }
     return timeline;
   }
-  return {...source, dumpColumns:scan.frames[0].columns, getLammpsSegments:() => index().getLammpsSegments(),
+  return {...source, dumpColumns:scan.frames[0].columns,
+    ...(scan.frames.length===1 && {dumpPbc:scan.frames[0].meta.pbc.slice(),dumpPbcKnown:scan.frames[0].meta.pbcKnown.slice()}),
+    getLammpsSegments:() => index().getLammpsSegments(),
     matchLammpsRecord:(segmentId, record) => index().matchLammpsRecord(segmentId, record)};
 }
 
@@ -667,6 +732,18 @@ function dataParser(lines) {
     coordinateKind:atomRows[0]?.[0].length===width+3 ? 'image' : 'wrapped'}],[],1);
 }
 
+/** Decode a single byte-indexed range. The temporary source never escapes this call. */
+export function readMdFrame(text, {dump, dumpMappings, kinds, dumpFields}) {
+  const lines = linesOf(text);
+  const parsed = dump
+    ? dumpParser(lines, dumpMappings, {dumpFields})
+    : xyzParser(lines, {kinds}, {dumpFields});
+  if (parsed.count !== 1 || parsed.trajectory) {
+    throw error(0, 'Expected exactly one complete ' + (dump ? 'LAMMPS dump' : 'XYZ') + ' frame.');
+  }
+  return parsed.getFrame(0);
+}
+
 export function parseLammps(text, format, {dumpMappings}={}) {
   const lines = linesOf(text);
   const resolved = format ?? (items(lines[skipBlank(lines, 0)] ?? '') !== null ? 'lammps-dump' : 'lammps-data');
@@ -689,7 +766,7 @@ export function lammpsWritePlan(frame) {
   const style=hasBonds&&!molecule ? (charge?'full':'molecular') : charge ? (molecule ? 'full' : 'charge') : molecule ? (['angle','bond','molecular'].includes(frame.atomStyle) ? frame.atomStyle : 'molecular') : 'atomic';
   const anyImage=atoms.some(atom=>atom.imageFlags),anyVelocity=atoms.some(atom=>atom.velocity);
   const images=atoms.every(atom=>Array.isArray(atom.imageFlags)&&atom.imageFlags.length===3&&atom.imageFlags.every(Number.isSafeInteger));
-  const velocities=atoms.every(atom=>Array.isArray(atom.velocity)&&atom.velocity.length===3&&atom.velocity.every(Number.isFinite));
+  const velocities=completeVelocities(frame);
   const unused=new Set(atoms.map(atom=>atom.type).filter(type=>Number.isSafeInteger(type)&&type>0&&type<=100000));
   const byType=new Map(),assigned=new Set(),rows=[];let next=1;
   for (const atom of atoms) {
@@ -725,6 +802,22 @@ export function lammpsWritePlan(frame) {
       ...(!masses ? ['Masses 需要覆盖全部声明类型。本次省略该节，请在 LAMMPS 输入中为各类型设置质量。'] : []),
       ...(!labels && groups.some(group=>group.label) ? ['类型标签未覆盖全部声明类型或标签不唯一。本次保留数字类型。'] : []),
       ...(!idsOk ? ['原子 ID 将重新按 1 开始编号。'] : [])]};
+}
+
+// Native LAMMPS vectors carry no separate clock. A workbench frame can,
+// however, carry explicit Cartesian speeds in a different time unit.
+function outputVelocityRatio(frame,style) {
+  if (frame.unreadVelocity || frame.velocityUnitSource==='conflict' || velocityClockConflict(frame))
+    throw Error('源速度不完整或单位冲突，请核对文件。');
+  if (!frame.velocityUnit) return 1;
+  const source=velocityScale(frame.velocityUnit), target=lammpsVelocityScale(style);
+  if (!Number.isFinite(source) || style==='lj')
+    throw Error('无法确认速度单位。请先换算，或明确选择重新赋速。');
+  if (!Number.isFinite(target)) {
+    if (style && !['angstrom','angstroms'].includes(style)) throw Error('无法确认目标速度单位。');
+    return 1;
+  }
+  return source/target;
 }
 
 export function writeLammps(frame,{precision}={}) {
@@ -782,13 +875,24 @@ export function writeLammps(frame,{precision}={}) {
   }
   if (plan.velocities) {
     entries.push('','Velocities','');
-    for (const [i,atom] of atoms.entries()) entries.push(id(atom,i)+' '+outputVector(atom.velocity,'velocity'));
+    const factor=outputVelocityRatio(frame,units);
+    for (const [i,atom] of atoms.entries()) {
+      const v=factor===1 ? atom.velocity : atom.velocity.map(x=>x*factor);
+      if (v.some((x,k)=>!Number.isFinite(x)||(!x&&atom.velocity[k]))) throw Error('速度换算超出有效范围。');
+      entries.push(id(atom,i)+' '+outputVector(v,'velocity'));
+    }
   }
   if(plan.topology?.rows.length){
     entries.push('','Bonds','');
     for(const [i,b] of plan.topology.rows.entries())entries.push([plan.topology.renumber?i+1:b.id,b.type,b.a,b.b].join(' '));
   }
   return entries.concat('').join('\n');
+}
+
+export function canWriteXyzVelocities(frame) {
+  return !frame.unreadVelocity&&frame.velocityUnitSource!=='conflict'&&!velocityClockConflict(frame)&&
+    ['angstrom/fs','angstrom/ps'].includes(frame.velocityUnit)&&frame.atoms.length>0&&
+    completeVelocities(frame);
 }
 
 export function writeXyz(frame, format = 'xyz', {precision} = {}) {
@@ -804,9 +908,10 @@ export function writeXyz(frame, format = 'xyz', {precision} = {}) {
   const movable = ext && frame.atoms.some((a) => a.movable !== undefined);
   const mass = ext && frame.atoms.every(a => a.mass !== undefined);
   const force=ext && frame.atoms.every(atom=>Array.isArray(atom.force)&&atom.force.length===3&&atom.force.every(Number.isFinite));
+  const velocity=ext&&canWriteXyzVelocities(frame);
   const momentSize=ext && frame.atoms.length ? (frame.atoms.every(atom=>Number.isFinite(atom.moment)) ? 1 :
     frame.atoms.every(atom=>Array.isArray(atom.moment)&&atom.moment.length===3&&atom.moment.every(Number.isFinite)) ? 3 : 0) : 0;
-  const props = `species:S:1:pos:R:3:id:I:1${type ? `:type:${typeKind}:1` : ''}${label ? ':label:S:1' : ''}${movable ? ':move_mask:L:3' : ''}${mass ? ':mass:R:1' : ''}${force ? ':forces:R:3' : ''}${momentSize ? ':magmom:R:'+momentSize : ''}`;
+  const props = `species:S:1:pos:R:3:id:I:1${type ? `:type:${typeKind}:1` : ''}${label ? ':label:S:1' : ''}${movable ? ':move_mask:L:3' : ''}${mass ? ':mass:R:1' : ''}${force ? ':forces:R:3' : ''}${velocity ? ':velocity:R:3' : ''}${momentSize ? ':magmom:R:'+momentSize : ''}`;
   // A source without an explicit title can carry its entire ExtXYZ header
   // here. Never reactivate a column schema, cell, units or step in plain XYZ.
   let header = /(?:^|\s)[A-Za-z_][\w.-]*\s*=|^\s*Atoms\.\s+Timestep:/i.test(title) ? 'Structure' : title;
@@ -823,6 +928,8 @@ export function writeXyz(frame, format = 'xyz', {precision} = {}) {
       header += ` Lattice="${lattice}"`;
     }
     if (force && frame.forceUnit) header+=' force_units='+quoted(frame.forceUnit);
+    if (velocity) header+=' velocity_units='+quoted(frame.velocityUnit);
+    if (Number.isFinite(frame.timeFs)) header+=' time_fs='+frame.timeFs;
     if (momentSize && frame.momentUnit) header+=' moment_units='+quoted(frame.momentUnit);
     const originText=outputVector(origin,'cell origin',number);
     if (origin.some((x) => x !== 0)) header += ` Origin="${originText}"`;
@@ -855,6 +962,7 @@ export function writeXyz(frame, format = 'xyz', {precision} = {}) {
       row += ` ${atom.mass}`;
     }
     if (force) row+=' '+outputVector(atom.force,'force',number);
+    if (velocity) row+=' '+outputVector(atom.velocity,'velocity',number);
     if (momentSize) row+=' '+(momentSize===1 ? number(atom.moment) : outputVector(atom.moment,'magnetic moment',number));
     return row;
   });

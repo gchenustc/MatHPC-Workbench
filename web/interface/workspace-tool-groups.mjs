@@ -21,11 +21,11 @@ const sub=(id,zh,en,ids='')=>Object.freeze({
 const group=(id,subgroups=[])=>Object.freeze({id,title:labels[id],subgroups:Object.freeze(subgroups)});
 const structures=[
     sub('build','新建与建模','Build and model','new-structure cod-import structure recipes water preflight surface adsorption interface defects doping'),
-    sub('edit','原子与编辑','Atoms and editing','atoms symmetry measure appearance energy-calculator recovery'),
-    sub('motion','轨迹与动力学','Trajectories and dynamics','stitch compare events network rdf solvent-shell msd strain per-atom md-checks')
+    sub('edit','原子与编辑','Atoms and editing','atoms atom-coordination symmetry measure appearance energy-calculator recovery'),
+    sub('motion','轨迹与动力学','Trajectories and dynamics','stitch compare displacement paths events network rdf hbond solvent-shell msd strain per-atom md-checks')
 ];
 const results=[
-    sub('review','算例与核对','Cases and verification','results-tools wb11-result-audit wb11-case-batch batch-results summary timeline restart'),
+    sub('review','算例与核对','Cases and verification','results-tools potential-results potential-jobs output-checks wb11-result-audit wb11-case-batch batch-results summary timeline restart'),
     sub('engines','引擎输出','Engine outputs','vasp-output cp2k-output lammps-output cp2k-ldos-review vasp-spin-output-check vasp-strain-results lammps-stage-audit lammps-heat-audit'),
     sub('electronic','电子结构与示例','Electronic structure and examples','bands kpath vaspkit density multiwfn multiwfn-offline-practice work-function'),
     sub('materials','材料性质与谱','Materials properties and spectra','elastic cohp powder-xrd phonon-movie phonon qha phase thermal reaction-free-energy adsorption-energy')
@@ -38,7 +38,7 @@ const visuals=[
 const jobs=[
     sub('connect','连接与目录','Connections and directories','folder add-server remote terminal'),
     sub('files','文件与传输','Files and transfers','transfer sync editor'),
-    sub('schedule','作业与监控','Jobs and monitoring','queue progress safe-restart walltime-risk workflow usage')
+    sub('schedule','作业与监控','Jobs and monitoring','queue job-array progress safe-restart walltime-risk usage')
 ];
 const help=[
     sub('navigation','导航与收藏','Navigation and favorites','overview local feature-favorites feature-filters feature-comparison feature-views'),

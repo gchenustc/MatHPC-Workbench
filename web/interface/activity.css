@@ -270,6 +270,62 @@ body[data-workspace=terminal] #app {
 body[data-workspace=terminal] .eyebrow + .row.between { margin-bottom:11px; padding-bottom:10px; }
 #termWrap { display:flex; flex-direction:column; min-height:0; flex:1; min-width:0; }
 #termBar { padding:12px 14px; margin-bottom:10px; border-radius:13px; }
+.rdt-term-tabbar { display:flex; gap:6px; align-items:center; min-width:0; padding-bottom:8px; margin-bottom:9px; border-bottom:1px solid var(--line); }
+#termTabs { display:flex; flex:1; min-width:0; gap:4px; overflow-x:auto; scrollbar-width:thin; }
+.rdt-term-tab { display:flex; flex:none; max-width:min(210px,100%); align-items:center; color:var(--muted); border-radius:8px; background:var(--rdt-secondary); }
+.rdt-term-tab.is-active { color:var(--green); background:var(--soft); box-shadow:inset 0 -2px var(--green); }
+:root body #termTabs button { margin:0; min-height:32px; line-height:1.4; min-width:0; background:transparent; color:inherit; border:0; padding:6px 9px; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:root body #termTabs button[role=tab] { display:block; text-align:left; }
+:root body #termTabs .term-tab-close { flex:none; padding:4px 7px; --symbol-size:14px; }
+:root body #termTabs button:hover { background:var(--rdt-hover); color:var(--ink); }
+:root body #termTabs button:focus-visible { outline-offset:-3px; }
+#termTabs [role=tab]::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--muted); margin-right:7px; vertical-align:1px; }
+#termTabs [data-status=ready]::before { background:var(--rdt-teal); }
+#termTabs [data-status=connecting]::before { background:var(--rdt-gold); }
+:root body #termNew { flex:none; font-size:12px; min-height:32px; padding:5px 9px; }
+:root body #termWrap :is(#termTile,#termPop),:root body #termSplit {flex:none;min-height:32px;padding:5px 9px;font-size:12px}
+:root body #termTile[aria-pressed=true],:root body #termSplit[aria-pressed=true] {background:var(--soft);color:var(--green);border-color:var(--green)}
+:root body #termWrap #termHolder.is-split {display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr);padding:5px;min-height:205px;flex:1 1 0}
+.rdt-term-floating{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;align-content:center;height:100%;padding:12px;color:var(--muted)}
+.rdt-term-floating strong{flex-basis:100%;text-align:center}
+:root body #termWrap #termHolder.is-tiled {
+  grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:none;
+  grid-auto-rows:minmax(170px,1fr); overflow:auto; overscroll-behavior:contain;
+}
+#termHolder.is-tiled > .rdt-term-pane:nth-child(odd):last-child {grid-column:1/-1}
+@media(min-width:1151px) {
+  /* Six tracks let three equal panes share a row, then a pair or a single
+     pane use the entire last row without changing the tab or reading order. */
+  :root body #termWrap #termHolder.is-tiled:has(> :nth-child(5)) {grid-template-columns:repeat(6,minmax(0,1fr))}
+  #termWrap #termHolder.is-tiled:has(> :nth-child(5)) > .rdt-term-pane {grid-column:span 2}
+  #termWrap #termHolder.is-tiled > :nth-child(3n+1):nth-last-child(2):not(:first-child),
+  #termWrap #termHolder.is-tiled > :nth-child(3n+2):last-child {grid-column:span 3}
+  #termWrap #termHolder.is-tiled:has(> :nth-child(5)) > :nth-child(3n+1):last-child {grid-column:1/-1}
+}
+@media(max-width:800px) {
+  :root body #termWrap #termHolder.is-tiled {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:700px){
+   .rdt-term-tabbar {flex-wrap:wrap}
+   #termTabs {flex-basis:100%}
+   :root body #termWrap #termNew {margin-left:auto}
+}
+.rdt-term-pane {min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:9px}
+.rdt-term-pane.is-active {border-color:var(--green)}
+:root body #termWrap .rdt-pane-title {display:block;min-width:0;min-height:27px;flex:none;text-align:left;margin:0;padding:4px 10px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:0;border-radius:0;background:var(--rdt-secondary);color:var(--muted);box-shadow:none}
+:root body #termWrap .rdt-term-pane.is-active .rdt-pane-title {color:var(--green);background:var(--soft);font-weight:750}
+:root body #termWrap .rdt-pane-title:focus-visible {outline-offset:-3px}
+.rdt-pane-screen {padding:5px 2px 3px 7px;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
+@media(max-width:800px) {
+  :root body #termWrap #termHolder.is-split:not(.is-tiled) {grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr));min-height:316px}
+  :root body #termWrap #termCard:has(.is-split:not(.is-tiled)) {min-height:430px}
+}
+:root body #termCopyCwd { min-height:32px; padding:6px 8px; }
+@media (max-width:550px) {
+  :root body #termNew { font-size:0; gap:0; }
+  #termCwdKind:not([hidden]) { flex-basis:100%; order:4; }
+  .rdt-term-tabbar { margin-bottom:5px; padding-bottom:5px; }
+}
 .rdt-term-session,.rdt-term-path,.rdt-term-actions,.rdt-term-zoom {
   display:flex; align-items:center; flex-wrap:wrap; gap:7px; min-width:0;
 }

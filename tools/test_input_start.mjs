@@ -14,6 +14,23 @@ const Si=inputFrame(inputSource('POSCAR',cells+'Direct\n'+one),1);
 const build=(engine,settings,selected)=>generateInput(engine,{...startSettings(engine),...settings},selected);
 const files=result=>Object.fromEntries(result.files.map(f=>[f.name,f.text]));
 const zh=(a,b)=>a,en=(a,b)=>b;
+test('CP2K quick motion tasks expose relevant controls and preserve explicit values',()=>{
+    const draft={...startSettings('cp2k'),run:'MD'};
+    assert.throws(()=>build('cp2k',draft),e=>/选择结构/.test(e.zh));
+    assert.deepEqual(inputFields('cp2k',draft,Si).slice(0,5),['run','ensemble','steps','timestep','temperature']);
+    const md=files(build('cp2k',draft,Si))['input.inp'];
+    assert.match(md,/ENSEMBLE NVT\s+STEPS 1000\s+TIMESTEP \[fs\] 0.5\s+TEMPERATURE \[K\] 300/);
+    Object.assign(draft,{steps:77,ensemble:'NPT_I',pressure:80});
+    const npt=files(build('cp2k',draft,Si))['input.inp'];
+    assert.match(npt,/PRESSURE \[bar\] 80\b/);assert.match(npt,/STEPS 77\b/);
+    draft.run='GEO_OPT';draft.steps='invalid';
+    assert.equal('pressure' in fullSettings('cp2k',draft,Si),false);
+    assert.doesNotMatch(files(build('cp2k',draft,Si))['input.inp'],/&MD\b|EXTERNAL_PRESSURE/);
+    draft.run='CELL_OPT';
+    assert.match(files(build('cp2k',draft,Si))['input.inp'],/EXTERNAL_PRESSURE \[bar\] 80\b/);
+    draft.run='ENERGY_FORCE';
+    assert.equal(files(build('cp2k',draft))['input.inp'],files(build('cp2k',{}))['input.inp']);
+});
 test('control exports never supply an implicit structure or include PAW data',()=>{
     const names=[['input.inp'],['INCAR','KPOINTS'],['in.workbench']];
     for(const [i,engine] of inputEngines.entries()){
@@ -40,6 +57,7 @@ test('two CP2K runners and both solvers share explicit MGRID and SCF settings wi
         assert.match(a,/^\s*@INCLUDE "subsystem.inc"$/m);
         assert.doesNotMatch(a,/^\s*&(?:SUBSYS|COORD|CELL|KIND)\b/m);
         assert.match(b,/^\s*&SUBSYS\b/m);
+        for(const text of [a,b])assert.equal(/&FORCES ON\b/.test(text),run==='ENERGY_FORCE');
         assert.doesNotMatch(b,/@INCLUDE/);
         for(const field of ['RUN_TYPE '+run,'CUTOFF [Ry] 420','REL_CUTOFF [Ry] 63','MAX_SCF 131',
             solver==='ot'?'&OT':'&DIAGONALIZATION']){

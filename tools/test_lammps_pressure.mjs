@@ -5,7 +5,7 @@ import {buildLammpsProject} from '../web/structure/lammps-project.mjs';
 import {parseLammpsThermo,createThermoParser,mapLammpsThermoSegment,mappedLammpsThermoReport,
     lammpsThermoRunKey,exportLammpsDat} from '../web/structure/lammps-thermo.mjs';
 import {pressureSummary,pressureAt,pressureRows,principalPressureAt,principalPressureRows,
-    principalPressureSummary} from '../web/structure/lammps-pressure.mjs';
+    principalPressureSummary,pressureOverview} from '../web/structure/lammps-pressure.mjs';
 
 const parse=(...lines)=>parseLammpsThermo(lines.join('\n')+'\n');
 const run=(...lines)=>parse(...lines).segments[0];
@@ -13,6 +13,37 @@ const native=(...lines)=>run('units metal','dimension 3',...lines);
 const header='Step Pxx Pyy Pzz Press';
 const anchor='0 2 4 6 4';
 const pair=p=>[p.mean,p.diff];
+
+test('pressure overview decodes each record once and preserves independent scalar and tensor reasons',()=>{
+    const table='Step Pxx Pyy Pzz Pxy Pxz Pyz Press';
+    const full=native(table,'0 2 4 6 0 0 0 4','1 2 4 6 nan 0 0 8','2 nan 4 6 0 0 0 99','3 2 4 6 1 0 0 nan');
+    for (const segment of [
+        full,
+        native(header,'0 nan 4 6 3','1 2 4 6 4'),
+        native('Step Pxx Pxx Pyy Press','0 1 2 nan 3','1 4 5 6 nan'),
+        run('units metal',table,'0 2 nan 6 0 0 0 0'),
+        run('dimension 3','Step Pxx Pyy','0 1 nan','1 2 4'),
+        run('units metal','dimension 2','Step Pxx Pyy Pxy','0 1 3 3','1 4 4 0'),
+        native('Step Press','0 12','1 nan'),
+        {...full,rows:[]}
+    ]) for(const dimension of [undefined,2,3]) {
+        const expected={...pressureSummary(segment,{dimension}),principal:principalPressureSummary(segment,{dimension})};
+        let reads=0;
+        const rows=new Proxy(segment.rows,{get(target,key,receiver) {
+            if(typeof key==='string' && /^\d+$/.test(key)) reads++;
+            return Reflect.get(target,key,receiver);
+        }});
+        assert.deepEqual(pressureOverview({...segment,rows},{dimension}),expected);
+        assert.equal(reads,rows.length);
+    }
+    const result=pressureOverview(full);
+    assert.equal(result.maxAbsDiff.line,5);
+    assert.deepEqual(result.principal.reasons,{'non-finite':2});
+    assert.equal(result.principal.maxSpan.line,7,'missing Press must not hide the maximum span');
+    const none=native('Step Temp','0 210','1 240');
+    const unread={length:none.rows.length,entries:()=>assert.fail('no pressure columns to count')};
+    assert.deepEqual(pressureOverview({...none,rows:unread}),{...pressureSummary(none),principal:principalPressureSummary(none)});
+});
 
 test('actual generated input + synthetic echoed output: hand check 2D and 3D, no guess from box or Pzz',()=>{
     const frame={sourceUnits:'metal',units:'angstrom',pbc:[true,true,true],cell:[[10,0,0],[0,10,0],[0,0,10]],

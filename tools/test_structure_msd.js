@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {computeMsd,fitDiffusion,msdData} from '../web/structure/msd.mjs';
-import {parseLammps} from '../web/structure/md.mjs';
+import {parseLammps,parseXyz} from '../web/structure/md.mjs';
+import {analysisNote,msdRecord} from '../web/structure/analysis-record.mjs';
 import {applyLammpsSettings} from '../web/structure/lammps-settings.mjs';
 import {exportStructure} from '../web/structure/index.mjs';
 
@@ -11,6 +12,45 @@ const frame = (step,atoms,other = {}) => ({cell,pbc:[true,true,true],units:'angs
 const source = (list,format = 'extxyz') => ({count:list.length,format,getFrame:i => list[i]});
 const settings = {start:0,end:2,dt:1,stepsPerFrame:1,timeBasis:'auto',coordinates:'auto',groups:['all','element','atom'],
     directions:['total','x','y'],elements:[],ids:[],defaultDt:true};
+
+test('MSD keeps physical sampling times for ExtXYZ and CP2K, including initial offsets and irregular intervals',async()=>{
+    for(const cp2k of [false,true]){
+        const track=parseXyz([100,100.1,100.2,100.45].map((t,i)=>'1\n'+(cp2k
+            ? 'i = '+(i*10)+', time = '+t+', E = 0\nHe '+i+' 0 0\n'
+            : 'Properties=species:S:1:pos:R:3:id:I:1 step='+i*10+' time_fs='+t+'\nHe '+i+' 0 0 1\n')).join(''));
+        const opts={...settings,start:1,end:3,assumeOrder:true,coordinates:'raw',groups:['all'],directions:['total']};
+        const result=await computeMsd(track,opts);
+        assert.deepEqual([...result.times],[0,.1,.35]);
+        assert.deepEqual([...result.channels[0].values],[0,1,4]);
+        assert.equal(result.timeSource,cp2k?'cp2k':'extxyz');
+        assert.ok(!result.withSteps&&!result.defaultDt);
+        const dat=msdData(result,new Set(['all:total'])),note=analysisNote(msdRecord('sample.xyz',result));
+        assert.match(dat,/elapsed time from 100\.1 fs/);
+        assert.match(dat,/time_fs\tall_total_A2\n0\t0\n0\.1\t1\n0\.35\t4/);
+        assert.match(note,/t0=100\.1 fs/);
+        for(const text of [dat,note]){
+            assert.match(text,cp2k?/CP2K/:/ExtXYZ/);
+            assert.doesNotMatch(text,/default|fs\/step|steps\/frame/);
+        }
+        await assert.rejects(computeMsd(track,{...opts,averageOrigins:true}),/等间隔/);
+        const manual={...opts,dt:.5,defaultDt:false,stepsPerFrame:4};
+        assert.deepEqual([...(await computeMsd(track,{...manual,timeBasis:'steps'})).times],[0,5,10]);
+        assert.deepEqual([...(await computeMsd(track,{...manual,timeBasis:'frames'})).times],[0,2,4]);
+    }
+});
+
+test('MSD does not silently fill missing timestamps, mix clock sources or average across resets',async()=>{
+    const inputs=values=>source(values.map((timeFs,i)=>frame(i*5,[atom(1,'He',i,0)],{timeFs})));
+    const equal=await computeMsd(inputs([0,2.5,5]),{...settings,averageOrigins:true});
+    assert.deepEqual([...equal.times],[0,2.5,5]);
+    assert.deepEqual([...equal.channels[0].values],[0,1,4]);
+    for(const [values,reason] of [[[0,undefined,5],/第 2 帧/],[[undefined,2.5,5],/第 1 帧/],[[0,2.5,2.5],/断点/],[[0,2.5,0],/断点/]])
+        await assert.rejects(computeMsd(inputs(values),settings),reason);
+    const mixed=inputs([0,undefined,5]);
+    mixed.getFrame(1).time=2.5;
+    await assert.rejects(computeMsd(mixed,settings),/第 2 帧.*来源/);
+    assert.deepEqual([...(await computeMsd(mixed,{...settings,timeBasis:'steps'})).times],[0,5,10]);
+});
 
 test('manual MSD fit includes both decimal endpoints without rounding measured times',async()=>{
     // Synthetic ballistic motion: x = i, MSDx = i^2. The fitted slope is a
@@ -139,6 +179,19 @@ test('LAMMPS MSD follows irregular dump time in ps and keeps reduced time out of
     assert.equal(reduced.timeUnit,'τ');
     assert.deepEqual([...reduced.times],[0,.5,2]);
     assert.match(msdData(reduced,new Set(['all:total'])),/time_tau/);
+});
+
+test('An off-grid stage and added final dump retain the actual step differences in MSD',async()=>{
+    const rows=[5,6,8,9].map(step=>[
+        'ITEM: TIMESTEP',step,'ITEM: NUMBER OF ATOMS',1,'ITEM: BOX BOUNDS pp pp pp','0 10','0 10','0 10',
+        'ITEM: ATOMS id element xu yu zu','1 Li '+(step-5)+' 0 0'
+    ].join('\n'));
+    const dump=parseLammps('ITEM: UNITS\nreal\n'+rows.join('\n')+'\n','lammps-dump');
+    const options={...settings,end:3,dt:2,defaultDt:false,groups:['all'],directions:['total']};
+    const result=await computeMsd(dump,options);
+    assert.deepEqual([...result.times],[0,2,6,8]);
+    assert.deepEqual([...result.channels[0].values],[0,1,9,16]);
+    await assert.rejects(computeMsd(dump,{...options,averageOrigins:true}),/等间隔帧/);
 });
 
 test('LAMMPS MSD requires established timestamps or a confirmed constant step',async()=>{

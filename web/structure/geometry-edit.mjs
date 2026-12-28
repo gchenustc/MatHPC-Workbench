@@ -94,6 +94,41 @@ export function coordinateTransform(cell, origin = ZERO) {
   }};
 }
 
+// A Cartesian ball projects to a slab along each reciprocal row. A periodic
+// translation changes that coordinate by an integer. A point outside even one
+// slab cannot reach the ball. Points inside still need the full lattice search.
+export function tiltedCellSlabs(cell, origin = ZERO) {
+  let transform;
+  try { transform = prepareTransform(cell, origin); }
+  catch { return null; } // A failed prefilter never replaces the solver's own checks.
+  const {inverse, scale} = transform;
+  const lengths = inverse.map(row => Math.hypot(...row));
+  if (lengths.some(length => !(length > 0 && length <= 8))) return null;
+  return {inverse, scale, lengths};
+}
+
+export function tiltedCellExclusion(cell, origin, cutoff) {
+  const slabs = tiltedCellSlabs(cell, origin);
+  if (!slabs || !(cutoff / Math.max(...cell.map(v => Math.hypot(...v))) > 0)) return null;
+  const {inverse, scale, lengths} = slabs;
+  // Limit this shortcut to well-conditioned cells and local displacements.
+  // With normalized cell entries <= 1 and inverse row lengths <= 8, the
+  // projections below are bounded by 8 * 3√3. Leave a generous rounding band.
+  const width = lengths.map(length => length * (cutoff / scale) + 65536 * Number.EPSILON);
+  if (width.some(w => w >= .5)) return null;
+  function outside(axis, x, y, z) {
+    const row = inverse[axis];
+    const f = row[0]*x + row[1]*y + row[2]*z;
+    return Math.abs(f - Math.round(f)) > width[axis];
+  }
+  return point => {
+    if (!Array.isArray(point) || point.length !== 3) return false;
+    const x = (point[0]-origin[0])/scale, y = (point[1]-origin[1])/scale, z = (point[2]-origin[2])/scale;
+    return Math.abs(x) <= 3 && Math.abs(y) <= 3 && Math.abs(z) <= 3 &&
+      (outside(0,x,y,z) || outside(1,x,y,z) || outside(2,x,y,z));
+  };
+}
+
 function planeSection(indices, level, normal, scaled, toCartesian) {
   const corners = Array.from({length:8}, (_, mask) => AXES.map(i => (mask >> i) & 1));
   const values = corners.map(point => dot(indices, point) - level);

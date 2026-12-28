@@ -15,6 +15,9 @@ dialog.rs-space.ec-dialog {width:min(1300px,97vw);height:min(1240px,94dvh)}
 .ec-dialog .ec-controls .rs-row {gap:5px}
 .ec-dialog .ec-controls button.plain {padding:4px 6px;font-size:12px}
 .ec-dialog .ec-launch {display:grid;gap:8px}
+.ec-dialog .ec-playback {padding:10px 12px;border-radius:9px;background:color-mix(in srgb,var(--green) 6%,var(--card))}
+.ec-dialog .ec-timeline input[type=range] {flex:1 1 96px;min-width:50px;padding:0;accent-color:var(--green)}
+.ec-dialog .ec-timeline [data-rs=evolution-frame] {font-variant-numeric:tabular-nums}
 .ec-dialog .ec-launch progress {width:100%}
 .ec-dialog [data-rs=run] {min-height:39px;background:var(--green);color:var(--card)}
 .ec-dialog .ec-idle {display:grid;gap:10px;place-content:center;min-height:280px;padding:28px;text-align:center;background:linear-gradient(150deg,var(--card),var(--soft))}

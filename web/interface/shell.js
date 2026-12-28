@@ -117,27 +117,30 @@
         structure:['结构与轨迹','Structures & trajectories'],inputs:['计算输入','Calculation inputs'],
         results:['计算结果','Calculation results'],visuals:['科研绘图','Plotting'],
         jobs:['作业与远程','Jobs & remote'],help:['帮助与检查','Help & checks'],
-        'structure-intro':['从现有结构或轨迹开始，或为后续计算准备模型。','Start with a structure or trajectory, or prepare a model for another task.'],
+        'structure-intro':['建模、查看轨迹或用通用势试算。','Build a structure, view a trajectory or try an ML potential.'],
+        'inputs-main':['计算输入','Calculation inputs'],
         'inputs-intro':['查看进阶输入选项；常用的「计算输入」入口保留在上方。','Browse advanced input workflows. The main calculation inputs shortcut stays above.'],
-        'results-intro':['核对输出、对比算例、热修正与示例。','Compare cases, thermal corrections and examples.'],
+        'results-intro':['查看输出、对比算例或计算热修正。','Review outputs, compare cases or calculate thermal corrections.'],
         'visuals-intro':['用数据表、图包或反应自由能数据制作图表。','Make figures from data tables, plot packages, or reaction free energies.'],
         'jobs-intro':['浏览作业与远程工具；查看分类不会连接服务器。','Browse job and remote tools. Viewing the category does not connect to a server.'],
         'help-intro':['查找使用说明、离线示例和检查工具。','Find usage guidance, offline examples, and audit tools.'],
         'open-group':['查看此类全部功能','See all tools in this category'],
         'structure-hub':['结构工具','Structure tools'],'results-hub':['结果工具','Result tools'],
+        'potential-main':['通用势计算','ML potentials'],
         'plots-hub':['绘图工具','Plotting tools'], settings:['管理服务器','Manage servers'],
         'input-workflows':['输入生成进阶功能','Advanced input workflows'],
         receipt:['从输入核对结果','Check results against input'],
         'receipt-unavailable':['选择本地文件或目录需要桌面程序。','Choose local files or folders in the desktop app.'],
+        'output-checks':['输出核查','Output checks'],
         'compare-runs':['跨目录批量对照结果','Compare output across directories'],
         favorites:['功能收藏','Feature favorites'],'catalog-compare':['功能并排对照','Compare features'],
         'catalog-views':['筛选视图','Filter views']
     });
     const homeHints=Object.freeze({
-        'structure-hub':['新建晶胞、打开轨迹、生成 NEB 初始路径，或在「分析 → 结构」用内置势计算能量与力。','Build a cell, open a trajectory or prepare a NEB path. Use built-in potentials under Analysis → Structure for energies and forces.'],
-        'results-hub':['打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。','Open VASP, CP2K or LAMMPS outputs to review results and locate source lines.'],
+        'structure-hub':['新建晶胞、打开轨迹、生成 NEB 初始路径，或打开通用势计算工作台；可先进入工作台再选择结构。','Build a cell, open a trajectory, prepare an initial NEB path, or open the ML potential workbench and choose a structure there.'],
+        'results-hub':['查看 VASP、CP2K、LAMMPS 输出和通用势结果，核对动力学阶段、温压曲线与 HILLS 自由能。','Review VASP, CP2K, LAMMPS and ML potential results, MD stages, thermal curves and HILLS free energies.'],
         'plots-hub':['导入数据表、打开图包或绘制反应自由能图。','Import a table, open a plot package, or plot reaction free energies.'],
-        'input-workflows':['查看 CP2K 输入实验室的试算、采样、标注等工具与使用条件。浏览时不读文件。','Explore CP2K input lab tools for trials, sampling and labeling. View requirements without opening files.'],
+        'input-workflows':['按任务查看 CP2K、VASP 和 LAMMPS 输入设置，可查「PDOS 输出语法」「默认输出名」「续算文件」「TAUCAR」「阶段草稿」「续算检查」。多段 LAMMPS 请添加结构后选「组合模拟」。','Browse CP2K, VASP and LAMMPS inputs by task. Search for PDOS syntax, default output names, restart files, TAUCAR, stage drafts or resume checks. For multiple LAMMPS stages, add a structure and select Workflow.'],
         favorites:['查看功能收藏，不会打开文件。','View saved features without opening any files.'],
         'catalog-compare':['在功能页对照用途、使用条件与入口，不会打开文件。','Compare purposes, requirements, and entry points without opening files.'],
         'catalog-views':['在功能页保存或应用筛选组合，不保存搜索词。','Save or apply filter views without storing search text.']
@@ -151,7 +154,8 @@
             structure:overviewButton('homeStructureHub','cube','structure-hub',' data-start="structure-hub"'),
             inputs:overviewButton('homeInputWorkflows','fileCode','input-workflows'),
             results:overviewButton('homeResultsHub','pulse','results-hub',' data-start="results-hub" aria-describedby="homeResultsHint"')+
-                overviewButton('homeRunReceipt','shield','receipt',' data-start="wb11-result-audit"')+overviewButton('homeCompareRuns','compare','compare-runs'),
+                overviewButton('homeRunReceipt','shield','receipt',' data-start="wb11-result-audit"')+overviewButton('homeCompareRuns','compare','compare-runs')+
+                overviewButton('homeOutputChecks','pulse','output-checks',' data-start="output-checks"'),
             visuals:overviewButton('homePlotsHub','chart','plots-hub',' data-start="plots-hub"'),
             jobs:overviewButton('homeManageServers','server','settings',' data-start="settings"'), help:''
         };
@@ -179,7 +183,8 @@
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
         const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
-        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="直接生成 CP2K、VASP 或 LAMMPS 控制文件。添加结构后可试算能量与力、生成配套文件或比较快照。">'+glyph('fileCode')+'计算输入</button>';
+        const potential='<button type="button" id="homePotential" data-start="potential-hub">'+glyph('layers')+overviewText('potential-main')+'</button>';
+        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="选择 CP2K、VASP 或 LAMMPS，再按任务调整参数。可先导出控制文件，或添加结构打开完整生成器。">'+glyph('fileCode')+overviewText('inputs-main')+'</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+
@@ -189,7 +194,7 @@
             '</div></header>'+
             '<section class="rdt-welcome '+(ready?'returning':'first-use')+'">'+
             '<div class="rdt-hero-copy"><h2>'+lead+'</h2><p>'+desc+'</p><div class="rdt-hero-actions">'+
-            (ready ? remote+local+create+inputs : local+create+inputs+remote)+'</div></div>'+
+            (ready ? remote+local+create+inputs+potential : local+create+inputs+potential+remote)+'</div></div>'+
             '<div class="rdt-model"><canvas id="welcomeCrystal" tabindex="0" aria-label="晶体示意图。拖动或用方向键旋转，双击或按 Home 复位。" title="拖动旋转，双击复位"></canvas>'+
             '<button type="button" id="modelSwitch" title="切换示意晶胞" aria-label="切换示意晶胞" aria-describedby="modelName">'+
             '<span id="modelName" data-rdt-verbatim aria-live="polite">ZnS</span>'+glyph('refresh')+'</button>'+
@@ -253,7 +258,8 @@
         if(label)label.textContent=en?'中文':'English';
         const root=document.getElementById('homeWorkspaceTools');
         if(!root)return;
-        for(const node of root.querySelectorAll('[data-home-copy]')){
+        // Hero shortcuts and tool tabs share the same verbatim bilingual labels.
+        for(const node of root.parentElement.querySelectorAll('[data-home-copy]')){
             const id=node.dataset.homeCopy;
             const copy=node.closest('[data-home-tool-group]') ? homeModel?.model.groups.find(group=>group.id===id)?.title : undefined;
             node.textContent=(copy ?? homeStrings[id])[+en];

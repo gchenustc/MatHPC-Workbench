@@ -19,6 +19,7 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
   const from=input('number',{value:1,min:1,step:1}),last=input('number',{min:1,step:1,placeholder:'最后已索引帧'});
   const stride=input('number',{value:1,min:1,step:1}),ordered=input('checkbox');
   const trajectoryStatus=el('p','swb-hint');
+  trajectoryStatus.setAttribute('role','status');
   const legend=el('div','swb-analysis-legend');
   for (const [i,title] of ['镜像接触数','独立三元组数'].entries()) {
     const label=el('span','',title),marker=el('i');
@@ -28,7 +29,7 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
   legend.hidden=true;
   const occupancyTable=el('div','swb-hbond-table');
   const progress=el('progress');progress.hidden=true;
-  let selected,cache,history,controller,disposed=false;
+  let selected,cache,history,controller,disposed=false,editingGeometry=false;
   const grid=(...items)=>{const box=el('div','swb-toolbar');box.append(...items);return box;};
   const exportFrame=button('导出当前帧氢键 DAT',()=>void write(false)), exportStats=button('导出轨迹氢键 DAT',()=>void write(true));
   const run=button('统计轨迹氢键',()=>void compute()),cancel=button('取消统计',()=>controller?.abort(Error('已取消氢键统计。')));
@@ -46,7 +47,9 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
     status,records,grid(exportFrame));
   if (trajectory) {
     trajectoryControls.append(el('summary','','轨迹占据率与氢键数'),
-      grid(field('氢键统计起始帧',from),field('氢键统计结束帧',last),field('氢键采样间隔',stride),field('无显式 ID 时确认原子顺序',ordered)),
+      grid(field('氢键统计起始帧',from),field('氢键统计结束帧',last),
+        field('氢键采样间隔',stride,'每隔指定帧数取一个样本。采样间也会核对原子标识方式和启用的周期轴，核对帧不计入占据率。'),
+        field('无显式 ID 时确认原子顺序',ordered,'仅在各帧的原子顺序一致时勾选。显式 ID 与行号不能混用。')),
       grid(run,cancel,exportStats),progress,trajectoryStatus,legend,plot,occupancyTable);
     panel.append(trajectoryControls);
   }
@@ -88,7 +91,7 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
     if (bonds.length>200) records.append(el('p','swb-hint','表格显示前 200 条，可导出所有已计算记录。'));
   }
   function evaluate(model) {
-    if (!model) return undefined;
+    if (!model || editingGeometry) return undefined;
     if (cache?.frame===model) return cache?.result;
     selected=undefined;
     try {
@@ -163,10 +166,26 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
     } catch(error) {status.textContent=error.message;}
   }
   exportFrame.disabled=true;
-  for (const node of [donor,acceptor,exclude,dh,ha,da,angle,periodic]) node.addEventListener('change',()=>{
-    cache=undefined;clearHistory();onDisplay();
-  });
-  for (const node of [from,last,stride,ordered]) node.addEventListener('change',clearHistory);
+  const commitGeometry=()=>{
+    editingGeometry=false;cache=undefined;clearHistory();onDisplay();
+  };
+  for (const node of [donor,acceptor,exclude,dh,ha,da,angle]) {
+    // Invalidate as soon as typing starts, but keep the neighbor search off
+    // the keystroke path. Blur also handles edits reverted to the initial value.
+    node.addEventListener('input',()=>{
+      if (editingGeometry) return;
+      editingGeometry=true;cache=undefined;exportFrame.disabled=true;
+      status.textContent='';records.replaceChildren();clearHistory();
+      if (display.checked) onDisplay();
+    });
+    node.addEventListener('change',commitGeometry);
+    node.addEventListener('blur',()=>{if (editingGeometry) commitGeometry();});
+  }
+  periodic.addEventListener('change',commitGeometry);
+  for (const node of [from,last,stride,ordered]) {
+    node.addEventListener('input',clearHistory);
+    node.addEventListener('change',clearHistory);
+  }
   for (const node of [display,color,width]) node.addEventListener('input',onDisplay);
   panel.addEventListener('toggle',()=>{update();onDisplay();drawHistory();});
   trajectoryControls.addEventListener('toggle',drawHistory);

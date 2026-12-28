@@ -3,7 +3,8 @@
 // bridge. Hold just one response per generation; never stall the UI thread.
 module.exports=async({cdp,assert})=>{
     const invoke=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+JSON.stringify(args)+')');
-    for(const [action,cancel] of [['msd','cancelMsd'],['paths','cancelPaths'],['rdf','cancelRdf'],
+    for(const [action,cancel] of [['msd','cancelMsd'],['paths','cancelPaths'],['rdf','cancelRdf'],['solventShell','cancelSolventShell'],
+        ['trajectoryEvents','cancelTrajectoryEvents'],
         ['particleProperties','cancelParticleProperties'],['lammpsProperties','cancelLammpsProperties']]){
         for(const lateError of [false,true]){
             const reply=await invoke(async(action,cancel,lateError)=>{
@@ -50,12 +51,18 @@ module.exports=async({cdp,assert})=>{
                     const oldSettings=dump ? {start:20,end:120,stride:1,range:4,bins:40,cutoff:2.8,
                         mode:action==='rdf'?'bulk':'atom',pairs:[['Li','O']],keys:['1'],
                         property:action==='lammpsProperties'?'column:q':'displacement',reference:20,coordinates:'raw'} : settings;
+                    if(action==='solventShell')Object.assign(oldSettings,{center:'1',element:'O',inner:2.8,
+                        outer:3.2,dwell:1,periodic:true,clock:'frame'});
+                    if(action==='trajectoryEvents')Object.assign(oldSettings,{ids:['1'],kind:'coordination',
+                        element:'O',periodic:true,clock:'frame'});
                     const frame=action==='particleProperties'?await source.request('frame',{index:3}):undefined;
                     pending.push(a);
-                    const first=source.request(action,{settings:oldSettings,frame},p=>progress.push(p.done))
+                    const first=source.request(action,{settings:oldSettings,frame,ticket:23},p=>progress.push(p.done))
                         .then(()=>'unexpected result',e=>e.message);
                     await deadline(a.seen,'old frame request');
-                    const start=performance.now(),token=source.request(cancel);
+                    if(['solventShell','trajectoryEvents'].includes(action) && await source.request(cancel,{ticket:22}))
+                        throw Error('a stale cancellation stopped a different scan');
+                    const start=performance.now(),token=source.request(cancel,{ticket:23});
                     pending.push(b);
                     const next=source.request('msd',{settings:{...settings,end:2}})
                         .then(v=>Array.from(v.channels[0].values),e=>e.message);

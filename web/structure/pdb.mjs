@@ -2,6 +2,7 @@ import {unknownOccupancyIssue} from './site-occupancy.mjs';
 import {cellFromParameters} from './vasp.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {cross} from './periodic-distance.mjs';
+import {clockRecord} from './trajectory-clock.mjs';
 
 const elements=new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' '));
 const symbol=raw=>raw.charAt(0).toUpperCase()+raw.slice(1).toLowerCase();
@@ -143,6 +144,11 @@ export function parsePdb(text) {
     const warnings=[...notes];
     return {format:'pdb',title:title || 'PDB',trajectory:models.length>1,count:models.length,explicitIds:true,warnings,
         stepAt:i=>(explicitModel || isCp2k) ? models[i]?.step : undefined,
+        clockAt(i) {
+            if (!Number.isInteger(i) || !models[i]) return;
+            const {step,observation}=models[i];
+            return clockRecord({step,time:observation?.time,title});
+        },
         getFrame(i) {
             if (!Number.isInteger(i) || i<0 || i>=models.length) throw RangeError('PDB 模型序号超出范围。');
             const model=models[i], ids=new Set(model.atoms.map(atom=>atom.id));

@@ -1,15 +1,16 @@
 // Electron main process for MatHPC Workbench.
 // It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
 // the HTTP port to answer, then loads the UI served by the same Java backend.
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen, safeStorage, net } = require('electron');
 const {replaceStructure,inspectStructure,sameStructureFormat} = require('./structure-recovery.js');
 const os = require('os');
 const { spawn } = require('child_process');
 const path = require('path');
+const {pathToFileURL}=require('node:url');
 const http = require('http');
 const fs = require('fs');
 const {validBatchName,validateStructureBatch,writeStructureBatch,batchDirectoryIdentity,auditStructureBatchFile} = require('./structure-batch.js');
-const {checkCp2kInWsl} = require('./cp2k-check.js');
+const {checkCp2kInWsl,enginePreflightInWsl} = require('./cp2k-check.js');
 const {saveGeneratedArchive} = require('./generated-archive.js');
 const PORT = 18763;
 // Packaged layout: <exe dir>/resources/app/{electron,package.json,runtime}
@@ -321,6 +322,27 @@ function deferDraftExit(event, quitApp) {
     return true;
 }
 
+function bindTerminalWindows(mainWindow,shell) {
+    // Only an empty same-origin view created for a terminal may stay inside the app.
+    // The owner keeps the existing PTY. The pop-out needs neither Node nor the app bridge.
+    mainWindow.webContents.on('did-create-window',child=>{
+        child.setMenu(null);
+        child.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+        child.webContents.on('will-navigate',event=>event.preventDefault());
+        child.webContents.on('will-attach-webview',event=>event.preventDefault());
+    });
+    mainWindow.webContents.setWindowOpenHandler(({ url,frameName }) => {
+        if (url==='about:blank' && /^rdt-terminal-[0-9a-f-]{36}$/.test(frameName)) {
+            return {action:'allow',overrideBrowserWindowOptions:{
+                width:920,height:630,minWidth:340,minHeight:240,autoHideMenuBar:true,
+                webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,plugins:false,webviewTag:false}
+            }};
+        }
+        if (/^https?:/i.test(url)) shell.openExternal(url);
+        return { action: 'deny' };
+    });
+}
+
 function createWindow() {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     mainWindow = new BrowserWindow({
@@ -343,11 +365,7 @@ function createWindow() {
     mainWindow.setMenu(null);
     mainWindow.loadURL('http://127.0.0.1:' + PORT + '/');
 
-    // External links open in the real browser, never inside the app shell.
-    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-        if (/^https?:/i.test(url)) shell.openExternal(url);
-        return { action: 'deny' };
-    });
+    bindTerminalWindows(mainWindow,shell);
 
     // Closing the window keeps the app in the notification area so a running session is
     // not torn down by accident. "完全退出" in the tray menu really quits.
@@ -763,7 +781,30 @@ if (!app.requestSingleInstanceLock()) {
                 properties:['openFile'],filters:[mode==='installed'?{name:'Setup',extensions:['exe']}:{name:'ZIP',extensions:['zip']}]});
         }});
     require('./runtime-evidence').registerProgramIdentity({ipcMain,isAppFrame,app,appDir:APP_DIR,root:ROOT,installation:updater.installation});
-    require('./cod-client.js').registerCodIpc(ipcMain,ev=>isAppFrame(ev)||!!structureContext(ev));
+    const trusted=ev=>isAppFrame(ev)||!!structureContext(ev);
+    const cod=require('./cod-client.js');
+    cod.registerCodIpc(ipcMain,trusted);
+    cod.registerPotentialIpc({ipcMain,trusted,fetchFile:(url,options,digest)=>cod.fetchPotentialFile(net,url,options,digest),
+        checkPublications:async(id,signal)=>{
+            const {queryReleases}=await import(pathToFileURL(path.join(ROOT,'web','structure','potential-upstream.mjs')).href);
+            return queryReleases(id,(url,options)=>net.fetch(url,options),signal);
+        },
+        loadSources:async()=> (await import(pathToFileURL(path.join(ROOT,'web','structure','potential-sources.mjs')).href)).sources});
+    ipcMain.handle('rdt-input-check-wsl',async (ev,payload)=>{
+        const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner || !['lammps','vasp'].includes(payload?.engine)) return {cancelled:true};
+        const name=payload.executable,vasp=payload.engine==='vasp',pot=vasp ? payload.potcar||'' : '';
+        if ([name,pot].some(x=>typeof x!=='string' || x.length>1024 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(x)))
+            return {state:'name'};
+        const english=uiLanguage==='en';
+        const ask=await dialog.showMessageBox(owner,{type:'question',defaultId:0,cancelId:0,
+            buttons:english?['Cancel','Check']:['取消','预检'],
+            message:english?'Check trusted generated inputs in local WSL?':'在本机 WSL 预检可信的生成文件？',
+            detail:[vasp?'VASP --dry-run':'LAMMPS -skiprun',name,pot].filter(Boolean).join('\n')});
+        if (!ask.response || owner.isDestroyed() || !trusted(ev)) return {cancelled:true};
+        try {return await enginePreflightInWsl(payload);}
+        catch {return {state:'unavailable'};}
+    });
     ipcMain.handle('rdt-cp2k-check-wsl',async (ev,payload)=>{
         if (!isAppFrame(ev) && !structureContext(ev)) return {cancelled:true};
         try {return await checkCp2kInWsl(payload);}

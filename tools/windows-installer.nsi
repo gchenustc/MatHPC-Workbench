@@ -200,6 +200,7 @@ Function CheckFolder
     !insertmacro InspectFolder ""
     ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
     ${If} $UpdateMode == "upgrade"
+    ${OrIf} $0 != ""
         StrCmp "$0" "$INSTDIR" +2
         Goto badPath
         ReadINIStr $1 "${STAMP}" "Setup" "State"
@@ -210,13 +211,33 @@ Function CheckFolder
         ReadRegStr $2 HKCU "${KEY}" "DisplayVersion"
         StrCmp "$1" "$2" +2
         Goto badPath
-        ${VersionCompare} "${APP_VERSION}" "$1" $3
-        StrCmp "$3" "1" +2
-        Goto badPath
-        IfFileExists "${EXE}" +2 badPath
-        Nop
-        IfFileExists "$INSTDIR\Uninstall.exe" +2 badPath
-        Nop
+        ; A manual installation may repair this version or move the last
+        ; 2.x installation to the first 0.x build. The updater may do neither.
+        ${If} $UpdateMode != "upgrade"
+        ${AndIf} $1 == "${APP_VERSION}"
+            Goto versionOK
+        ${ElseIf} $UpdateMode != "upgrade"
+        ${AndIf} $1 == "2.11.0"
+        ${AndIf} "${APP_VERSION}" == "0.1.0"
+            Goto versionOK
+        ${Else}
+            StrCpy $3 "$1" 2
+            StrCpy $4 "${APP_VERSION}" 2
+            ${If} $3 == "0."
+            ${AndIf} $4 != "0."
+                Goto badPath
+            ${EndIf}
+            ${VersionCompare} "${APP_VERSION}" "$1" $3
+            StrCmp "$3" "1" +2
+            Goto badPath
+        ${EndIf}
+        versionOK:
+        ${If} $UpdateMode == "upgrade"
+            IfFileExists "${EXE}" +2 badPath
+            Nop
+            IfFileExists "$INSTDIR\Uninstall.exe" +2 badPath
+            Nop
+        ${EndIf}
     ${EndIf}
     ${If} $0 != ""
         StrCmp "$0" "$INSTDIR" +2

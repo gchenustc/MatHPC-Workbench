@@ -63,6 +63,18 @@
 .la-values dd { font-size: 14px; font-variant-numeric: tabular-nums; margin: 2px 0; overflow-wrap: anywhere; }
 .lammps-analysis summary { cursor: pointer; }
 .la-raw-details summary { font-size: 13px; color: var(--la-muted); }
+[data-la=stage-audit] > summary { line-height: 1.7; }
+[data-la=stage-verdict] {
+    display:inline-block; margin-inline-start:6px; padding:1px 7px; font-size:12px; border-radius:8px;
+    background:color-mix(in srgb, currentColor 9%, transparent); color:var(--rdt-danger,#a3213a);
+}
+[data-la=stage-verdict][data-state=same] { color:var(--green,var(--la-accent)); }
+[data-la=stage-verdict][data-state=unreported] { color:var(--la-muted); }
+[data-la=stage-audit][open] > * + *, [data-la=stage-frames][open] > * + * { margin-block-start:10px; }
+[data-la=stage-audit] .la-note, [data-la=stage-audit] [role=status] { overflow-wrap:anywhere; line-height:1.5; }
+.la-stage-measures { display:grid; gap:8px; font-size:13px; font-variant-numeric:tabular-nums; }
+.la-stage-measures > div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:3px 10px; overflow-wrap:anywhere; }
+.la-stage-measures > div > span { color:var(--la-muted); }
 .la-source { overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre; padding: 10px; background: var(--bg,#f3f6f8); }
 .la-structure, .la-column aside { min-width: 0; }
 .la-structure, .la-column > .la-card > .la-field, .la-mapping[open] > * + *, .la-column > .la-card > .la-field + button { margin-top: 11px; }

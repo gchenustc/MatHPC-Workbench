@@ -1,6 +1,7 @@
 'use strict';
 // Actual Feature card → local structure → VASP editor, isolated browser only.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const q=JSON.stringify,node=s=>'document.querySelector('+q(s)+')',rs=id=>'[data-rs="'+id+'"]';
     const run=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
     const visible=s=>wait('visible '+s,'!!'+node(s)+'?.getClientRects().length');
@@ -70,11 +71,12 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         await tap(wizard+' [data-task-wizard-action="cancel"]');
         assert.deepEqual(await report(),before);
         await tap(open);await set(choice,'relax');await tap(wizard+' [data-task-wizard-action="apply"]');
-        assert.deepEqual(await report(),{...before,'vg-job':'relax'},'wizard apply writes only the selected task control');
-        await set(rs('vg-job'),'static');
+        assert.equal(before['vasp-variant'],'static');
+        assert.deepEqual(await report(),{...before,'vg-job':'relax','vasp-variant':'relax'},'wizard changes only the job and its visible mode');
+        await chooseTask('vasp','static');
     }
     async function expertRun(en){
-        await tap(rs('vg-magnetic'));
+        await tap(rs('vg-electronic'));await tap(rs('vg-magnetic'));
         await set(rs('vg-spin'),'2');await set(rs('vg-mag'),'2 -2');
         await tap(rs('vg-fixedSpin'));
         assert.match(await read('vg-preview'),/^NUPDOWN\s+= 0$/m);
@@ -95,7 +97,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         assert.equal((await saveZip()).get('KPOINTS'),preview);
         await tap(rs('vg-reset'));await set(rs('vg-file'),'INCAR');
 
-        await tap(rs('vg-magnetic'));await set(rs('vg-spinorMode'),'soc');
+        await tap(rs('vg-electronic'));await tap(rs('vg-magnetic'));await set(rs('vg-spinorMode'),'soc');
         await set(rs('vg-spinorMoments'),'0 0 2\n0 0 -2');
         await errorAt('vg-spinorBinary',/vasp_ncl/);
         await tap(rs('vg-spinorBinary'));await tap(rs('vg-spinorPaw'));
@@ -104,9 +106,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         const spinor=await saveZip();
         assert.match(spinor.get('INCAR'),/^LNONCOLLINEAR\s+= \.TRUE\.\nLSORBIT\s+= \.TRUE\.\nSAXIS\s+= 1 0 1\nMAGMOM\s+= 0 0 2 0 0 -2$/m);
         assert.doesNotMatch(spinor.get('INCAR'),/^ISPIN/m);
-        await tap(rs('vg-advanced'));await tap(rs('vg-hse06'));await errorAt('vg-hse06',/LNONCOLLINEAR/);
+        await tap(rs('vg-other'));await tap(rs('vg-advanced'));await tap(rs('vg-hse06'));await errorAt('vg-hse06',/LNONCOLLINEAR/);
         await tap(rs('vg-reset'));
-        await tap(rs('vg-advanced'));await tap(rs('vg-hse06'));
+        await tap(rs('vg-other'));await tap(rs('vg-advanced'));await tap(rs('vg-hse06'));
         await set(rs('vg-ivdw'),'12');await errorAt('vg-ivdw',/HSE06/);
         await set(rs('vg-ivdw'),'auto');
         const hse=await saveZip();
@@ -119,14 +121,14 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
     async function workflowRun(en){
         await tap(rs('vg-mesh'));await set(rs('vg-meshMode'),'manual');
         for(const n of [0,1,2])await set(rs('vg-k'+n),'4');
-        await tap(rs('vg-workflows'));await set(rs('vg-pairMode'),'berry');
+        await tap(rs('vg-other'));await tap(rs('vg-workflows'));await set(rs('vg-pairMode'),'berry');
         await errorAt('vg-berryGap',/LCALCPOL/);
         await tap(rs('vg-calculation'));await set(rs('vg-smear'),'1');await errorAt('vg-smear',/ISMEAR = 0/);
         assert.equal(await read('vg-smear'),'1','do not silently fix an incompatible occupation');
         await set(rs('vg-smear'),'0');
-        await tap(rs('vg-advanced'));await set(rs('vg-extra'),'FERWE = 1');
+        await tap(rs('vg-other'));await tap(rs('vg-advanced'));await set(rs('vg-extra'),'FERWE = 1');
         await errorAt('vg-extra',/FERWE/);await set(rs('vg-extra'),'');
-        await tap(rs('vg-workflows'));
+        await tap(rs('vg-other'));await tap(rs('vg-workflows'));
         await tap(rs('vg-berryGap'));await tap(rs('vg-berryOrder'));
         await set(rs('vg-berryReference'),'not a POSCAR');await errorAt('vg-berryReference',/POSCAR/);
         await set(rs('vg-berryReference'),'Reference Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n2\nDirect\n0 0 0\n0.26 0.25 0.25\n');
@@ -142,7 +144,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         await tap(rs('vg-outputs'));
         assert.match(await read('vg-summary','textContent'),en?/align the polarization-quantum branch/:/按极化量子对齐/);
 
-        await tap(rs('vg-workflows'));await set(rs('vg-pairMode'),'strain');
+        await tap(rs('vg-other'));await tap(rs('vg-workflows'));await set(rs('vg-pairMode'),'strain');
         await set(rs('vg-strainPercent'),'0');await errorAt('vg-strainPercent',/amplitude/);
         await set(rs('vg-strainAxis'),'xy');await set(rs('vg-strainPercent'),'0.5');
         const strain=await saveZip('strain');
@@ -154,9 +156,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         assert.ok(!strain.get('OUTCAR'),'workflow never bundles results');
         assert.deepEqual(await rowNames('generated'),[...strain.keys()]);
 
-        await set(rs('vg-job'),'nvt');await set(rs('vg-file'),'INCAR');
+        await chooseTask('vasp','nvt');await set(rs('vg-file'),'INCAR');
         assert.match(await read('vg-preview'),/^SMASS\s+= 0$/m);
-        await tap(rs('vg-workflows'));await tap(rs('vg-npt'));
+        await tap(rs('vg-other'));await tap(rs('vg-workflows'));await tap(rs('vg-npt'));
         await errorAt('vg-nptBuild',/-Dtbdyn/);await tap(rs('vg-nptBuild'));
         await tap(rs('vg-nptBulk'));await set(rs('vg-nptGamma'),'0');await errorAt('vg-nptGamma',/LANGEVIN_GAMMA/);
         await set(rs('vg-nptGamma'),'3');await set(rs('vg-nptPressure'),'0.75');
@@ -166,8 +168,23 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         assert.match(npt.get('INCAR'),/^MDALGO\s+= 3\nLANGEVIN_GAMMA\s+= 3\nLANGEVIN_GAMMA_L\s+= 1\nPMASS\s+= 1000\nPSTRESS\s+= 7\.5$/m);
         assert.doesNotMatch(npt.get('INCAR'),/^SMASS/m);
         assert.match(npt.get('CHECKLIST.txt'),/POSCAR\/POTCAR species order: Si=3/);
+        // Switching to another task must leave the NpT draft and its units intact.
+        await chooseTask('vasp','static');
+        assert.equal(await read('vg-nptPressure','offsetWidth'),0);
+        await chooseTask('vasp','nvt');await set(rs('vg-file'),'INCAR');
+        assert.equal(await read('vg-npt','checked'),true);
+        assert.equal(await read('vg-preview'),npt.get('INCAR'));
+        await tap(rs('vg-other'));await tap(rs('vg-lessons'));
+        await set(rs('ig-select'),'PSTRESS');await tap(rs('ig-locate'));await settle();
+        assert.equal(await active(),'vg-nptPressure');
+        assert.equal(await read('vg-nptPressure'),'0.75');
+        assert.equal(await read('vg-preview'),npt.get('INCAR'));
         await tap(rs('vg-npt'));assert.match(await read('vg-preview'),/^SMASS\s+= 0$/m);
-        await set(rs('vg-job'),'static');
+        await tap(rs('vg-other'));await tap(rs('vg-lessons'));
+        await set(rs('ig-select'),'PSTRESS');await tap(rs('ig-locate'));await settle();
+        assert.equal(await active(),'vg-npt');assert.equal(await read('vg-npt','checked'),false);
+        assert.doesNotMatch(await read('vg-preview'),/^PSTRESS/m);
+        await chooseTask('vasp','static');
         assert.ok((await rowNames('generated')).includes('WORKFLOW.txt'),'Static paired task saved separately');
         await tap(rs('vg-reset'));await set(rs('vg-file'),'INCAR');
         assert.ok(!(await rowNames('generated')).includes('WORKFLOW.txt'),'Reset removes pending folder inputs');
@@ -196,13 +213,13 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             assert.ok((await rowNames('required')).includes('POTCAR'));
             assert.ok(!(await rowNames('generated')).includes('POTCAR'));
             assert.doesNotMatch(defaultZip.get('INCAR'),/^KSPACING|^KGAMMA/m);
-            await tap(rs('vg-lessons'));await set(rs('ig-select'),'KPOINTS_SHIFT');await tap(rs('ig-locate'));
+            await tap(rs('vg-other'));await tap(rs('vg-lessons'));await set(rs('ig-select'),'KPOINTS_SHIFT');await tap(rs('ig-locate'));
             assert.equal(await active(),'vg-meshMode','lesson locates manual sampling when spacing is active');
             assert.equal(await cdp.eval('!!'+node(rs('vg-meshShift'))+'?.getClientRects().length'),false);
             await set(rs('vg-meshMode'),'manual');
             for(const n of [0,1,2])await set(rs('vg-k'+n),'4');
             assert.equal(await read('vg-preview'),'Regular mesh\n0\nGamma\n4 4 4\n0 0 0\n');
-            await tap(rs('vg-lessons'));await set(rs('ig-select'),'KPOINTS_SHIFT');await tap(rs('ig-locate'));
+            await tap(rs('vg-other'));await tap(rs('vg-lessons'));await set(rs('ig-select'),'KPOINTS_SHIFT');await tap(rs('ig-locate'));
             assert.equal(await active(),'vg-meshShift','lesson locates the shift toggle on a manual grid');
             const heading=dialog+' label:has('+rs('vg-meshShift')+') > span',tip=dialog+' [role=tooltip]:not([hidden])';
             await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
@@ -233,11 +250,11 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             assert.deepEqual(overflow,[]);
             await set(rs('vg-meshMode'),'spacing');assert.equal((await read('vg-preview')).split('\n').at(-2),'0 0 0');
             await set(rs('vg-meshMode'),'manual');assert.equal(await read('vg-preview'),kpoints);
-            await set(rs('vg-job'),'bands');await tap(rs('vg-mesh'));await set(rs('vg-path'),'0 0 0 ! G\n.5 0 0 ! X');
+            await chooseTask('vasp','bands');await tap(rs('vg-mesh'));await set(rs('vg-path'),'0 0 0 ! G\n.5 0 0 ! X');
             assert.match(await read('vg-preview'),/Line-mode\nReciprocal/);
             assert.doesNotMatch(await read('vg-preview'),/0\.25 -0\.5 0/);
-            await set(rs('vg-job'),'static');assert.equal(await read('vg-preview'),kpoints);
-            await tap(rs('vg-properties'));await tap(rs('vg-dfpt'));await errorAt('vg-dfpt',/LEPSILON/);await tap(rs('vg-dfpt'));
+            await chooseTask('vasp','static');assert.equal(await read('vg-preview'),kpoints);
+            await tap(rs('vg-electronic'));await tap(rs('vg-properties'));await tap(rs('vg-dfpt'));await errorAt('vg-dfpt',/LEPSILON/);await tap(rs('vg-dfpt'));
             assert.equal(await read('vg-preview'),kpoints);
             const count=await cdp.eval('fixture.wb10VaspArchives.length');
             await tap(rs('vg-save'));
@@ -274,11 +291,11 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                 en?/KPOINTS is intentionally omitted/:/KPOINTS 已故意省略/);
             assert.equal(nativeZip.get('POSCAR'),defaultZip.get('POSCAR'));
             assert.match(nativeZip.get('CHECKLIST.txt'),/KPOINTS intentionally omitted/);
-            await set(rs('vg-job'),'nve');
+            await chooseTask('vasp','nve');
             await tap(rs('vg-mesh'));
             assert.equal(await run(s=>document.querySelector(s+' option[value="native"]').disabled,rs('vg-meshMode')),true);
             assert.doesNotMatch(await read('vg-preview'),/^KSPACING|^KGAMMA/m);
-            await set(rs('vg-job'),'static');
+            await chooseTask('vasp','static');
             assert.equal(await read('vg-preview'),expectedNative);
             await tap(rs('vg-mesh'));await set(rs('vg-meshMode'),'manual');
             assert.doesNotMatch(await read('vg-preview'),/^KSPACING|^KGAMMA/m);

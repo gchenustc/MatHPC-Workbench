@@ -157,3 +157,15 @@ dialog.rs-dialog[open] {display:flex;flex-direction:column}
 .rs-case-projects .rs-project-card {padding-top:10px}
 .rs-case-projects summary {cursor:pointer;overflow-wrap:anywhere}
 .rs-case-projects .rs-project-values details>p {padding-inline-start:12px}
+
+dialog.rs-space.rs-dialog.rd-array {width:min(830px,96vw);height:min(784px,94dvh);}
+.rd-array .rs-main > * {min-width:0; flex:none; overflow-wrap:anywhere;}
+.rd-array .rs-row .rs-field {min-width:min(130px,100%); flex:1 1 140px;}
+.rd-array .rs-row input, .rd-array textarea {min-width:0; width:100%;}
+.rd-array textarea,.rd-array pre {font:13px/1.6 var(--mono,monospace); padding:10px; white-space:pre; overflow:auto; max-height:38vh;}
+.rd-array .rd-array-list {max-height:240px; overflow:auto;}
+.rd-array-list > div {display:grid;grid-template-columns:3em minmax(0,1fr) 26% 4em; gap:6px; padding:6px; border-bottom:1px solid var(--line);}
+.rd-array .rd-array-warn {color:var(--rd-warn,#a85200);}
+.rd-array summary {cursor:pointer;font-weight:var(--rd-bold);color:var(--rd-value);}
+.rd-array details[open] > summary {margin-bottom:10px;}
+.rd-array .rs-card p {margin:8px 0 0;line-height:1.6;}

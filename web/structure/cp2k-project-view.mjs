@@ -3,7 +3,7 @@ import {mountPaneTabs} from './analysis-layout.mjs';
 import {cp2kTemplates,removeCp2kTemplate,saveCp2kTemplate} from './cp2k-templates.mjs';
 import {locateCp2kDiagnostics,mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {colvarTypes,cp2kMeasure,readCp2kEditableProject} from './cp2k-workflows.mjs';
-import {cp2kChangeHunks,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCaption,indexCp2kProject,indexCp2kSchema,stageCp2kGeometry,stageCp2kParameter,stageCp2kSnippet} from './cp2k-project.mjs';
+import {cp2kChangeHunks,cp2kFileAlerts,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCaption,indexCp2kProject,indexCp2kSchema,stageCp2kGeometry,stageCp2kParameter,stageCp2kSnippet} from './cp2k-project.mjs';
 import {decimalFormatter} from './precision.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {cp2kProjectParameterGuide} from './cp2k-parameter-guide.mjs';
@@ -124,6 +124,11 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     note('已撤销上一次暂存。');
   }));
   const inspect=button('查看改动',()=>tabs.reveal(review));
+  const reviewPaths=button('核对文件名',()=>{
+    tabs.reveal(review);
+    fileChecks.querySelector('button')?.focus();
+  },'small cp2k-file-review');
+  reviewPaths.hidden=true;
   const download=button('保存项目副本 ZIP',()=>void run(async()=>{
     if (rawDirty) throw Error('请先暂存或恢复正在编辑的原文。');
     const changes=cp2kProjectChanges(original,currentFiles);
@@ -132,7 +137,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     const result=await save(name,[...currentFiles].map(([name,text])=>({name,text})));
     note(result?.cancelled ? '已取消保存。' : '已保存 '+name+'。');
   }),'primary');
-  actionBar.append(undo,inspect,download);
+  actionBar.append(reviewPaths,undo,inspect,download);
   const footer=el('footer','','cp2k-project-footer');footer.append(status,actionBar);
 
   const search=input({type:'search',placeholder:'搜关键词、区块或文件，如 EPS_SCF'});
@@ -190,10 +195,11 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   raw.append(rawControls,rawInfo,rawText,rawActions);
 
   const changes=el('div','','cp2k-project-changes');
+  const fileChecks=el('div','','cp2k-file-checks');
   const checklist=el('div','','cp2k-project-mapping');
   const acknowledgment=checkbox('已核对上面的原子引用和计算设置');
   acknowledgment.box.addEventListener('change',updateButtons);
-  review.append(changes,checklist,acknowledgment.field);
+  review.append(fileChecks,changes,checklist,acknowledgment.field);
   if (check) {
     function setupLocations(holder,expanded) {
       return {onStart(){
@@ -236,7 +242,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     if (busy || disposed) return;
     busy=true;updateButtons();
     try {await action();}
-    catch(error) {if (!disposed) note(error.message,true);}
+    catch(error) {if (!disposed) note(/^en/i.test(doc.documentElement?.lang) && error.english || error.message,true);}
     finally {if (!disposed) {busy=false;updateButtons();}}
   }
   function updateButtons() {
@@ -546,6 +552,23 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   }
   function renderReview() {
     const diff=cp2kProjectChanges(original,currentFiles);
+    const alerts=cp2kFileAlerts(index);
+    reviewPaths.hidden=!alerts.length;
+    fileChecks.replaceChildren();
+    if (alerts.length) {
+      const literal=alerts.some(a=>a.mode==='literal');
+      fileChecks.append(el('strong','核对文件名'),el('p',literal ?
+        '坐标和波函数路径请去掉外层引号。文件名后的注释请另起一行，以免找不到文件或退回原子初猜。' :
+        '晶胞文件名后的注释请另起一行，以免找不到文件。'));
+      const jump=el('div','','cp2k-project-actions');
+      for (const {row} of alerts.slice(0,12)) {
+        const link=button(row.name+':'+(row.index+1)+' · '+row.key,()=>jumpToDiagnostic(current,row.name,row.index),'small');
+        link.dataset.rdtVerbatim='';
+        jump.append(link);
+      }
+      if (alerts.length>12) jump.append(el('span','+ '+(alerts.length-12)));
+      fileChecks.append(jump);
+    }
     if (check) {
       const label=diff.length ? diff.length+' 份文件待保存 · '+diff.slice(0,5).map(change=>change.name).join('、') : '当前草稿无暂存改动。';
       checkSummary.replaceChildren(el('span',label,'cp2k-builder-subtle'),button('查看草稿差异',()=>tabs.reveal(review)));

@@ -98,6 +98,49 @@ test('LAMMPS dump reads each coordinate variant, retains stable IDs, and handles
   ]) assert.deepEqual(parseLammps(dump({ columns, rows: [row] })).getFrame(0).atoms[0].position, expected);
 });
 
+test('LAMMPS keeps exact mixed IDs, image coordinates and Fortran numbers through indexing and rereads', async () => {
+  const { parseLammps } = await api;
+  const columns = 'id element x y z ix iy iz vx vy vz fx fy fz c_value';
+  const rows = ['+0009007199254740993', '+00013', '000', '0007', '9007199254740992'].map((id, i) =>
+    [id, 'sI', '1.15D1', '-0', '.5d-2', i === 0 ? -2 : 0, 0, 0, '.4D+1', '2', '-2', i ? 'NaN' : '1D-4', 0, 3, '7d-1'].join('\t'));
+  const source = parseLammps(('ITEM: UNITS\nmetal\n' + dump({ columns, rows })).replaceAll('\n', '\r\n'));
+  const read = () => source.getFrame(0, { dumpFields: ['c_value'] }).atoms;
+  const atoms = read();
+  assert.deepEqual(atoms.map(a => a.id), [0, 7, 13, '9007199254740992', '9007199254740993']);
+  assert.deepEqual(atoms[0].position, [11.5, -0, .005]);
+  assert.deepEqual(atoms[0].unwrappedPosition, [11.5, 0, .005]);
+  assert.notEqual(atoms[0].position, atoms[0].unwrappedPosition);
+  assert.equal(atoms[0].force, undefined);
+  const last = atoms.at(-1);
+  assert.equal(last.element, 'Si');
+  assert.deepEqual(last.imageFlags, [-2, 0, 0]);
+  assert.deepEqual(last.unwrappedPosition, [-8.5, 0, .005]);
+  assert.deepEqual(last.velocity, [4, 2, -2]);
+  assert.deepEqual(last.force, [1e-4, 0, 3]);
+  assert.deepEqual(last.dumpValues, [.7]);
+  last.velocity[1] = 42;
+  assert.deepEqual(read().at(-1).velocity, [4, 2, -2]);
+});
+
+test('LAMMPS validates all frames at index time and distinguishes malformed data from an unfinished row', async () => {
+  const { parseLammps } = await api;
+  const columns = 'id x y z ix iy iz';
+  const frame = (row, box) => dump({ columns, rows: [row], box });
+  const first = frame('1 1 2 3 0 0 0');
+  for (const bad of ['0x1', 'NaN', '1_000', '1d+', '1e309']) {
+    assert.throws(() => parseLammps(first + frame('1 ' + bad + ' 2 3 0 0 0')), /Line 20: Invalid position/);
+  }
+  assert.throws(() => parseLammps(first + frame('1 1 2 3 0 0 .5')), /Line 20: Invalid image flag/);
+  assert.throws(() => parseLammps(first + frame('1 1 2 3 3 0 0', 'pp pp pp\n0 1e308\n0 12\n0 16')), /Line 20: Unwrapped position overflows/);
+  assert.throws(() => parseLammps(first + frame('   ITEM: TIMESTEP')), /Line 20: Unexpected ITEM/);
+  assert.throws(() => parseLammps(first + dump({columns, rows: ['1 0 0 0 0 0 0', '+01 1 1 1 0 0 0']})), /Line 21: Duplicate atom ID 1/);
+  const short = first + frame('1 1 2 3 0');
+  assert.throws(() => parseLammps(short), /Line 20: LAMMPS atom row has 5 columns/);
+  const partial = parseLammps(short.trimEnd());
+  assert.equal(partial.count, 1);
+  assert.match(partial.warnings.join(' '), /Incomplete trailing LAMMPS dump frame at line 11/);
+});
+
 test('LAMMPS reconstructs restricted bounding extents and general triclinic vectors', async () => {
   const { parseLammps } = await api;
   const restricted = parseLammps(dump({ box: 'xy xz yz pp fs pp\n-5 10 2\n0 14 -3\n-1 7 4' })).getFrame(0);

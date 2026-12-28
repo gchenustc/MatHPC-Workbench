@@ -1,8 +1,10 @@
 import {cp2kKinds} from './cp2k-basis.mjs';
-import {cp2kProjectionGroups,exportCp2kPair} from './cp2k-input.mjs';
+import {cp2kBasisName} from './cp2k-basis-index.mjs';
+import {cp2kCollectiveGeometry,cp2kProjectionGroups,exportCp2kPair} from './cp2k-input.mjs';
+import {cp2kMdVelocity} from './cp2k-md-velocity.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
-import {checkedCp2kPath,cp2kCollectiveText} from './cp2k-workflows.mjs';
-import {cp2kMotionOutputs,cp2kMotionPrintKeys,cp2kPrintActive,cp2kPrintLevels,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
+import {checkedCp2kPath,colvarTypes,cp2kCollectiveText,cp2kDependencies,cp2kScanCases} from './cp2k-workflows.mjs';
+import {checkCp2kOutputNames,cp2kDefaultOutputFiles,cp2kMotionOutputs,cp2kMotionPrintKeys,cp2kPrintActive,cp2kPrintLevels,cp2kPrintSource,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
 import {cross,dot,norm} from './visual/bonds.mjs';
 import {isInputTaskAxisKnown} from './input-task-wizard.mjs';
 
@@ -111,18 +113,76 @@ function restoreTuning(options,source) {
   if (options.ensemble!=='NVT') options.thermostatType='CSVR';
 }
 
+export function cp2kMotionDefaults(){
+  return {iterations:100,maxForce:4.5e-4,steps:1000,timestep:.5,ensemble:'NVT',temperature:300,pressure:1};
+}
+
+function restoreCollective(frame,source) {
+  if (!Array.isArray(source?.items) || !source.items.length ||
+      !source.items.every(item=>item && Object.hasOwn(colvarTypes,item.type)) ||
+      frame.units!=='angstrom' || frame.pbcKnown?.some(value=>value!==true) ||
+      source.geometry!==cp2kCollectiveGeometry(frame)) return [];
+  try {
+    // Apply the same atom, geometry and target checks as a new form entry.
+    cp2kCollectiveText(frame,source.items);
+  } catch {
+    // A partial import could renumber the remaining COLVAR references.
+    return [];
+  }
+  return structuredClone(source.items);
+}
+
+function poissonChoices(periodic) {
+  return periodic==='XYZ' ? ['PERIODIC'] :
+    periodic==='NONE' ? ['MT','ANALYTIC','MULTIPOLE'] : ['ANALYTIC',...(periodic.length===2 ? ['MT'] : [])];
+}
+
+const analysisReviews=['reviewPoisson','reviewKpoints','reviewPdos','reviewPdosMesh','reviewDensityCubes','reviewBand'];
+function restoreAnalysisOptions(options,previous) {
+  const {electrostatic,densityCubes,bandOutput}=previous;
+  for (const key of analysisReviews)
+    if (previous[key]) options[key]=true;
+  if (electrostatic && !options.reviewPoisson) {
+    if (electrostatic.periodic===options.periodic && poissonChoices(options.periodic).includes(electrostatic.solver))
+      options.poisson=electrostatic.solver;
+    else options.reviewPoisson=true;
+  }
+  if (previous.pdos && !options.reviewPdos && !options.reviewPdosMesh) {
+    if (!options.reviewLdos && !options.reviewKpoints && options.kpoints.every(n=>n===1) &&
+        ['9.1','2026.2'].includes(previous.pdosSyntax)) {
+      options.pdos=true;
+      options.ldosSyntax=previous.pdosSyntax;
+    } else options.reviewPdos=true;
+  }
+  if (densityCubes && !options.reviewDensityCubes) {
+    options.cube=densityCubes.cube===true;
+    options.espCube=densityCubes.espCube===true;
+    options.cubeStride=densityCubes.cubeStride;
+  }
+  if (bandOutput && !options.reviewBand) {
+    const {path,points,added}=bandOutput;
+    const supported=!options.reviewKpoints && cp2kCanSetRealSpaceCubes(options.run) && !cp2kIsHybrid(options.functional) &&
+      options.periodic && options.periodic!=='NONE' && options.solver==='diagonalization' &&
+      typeof path==='string' && path.length<=6000;
+    if (!supported) {options.reviewBand=true;return;}
+    try {parseCp2kBandPath(path,options.periodic);}
+    catch {options.reviewBand=true;return;}
+    Object.assign(options,{band:true,bandPath:path,bandPoints:points,bandMos:added});
+  }
+}
+
 export function defaultCp2kOptions(frame,project='structure',previous) {
   const known=frame.cell && (!frame.pbcKnown || frame.pbcKnown.every(Boolean));
   const periodic=known ? axisKeys.filter((_,i)=>frame.pbc?.[i]).join('') || 'NONE' : frame.cell ? '' : 'NONE';
   const options={...tuningDefaults,...realSpaceDefaults,...electronicDefaults,project:(previous?.project || project).replace(/[^\w.-]/g,'_').replace(/^[^a-z\d]+/i,'').slice(0,56) || 'structure',
     ...cp2kControlDefaults(),print:'MEDIUM',periodic,box:suggestedCp2kBox(frame),functional:'PBE',
-    kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
+    kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',extraBasisFiles:'',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
     admm:false,auxBasisFile:'BASIS_ADMM',hfxMemory:512,hfxScreen:1e-8,hfxRadius:'',hfxTable:'t_c_g.dat',
     addedMos:20,smearing:false,electronicTemperature:300,unrestricted:false,
     dispersion:false,dispersionRef:'',dispersionFile:'dftd3.dat',omitDispersionFile:false,omitDispersionRef:false,collective:[],restartFile:'',wavefunction:'',restartPositions:false,
     restartCell:false,restartVelocities:false,restartCounters:false,restartThermostat:false,restartBarostat:false,
-    optimizer:'BFGS',iterations:100,maxForce:4.5e-4,rmsForce:3e-4,maxDr:.003,rmsDr:.0015,
-    steps:1000,timestep:.5,ensemble:'NVT',temperature:300,thermostatTime:100,pressure:1,barostatTime:1000,
+    ...cp2kMotionDefaults(),optimizer:'BFGS',rmsForce:3e-4,maxDr:.003,rmsDr:.0015,
+    thermostatTime:100,barostatTime:1000,initialVelocity:'default',velocityPotim:'',
     stride:10,printForce:false,printStress:false,printTraj:true,printEnergy:true,printCell:true,
     trajectoryFormat:'inherit',printVelocity:false,
     printRestart:true,printRestartHistory:false,printIntervals:{printRestart:20,printRestartHistory:100},
@@ -136,6 +196,11 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG'],cellConstraint:cellConstraints};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
   restoreTuning(options,previous.tuning);
+  if (previous.reviewFixed) options.reviewFixed=true;
+  if (previous.reviewCollective || previous.collective) {
+    if (!previous.reviewCollective) options.collective=restoreCollective(frame,previous.collective);
+    options.reviewCollective=!options.collective.length;
+  }
   if (previous.realSpaceCubes) {
     const {mo,elf,reviewMo,reviewElf}=previous.realSpaceCubes;
     if (mo) {
@@ -188,7 +253,7 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   }
   if (previous.keepAngles!=null) options.keepAngles=previous.keepAngles;
   if (previous.outputs) restorePrintOptions(options,previous.outputs);
-  for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','auxBasisFile','admm','hfxTable'])
+  for (const key of ['basisFile','extraBasisFiles','potentialFile','solver','dispersionFile','unrestricted','smearing','auxBasisFile','admm','hfxTable'])
     if (previous[key] && !(previous.gapw && ['basisFile','potentialFile'].includes(key))) options[key]=previous[key];
   if (previous.dispersion===true && !(previous.dispersionModel!=null &&
       !choices.dispersionModel.includes(previous.dispersionModel))) options.dispersion=true;
@@ -218,6 +283,7 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   }
   const kpoints=/^MONKHORST-PACK\s+(\d+)\s+(\d+)\s+(\d+)$/i.exec(previous.kpoints ?? '');
   if (kpoints) options.kpoints=kpoints.slice(1).map(Number);
+  restoreAnalysisOptions(options,previous);
   const labels=new Set(frame.atoms.map(cp2kKindLabel));
   const originalKinds=new Map((previous.kinds ?? []).map(row=>[row[0]?.toUpperCase(),row]));
   for (const name of labels) {
@@ -250,11 +316,12 @@ function restorePrintOptions(options,outputs) {
   options.sourceOutputs=outputs;
   options.sourceRun=options.run;
   const active=block=>cp2kPrintActive(block,options.print);
+  const moving=['MD','GEO_OPT','CELL_OPT'].includes(options.run);
   if (options.run==='MD' && !outputs.motion.VELOCITIES && ['HIGH','DEBUG'].includes(options.print)) {
     options.printVelocity=true;
     options.printIntervals.printVelocity=1;
   }
-  for (const [flag,key] of cp2kMotionPrintKeys) {
+  for (const [flag,key] of moving ? cp2kMotionPrintKeys : []) {
     const block=outputs.motion[key];
     if (!block) continue;
     const step=block.each.findLast(row=>row[0].toUpperCase()===options.run)?.[1];
@@ -265,17 +332,40 @@ function restorePrintOptions(options,outputs) {
     if (step!=null || options[flag]) options.printIntervals[flag]=step==null || Number(step)===0 ? fallback : Number(step);
   }
   for (const [flag,main,key] of [['printForce','mainForce','FORCES'],['printStress','mainStress','STRESS_TENSOR']]) {
-    if (['MD','GEO_OPT','CELL_OPT'].includes(options.run)) {
+    if (moving) {
       if (active(outputs.main[key])!==options[flag]) options[main]=active(outputs.main[key]);
-    } else if (outputs.main[key]) options[flag]=active(outputs.main[key]);
+    } else {
+      // A dormant MOTION block in a single point must never enable a FORCE_EVAL print key.
+      options[flag]=outputs.main[key] ? active(outputs.main[key]) : key==='FORCES' && implicitForceTable(options);
+    }
   }
   for (const flag of ['mulliken','hirshfeld']) options[flag]=active(outputs.population[flag.toUpperCase()]);
 }
 
+function implicitForceTable(o) {
+  return o.run==='ENERGY_FORCE' && ['HIGH','DEBUG'].includes(o.print);
+}
+
+// Describe CP2K's destination, including exact names and project-dependent prefixes.
+// Apply the same token rules used by printBlock below.
+function tableDestination(source) {
+  const name=source?.rows.findLast(([key,...args])=>key.toUpperCase()==='FILENAME' &&
+    args.length===1 && !/["\x00-\x1f]/.test(args[0]))?.[1];
+  if (!name || name==='__STD_OUT__') return 'STDOUT';
+  return name.startsWith('=') && simplePrintName(name) ? name.slice(1) : 'FILENAME '+name;
+}
+
+// Quoting FILENAME can change the destination, even for a plain relative
+// directory. Keep simple path components literal and reject ambiguous exact
+// names on the first export, rather than creating an unreadable round trip.
+const simplePrintName=value=>/^=?[A-Za-z0-9_./+-]+$/.test(value) &&
+  !/(?:^=?|\/)\.{0,2}$/.test(value);
+
 // Carry over recognized PRINT metadata without copying arbitrary input lines.
 // A changed switch or interval in the form always takes precedence.
-function printBlock(key,enabled,source,o,warnings,interval) {
+function printBlock(key,enabled,source,o,warnings,exactOutputs,interval) {
   const lines=[],each=[];
+  let filename,ambiguousName=false;
   const override=key==='TRAJECTORY' && o.trajectoryFormat && o.trajectoryFormat!=='inherit';
   if (override) lines.push('FORMAT '+o.trajectoryFormat);
   let zeroInterval=false,originalInterval;
@@ -286,8 +376,21 @@ function printBlock(key,enabled,source,o,warnings,interval) {
     if (override && (o.trajectoryFormat==='PDB' ? keyword==='PRINT_ATOM_KIND' : /^CHARGE_/.test(keyword))) {
       skip();continue;
     }
-    if (keyword==='FILENAME' && values.length===1 && !/["\x00-\x1f]/.test(value)) {
-      lines.push(keyword+' '+quoted(value));
+    if (keyword==='FILENAME' && (source.quotedExactName || filename!=null || values.length!==1 ||
+      !value || /["\x00-\x1f]/.test(value) || (value.startsWith('=') && !simplePrintName(value)))) {
+      ambiguousName=true;
+      // Do not emit a reinterpreted name in an inactive block either.
+      skip();continue;
+    }
+    if (keyword==='FILENAME') {
+      filename=value;
+      // CP2K 2026.2 treats quoted print keys as an empty prefix, including
+      // __STD_OUT__. Keep simple literal basenames and exact names unquoted.
+      const literal=simplePrintName(value);
+      if (!literal) warnings.push('输出文件名含路径、空格或特殊字符，请在运行前核对 FILENAME。部分版本会忽略引号内的文件名。');
+      else if (value.replace(/^=?(?:\.\/)*/,'').includes('/'))
+        warnings.push('输出名含路径。运行前请确认输出目录已创建且可写。');
+      lines.push(keyword+' '+(literal ? value : quoted(value)));
     } else if (/^(?:ADD_LAST|COMMON_ITERATION_LEVELS|LOG_PRINT_KEY|UNIT|FORMAT|CHARGE_OCCUP|CHARGE_BETA|CHARGE_EXTENDED|PRINT_ATOM_KIND|BACKUP_COPIES|SPLIT_RESTART_FILE|NDIGITS|COMPONENTS|__CONTROL_VAL)$/.test(keyword) &&
       values.length<=1 && values.every(item=>/^[\w.+*/^-]+$/.test(item))) lines.push([keyword,...values].join(' '));
     else skip();
@@ -308,6 +411,10 @@ function printBlock(key,enabled,source,o,warnings,interval) {
   // active in this case until the user selects a positive interval.
   const originalActive=cp2kPrintActive(source,o.print,interval==null ? undefined : key);
   const active=enabled || (zeroInterval && originalActive);
+  if (active && ambiguousName)
+    throw Object.assign(Error(key+' · FILENAME 写法不明确。请在「输出」中使用默认输出名，或在原文件中只保留一个文件名，精确文件名请用不带引号的 =名称。'),
+      {code:'cp2kOutputConflict',english:key+' · Ambiguous FILENAME. Select “Use default output names” in Output or keep a single filename in the source. Use unquoted =name for an exact file.'});
+  if (active && filename?.startsWith('=')) exactOutputs.push({key,name:filename.slice(1)});
   const preserve=source && cp2kPrintLevels.includes(source.level) && originalActive===active;
   const level=preserve ? source.level : active ? 'ON' : 'OFF';
   // If a bare print section is edited, use the explicit ON switch from the
@@ -392,6 +499,10 @@ function templateFrame(frame,options) {
 // Machine-readable field and independent translations let the dialog locate
 // errors without guessing a field from a localized, sometimes reused keyword.
 const messages={
+  fixedReview:['原输入的 FIXED_ATOMS 固定约束未完整导入。请在 CP2K 项目编辑器中核对原子编号和选择条件。',
+    'Some FIXED_ATOMS constraints could not be imported. Check atom indices and selection rules in the CP2K project editor.'],
+  collectiveReview:['未导入原输入的 COLVAR / COLLECTIVE 约束。约束写法或当前结构无法确认匹配，请在 CP2K 项目编辑器中核对并保留原约束。',
+    'The original COLVAR / COLLECTIVE constraints were not imported. Their syntax or atom mapping could not be verified. Review and retain them in the CP2K project editor.'],
   dispersionMethod:['D3 色散预设只支持 PBE 或 BLYP；其他方法请在项目编辑器核对配置。',
     'The D3 preset supports PBE and BLYP only. Use the project editor for other methods.'],
   dispersionRef:['D3 参考泛函需要一个完整名称。请在项目编辑器中处理复杂表达式。','Enter a single D3 reference functional name. Use the project editor for expressions.'],
@@ -454,11 +565,27 @@ const messages={
     'There is not enough geometric vacuum on the selected axis. Verify the direction and cell; passing this check still cannot establish vacuum convergence.'],
   reviewSlabDipole:['原表面偶极修正含表单不支持的设置，请在 CP2K 项目编辑器核对原输入。',
     'The original surface dipole correction contains unsupported settings; review the source in the CP2K project editor.'],
-  ldosSyntax:['请选择 CP2K 9.1 或 2026.2 的分组态密度语法。','Choose CP2K 9.1 or 2026.2 syntax for grouped DOS.'],
+  ldosSyntax:['请选择 CP2K 9.1 或 2026.2 的投影态密度语法。','Choose CP2K 9.1 or 2026.2 syntax for projected DOS.'],
+  poissonMismatch:['所选 Poisson 求解器与周期方向不相容。请选择自动或核对周期方向。',
+    'The Poisson solver is incompatible with these periodic dimensions. Choose Automatic or check the periodic directions.'],
+  pdosMesh:['逐态 PDOS 需要 Γ 点。将 k 点设为 1 × 1 × 1，或关闭 PDOS。在 k 网格上请改用总 DOS。',
+    'State-resolved PDOS requires Γ here. Set the mesh to 1 × 1 × 1 or disable PDOS. For a k mesh, use total DOS.'],
   ldosScope:['分组 PDOS 需要 Γ 点中性闭壳层 PBE/GPW 单点对角化。请关闭展宽、外加修正和其他态密度任务。',
     'Grouped PDOS requires a neutral closed-shell Γ-point PBE/GPW single point with diagonalization. Disable smearing, additional corrections and other DOS tasks.'],
   ldosGroups:['按 COORD 顺序输入 1 起算的编号，每组一行。每组最多 128 个不同的有效编号，最多 32 组。',
     'Use one-based COORD indices, one group per line. Supply up to 32 groups of at most 128 distinct, valid indices each.'],
+  reviewPoisson:['未还原原文件的静电设置。请核对 CELL 与 POISSON 的周期方向和求解器。',
+    'The electrostatic settings could not be restored. Check the CELL and POISSON boundaries and the solver.'],
+  reviewKpoints:['原 k 点设置未完整还原。请在项目编辑器中核对采样方式、对称性和网格。',
+    'The k-point settings could not be restored in full. Check sampling, symmetry and the grid in the project editor.'],
+  reviewPdosMesh:['原文件显式使用 KPOINTS，未恢复投影。在 CP2K 2026.2 中即使写 1 × 1 × 1 也可能只有总 DOS。请用 Γ 点重新启用 PDOS，核对预览中已省略 KPOINTS。',
+    'Projections were not restored because the source includes KPOINTS. CP2K 2026.2 may write only total DOS even for explicit 1 × 1 × 1. Enable PDOS at Γ and check that the preview omits KPOINTS.'],
+  reviewPdos:['未还原原文件的 PDOS。请核对 k 点、空轨道和输出选项。',
+    'PDOS could not be restored. Check k points, unoccupied states and print options.'],
+  reviewDensityCubes:['未还原原文件的电子密度或静电势 CUBE。请核对网格间隔和输出选项。',
+    'Density or electrostatic potential CUBE output could not be restored. Check the grid strides and print options.'],
+  reviewBand:['未还原原文件的能带路径。请核对计算任务、周期方向、路径和输出选项。',
+    'The band path could not be restored. Check the task, periodic axes, path and print options.'],
   reviewLdos:['原 LDOS 的分组、坐标或采样设置需要人工核对。请在原项目中确认后再设置分组。',
     'Review the original LDOS groups, coordinates and sampling in the project before re-entering groups.'],
   totalDosScope:['总 DOS 仅用于已定义三维周期和原生 k 网格的 PBE/GPW 闭壳层对角化单点。不得与 Γ-PDOS、分子输出或未验证方法混用。',
@@ -627,7 +754,8 @@ export function buildCp2kControls(settings={}) {
     ...section('QS',['METHOD GPW']),...mgrid,...section('XC',section('XC_FUNCTIONAL PBE',[])),...section('SCF',scf)];
   const text=['! Supply a complete &SUBSYS with &CELL, &COORD and &KIND in subsystem.inc.',
     ...section('GLOBAL',['PROJECT structure','RUN_TYPE '+o.run,'PRINT_LEVEL MEDIUM']),'',
-    ...section('FORCE_EVAL',['METHOD QUICKSTEP',...section('DFT',dft),'@INCLUDE "subsystem.inc"']),''].join('\n');
+    ...section('FORCE_EVAL',['METHOD QUICKSTEP',...section('DFT',dft),'@INCLUDE "subsystem.inc"',
+      ...(o.run==='ENERGY_FORCE' ? section('PRINT',section('FORCES ON',[])) : [])]),''].join('\n');
   return {files:[{name:'input.inp',text}],warnings};
 }
 
@@ -696,10 +824,12 @@ function thermostatSection(o,warnings) {
     ...section('CSVR',['TIMECON [fs] '+number(o.thermostatTime,'恒温时间常数',.001,1000000)])]);
 }
 
-export function buildCp2kInput(frame,options,{constraintBasis}={}) {
+export function buildCp2kInput(frame,options,{constraintBasis,runFiles,isolated=false}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('请选择长度单位明确的结构。');
   const o=options, warnings=[];
   if (o.reviewTuning) warnings.push(messages.review[0]);
+  if (o.reviewFixed) warnings.push(messages.fixedReview[0]);
+  if (o.reviewCollective) warnings.push(messages.collectiveReview[0]);
   if (o.reviewDispersion) warnings.push(messages.dispersionReview[0]);
   if (o.reviewOptimization) warnings.push(messages.optimizerReview[0]);
   if (o.reviewVibration) warnings.push(messages.vibrationReview[0]);
@@ -707,7 +837,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.reviewElfCube) warnings.push(messages.reviewElfCube[0]);
   if (o.reviewMultipoles) warnings.push(messages.reviewMultipoles[0]);
   if (o.reviewMolden) warnings.push(messages.reviewMolden[0]);
-  const original=o.sourceRun===o.run ? o.sourceOutputs : undefined;
+  const original=cp2kPrintSource(o),exactOutputs=[];
   const mainForce=original ? o.mainForce ?? o.printForce : o.printForce;
   const mainStress=original ? o.mainStress ?? o.printStress : o.printStress;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(o.project)) throw Error('项目名以字母或数字开头，可使用 . _ -。');
@@ -734,6 +864,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.reviewSccs) warnings.push(messages.reviewSccs[0]);
   if (o.reviewSlabDipole) warnings.push(messages.reviewSlabDipole[0]);
   if (o.reviewLdos) warnings.push(messages.reviewLdos[0]);
+  for (const key of analysisReviews)
+    if (o[key] && !(key==='reviewPdos' && o.reviewPdosMesh)) warnings.push(messages[key][0]);
   if (o.reviewTotalDos) warnings.push(messages.reviewTotalDos[0]);
   const gapw=Boolean(o.gapw && cp2kCanSetRealSpaceCubes(o.run));
   if (gapw && (!cp2kElectronicOutputScope(o).common || o.solver!=='diagonalization' ||
@@ -741,7 +873,13 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
       o.printStress || o.mainStress || o.multipoles || o.moMolden || o.moCubes || o.elfCube || o.pdos ||
       o.cube || o.espCube || o.band || o.mulliken || o.hirshfeld))
     tuningError('gapw',messages.gapwScope);
-  if (gapw && (o.basisFile!=='BASIS_MOLOPT' || o.potentialFile!=='GTH_POTENTIALS' ||
+  const extraFiles=o.extraBasisFiles ?? '';
+  if (typeof extraFiles!=='string' || extraFiles.length>12288 || /\r(?!\n)/.test(extraFiles))
+    tuningError('extraBasisFiles',['请逐行填写基组文件路径。','Enter one basis file path per line.']);
+  const extra=[...new Set(extraFiles.split(/\r?\n/).filter(line=>line.trim()).map(line=>line.trim()))]
+    .filter(name=>name!==o.basisFile?.trim?.());
+  const customBasis=o.basisFile!=='BASIS_MOLOPT' || extra.length>0;
+  if (gapw && (customBasis || o.potentialFile!=='GTH_POTENTIALS' ||
       Object.values(o.overrides).some(row=>row && [
         'basis','potential','potentialFile','auxBasis','magnetization','u','orbital'
       ].some(key=>row[key]!=='' && row[key]!=null))))
@@ -756,9 +894,16 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   const sccsPermittivity=sccs ? tuningNumber(o,'sccsPermittivity','RELATIVE_PERMITTIVITY',1,100) : undefined;
   const cubes=realSpaceCubes(o,km);
   if (km && o.solver==='ot') throw Error('此版本的 k 点预设需要使用对角化。');
-  if (km && o.pdos) throw Error('此处的 9.1 PDOS 预设使用 Γ 点，请关闭 PDOS 或将 k 点设为 1 × 1 × 1。');
-  if (![o.basisFile,o.potentialFile,...(admm ? [o.auxBasisFile] : [])].every(s=>typeof s==='string' && s.trim() && !/["\x00-\x1f]/.test(s)))
-    throw Error('请输入有效的基组和赝势文件路径。');
+  if (km && o.pdos) tuningError('pdos',messages.pdosMesh);
+  const basisFiles=[...new Set([o.basisFile,...extra,...(admm ? [o.auxBasisFile] : [])])];
+  if (basisFiles.length>12)
+    tuningError('extraBasisFiles',['基组文件合计最多 12 个，含辅助基组。','Use up to 12 basis files, including auxiliary bases.']);
+  for (const [field,files] of [['basisFile',[o.basisFile]],['extraBasisFiles',extra],
+    ['potentialFile',[o.potentialFile]],['auxBasisFile',admm ? [o.auxBasisFile] : []]]) {
+    if (files.some(s=>typeof s!=='string' || !s.trim() || s.length>1024 || /["'!#$\x00-\x1f\x7f]/.test(s) || /^\s*@/.test(s)))
+      tuningError(field,['请输入有效的基组和赝势文件路径。','Enter valid paths to the basis and potential files.']);
+  }
+  if (customBasis) warnings.push('已引用其他基组库。请在目标机器上准备数据文件，并核对每个 KIND 的基组名称和赝势。');
   const geometry=templateFrame(frame,o);
   const doDimer=o.dimer && o.run==='GEO_OPT';
   if (doDimer && (o.functional!=='PBE' || !cp2kElectronicOutputScope({...o,run:'ENERGY'}).common ||
@@ -771,12 +916,12 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (doTddfpt && (!cp2kElectronicOutputScope(o).common || o.solver!=='diagonalization' || o.functional!=='PBE' ||
       gapw || sccs || o.slabDipole || o.totalDos || o.restartFile || o.wavefunction || o.dispersion ||
       o.multipoles || o.moMolden || o.moCubes || o.elfCube || o.cube || o.espCube || o.pdos || o.band ||
-      o.basisFile!=='BASIS_MOLOPT' || o.potentialFile!=='GTH_POTENTIALS'))
+      customBasis || o.potentialFile!=='GTH_POTENTIALS'))
     tuningError('tddfpt',messages.tdScope);
   const tddfpt=doTddfpt ? {states:tuningNumber(o,'tddfptStates','NSTATES',1,6,true)} : undefined;
   const doBsse=o.run==='BSSE';
   if (doBsse && (!o.bsseNeutral || !cp2kElectronicOutputScope({...o,run:'ENERGY'}).common ||
-      o.functional!=='PBE' || o.solver!=='diagonalization' || o.basisFile!=='BASIS_MOLOPT' ||
+      o.functional!=='PBE' || o.solver!=='diagonalization' || customBasis ||
       o.potentialFile!=='GTH_POTENTIALS' || o.restartFile || o.wavefunction || o.printForce || o.printStress ||
       o.mainForce || o.mainStress || o.dispersion || o.collective?.length ||
       geometry.atoms.some(atom=>atom.movable?.some(flag=>flag===false)) ||
@@ -822,7 +967,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (gapw && !Object.hasOwn(allElectronZ,kind.element)) tuningError('gapw',messages.gapwScope);
     const potential=gapw ? 'ALL' : entry.potential || library.potential;
     const basis=gapw ? 'DZVP-ALL-PADE' : entry.basis || library.preferred;
-    if (![potential,basis].every(name=>typeof name==='string' && validToken.test(name))) throw Error('请给 '+kind.name+' 选择或填写基组与赝势。');
+    if (typeof potential!=='string' || !validToken.test(potential) || typeof basis!=='string' || !cp2kBasisName.test(basis))
+      throw Error('请给 '+kind.name+' 选择或填写基组与赝势。');
     const family=/^GTH-(PBE|BLYP|PADE)(?:-q\d+)?$/i.exec(potential)?.[1];
     if (family && family.toUpperCase()!==(hybrid ? 'PBE' : o.functional)) throw Error(kind.name+' 的 GTH 赝势与所选泛函不一致。');
     const q=potential.match(/-q(\d+)$/i)?.[1], bq=basis.match(/-q(\d+)$/i)?.[1];
@@ -840,7 +986,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     }
     if (admm) {
       const auxiliary=entry.auxBasis;
-      if (!auxiliary || !validToken.test(auxiliary)) throw Error('请为 '+kind.name+' 填写 ADMM 辅助基组。');
+      if (typeof auxiliary!=='string' || !cp2kBasisName.test(auxiliary)) throw Error('请为 '+kind.name+' 填写 ADMM 辅助基组。');
       const aq=auxiliary.match(/-q(\d+)$/i)?.[1];
       if (q && aq && +q!==+aq) throw Error(kind.name+' 的 ADMM 辅助基组和赝势价电子数不一致。');
       kindBody.push('BASIS_SET AUX_FIT '+auxiliary);
@@ -886,8 +1032,9 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
       o.solver!=='diagonalization' || o.smearing || o.unrestricted || initialSpin || o.band ||
       o.charge==='' || +o.charge!==0 || +o.multiplicity!==1))
     tuningError('ldos',messages.ldosScope);
-  if (grouped && !['9.1','2026.2'].includes(o.ldosSyntax)) tuningError('ldosSyntax',messages.ldosSyntax);
-  const ldos=grouped ? {syntax:o.ldosSyntax,groups:cp2kProjectionGroups(o.ldosGroups,geometry.atoms.length),components:Boolean(o.ldosComponents)} : undefined;
+  const pdosSyntax=o.pdos || grouped ? o.ldosSyntax ?? '9.1' : undefined;
+  if (pdosSyntax!==undefined && !['9.1','2026.2'].includes(pdosSyntax)) tuningError('ldosSyntax',messages.ldosSyntax);
+  const ldos=grouped ? {syntax:pdosSyntax,groups:cp2kProjectionGroups(o.ldosGroups,geometry.atoms.length),components:Boolean(o.ldosComponents)} : undefined;
   if (ldos && !ldos.groups) tuningError('ldosGroups',messages.ldosGroups);
   if (totalDos && initialSpin) tuningError('totalDos',messages.totalDosScope);
   if (tddfpt && (initialSpin || !electronsKnown || appliedKinds.some(kind=>{
@@ -900,9 +1047,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   const {wavefunction,scf,qs,mgrid}=controlSections(o,warnings,cubes);
   const poisson=o.poisson && o.poisson!=='AUTO' ? o.poisson :
     o.periodic==='XYZ' ? 'PERIODIC' : o.periodic==='NONE' ? 'MT' : 'ANALYTIC';
-  const validPoisson=o.periodic==='XYZ' ? ['PERIODIC'] :
-    o.periodic==='NONE' ? ['MT','ANALYTIC','MULTIPOLE'] : ['ANALYTIC',...(o.periodic.length===2 ? ['MT'] : [])];
-  if (!validPoisson.includes(poisson)) throw Error('所选 Poisson 求解器与周期方向不相容。');
+  if (!poissonChoices(o.periodic).includes(poisson)) tuningError('poisson',messages.poissonMismatch);
   if (poisson==='MT' && axisKeys.some((axis,i)=>{
     if (o.periodic.includes(axis)) return false;
     let lo=Infinity,hi=-Infinity;
@@ -942,7 +1087,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     }
     xc.push(...section('VDW_POTENTIAL',['POTENTIAL_TYPE PAIR_POTENTIAL',...section('PAIR_POTENTIAL',terms)]));
   }
-  const dft=[...new Set([gapw ? 'ALL_BASIS_SETS' : o.basisFile,...(admm ? [o.auxBasisFile] : [])].map(name=>'BASIS_SET_FILE_NAME '+quoted(name.trim()))),
+  const dft=[...new Set((gapw ? ['ALL_BASIS_SETS'] : basisFiles).map(name=>'BASIS_SET_FILE_NAME '+quoted(name.trim()))),
     'POTENTIAL_FILE_NAME '+quoted(gapw ? 'POTENTIAL' : o.potentialFile.trim()),
     'CHARGE '+charge,'MULTIPLICITY '+multiplicity,...(multiplicity>1 || o.unrestricted || initialSpin ? ['UKS TRUE'] : []),
     ...(wavefunction ? ['WFN_RESTART_FILE_NAME '+wavefunction] : []),
@@ -969,11 +1114,11 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     'GTO_KIND SPHERICAL','NDIGITS '+moMolden.digits]));
   for (const flag of ['mulliken','hirshfeld']) {
     const name=flag.toUpperCase(), source=original?.population[name];
-    if (o[flag] || source) printDFT.push(...printBlock(name,o[flag],source,o,warnings));
+    if (o[flag] || source) printDFT.push(...printBlock(name,o[flag],source,o,warnings,exactOutputs));
   }
   if (totalDos) printDFT.push(...section('DOS ON',['DELTA_E '+totalDos.delta,'FILENAME DOS']));
   if (o.pdos || ldos) {
-    const unified=ldos?.syntax==='2026.2';
+    const unified=pdosSyntax==='2026.2';
     printDFT.push(...section(unified ? 'DOS ON' : 'PDOS ON',['NLUMO '+(o.solver==='ot' ? 0 : -1),
       ...(unified ? section('PDOS',[]) : []),
       ...(ldos?.groups ?? []).flatMap(group=>section('LDOS',['LIST '+group.join(' '),...(ldos.components ? ['COMPONENTS TRUE'] : [])]))]));
@@ -999,11 +1144,13 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
         'SPECIAL_POINT '+from.join(' '),'SPECIAL_POINT '+to.join(' ')]))]));
   }
   if (printDFT.length) dft.push(...section('PRINT',printDFT));
+  const initial=cp2kMdVelocity(frame,o);
   const pair=exportCp2kPair({...geometry,atoms:geometry.atoms.map(({force,moment,...atom})=>atom)},{
     precision:number(o.precision,'坐标小数位数',0,16,true),constraintBasis});
   const fragment=file=>file.text.trimEnd().split('\n').filter(line=>!line.startsWith('!'));
   const collective=cp2kCollectiveText(geometry,o.collective ?? []);
   const geometryLines=fragment(pair.files[0]);
+  if (initial) geometryLines.push(...section('VELOCITY',initial.rows));
   const tdProperty=tddfpt ? section('PROPERTIES',section('TDDFPT',[
     'NSTATES '+tddfpt.states,'MAX_ITER 100','CONVERGENCE [eV] 0.00001','RKS_TRIPLETS FALSE',
     ...section('XC',['2ND_DERIV_ANALYTICAL TRUE',...section('XC_FUNCTIONAL PBE',[])])])) : [];
@@ -1018,9 +1165,9 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (hybrid && stress) throw Error('杂化单点预设不生成解析应力。请在项目编辑器核对所需方法。');
   if (stress && o.periodic!=='XYZ') throw Error('本生成器的解析应力选项用于三维周期体系。');
   if (stress) forceEval.splice(1,0,'STRESS_TENSOR ANALYTICAL');
-  if (mainForce || mainStress || original?.main.FORCES || original?.main.STRESS_TENSOR) forceEval.push(...section('PRINT',[
-    ...printBlock('FORCES',mainForce,original?.main.FORCES,o,warnings),
-    ...printBlock('STRESS_TENSOR',mainStress,original?.main.STRESS_TENSOR,o,warnings)]));
+  if (mainForce || mainStress || original?.main.FORCES || original?.main.STRESS_TENSOR || implicitForceTable(o)) forceEval.push(...section('PRINT',[
+    ...printBlock('FORCES',mainForce,original?.main.FORCES,o,warnings,exactOutputs),
+    ...printBlock('STRESS_TENSOR',mainStress,original?.main.STRESS_TENSOR,o,warnings,exactOutputs)]));
   const result=['! MatHPC Workbench | CP2K 9.1 Quickstep',...section('GLOBAL',['PROJECT '+o.project,'RUN_TYPE '+o.run,'PRINT_LEVEL '+o.print]),
     '',...section('FORCE_EVAL',forceEval)];
   const motion=[],fixed=fragment(pair.files[1]);
@@ -1052,7 +1199,10 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   }
   const outputSchedule=cp2kMotionOutputs(o);
   if (moving) {
-    const print=({key,enabled,interval})=>printBlock(key,enabled,original?.motion[key],o,warnings,interval);
+    const print=({key,enabled,interval})=>{
+      const source=original?.motion[key];
+      return printBlock(key,enabled,source,o,warnings,exactOutputs,interval);
+    };
     const motionPrint=outputSchedule.filter(row=>row.key!=='ENERGY' && !row.implicit).flatMap(print);
     if (o.run==='MD') {
       const md=['ENSEMBLE '+o.ensemble,'STEPS '+number(o.steps,'MD 步数',1,100000000,true),
@@ -1106,13 +1256,38 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     '当前任务只计算电子结构，固定标记会在选择几何优化或 MD 后写入。');
   if (!frame.cell) warnings.push('已为无晶胞结构生成盒子并将其居中，请核对真空尺寸。');
   if (o.print==='SILENT') warnings.push('SILENT 会省略常用主日志摘要，后续分析可关联独立输出文件。');
-  if (o.run==='ENERGY' && o.printForce) warnings.push('静态力需要选择单点能量与力（ENERGY_FORCE）。');
+  if (o.run==='ENERGY' && o.printForce) warnings.push('单点计算中勾选「计算原子受力」后才能输出原子力。');
   if (motion.length) result.push('',...section('MOTION',motion));
-  return {text:result.join('\n')+'\n',frame:geometry,kinds:appliedKinds,warnings:[...new Set(warnings)],solver:poisson,
+  const text=result.join('\n')+'\n';
+  if (exactOutputs.length) {
+    const reserved=[...(runFiles ?? [o.project+'.inp']),...cp2kDependencies(text).map(dep=>dep.value),
+      ...cp2kDefaultOutputFiles(o.project,outputSchedule)];
+    checkCp2kOutputNames(exactOutputs,reserved,{isolated});
+  }
+  return {text,frame:geometry,kinds:appliedKinds,warnings:[...new Set(warnings)],solver:poisson,
+    ...(exactOutputs.length && {exactOutputs}),...(pdosSyntax && {pdosSyntax}),
+    forceTable:mainForce && o.run!=='ENERGY' ? tableDestination(original?.main.FORCES) : null,
+    stressTable:mainStress && o.run!=='ENERGY' ? tableDestination(original?.main.STRESS_TENSOR) : null,
+    ...(initial && {initialVelocity:{unit:initial.unit,count:initial.rows.length,maximum:initial.maximum,potim:initial.potim}}),
     outputSchedule,realSpaceCubes:cubes,electronicOutputs,method:gapw ? 'GAPW' : 'GPW',
     sccs:sccs ? {permittivity:sccsPermittivity} : undefined,slabDipole,totalDos,ldos,dimer,tddfpt,bsse,mainForce,mainStress,restartReview,fragments:[
       {name:'method.inc',lines:dft,indent:4},{name:'structure.inc',lines:geometryLines,indent:4},
       ...(constraints.length ? [{name:'constraints.inc',lines:constraints,indent:4}] : [])
     ],
     electrons:electronsKnown ? electrons-charge : undefined};
+}
+
+export function buildCp2kScanFiles(frame,options,scan,{constraintBasis}={}) {
+  const cases=cp2kScanCases(options,scan), files=[], encoder=new TextEncoder();
+  let size=0;
+  for (const row of cases) {
+    const runFiles=[row.input,row.output].map(path=>path.slice(row.id.length+1));
+    const {text}=buildCp2kInput(frame,{...options,...row},{constraintBasis,runFiles,isolated:true});
+    size+=encoder.encode(text).length;
+    if (size>60*1024*1024) throw Error('扫描项目超过 60 MiB，请缩小扫描范围。');
+    files.push({name:row.input,text});
+  }
+  files.push({name:'scan.json',text:JSON.stringify({format:'RemoteDrive-Term CP2K scan v1',cases},null,2)+'\n'},
+    {name:'README.txt',text:'在各算例目录运行：cp2k.ssmp -i input.inp -o cp2k.out\n所有配套文件按各算例工作目录解析。完成后在 CP2K 计算分析中加载 scan.json。\n'});
+  return files;
 }

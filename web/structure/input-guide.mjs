@@ -582,7 +582,11 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     diff.tabIndex=0;diff.setAttribute('role','region');
     finderBar.append(backMatch,nextMatch,resetMatch);search.append(find,finderBar,findInfo);
     selectors.append(filter,files);bar.append(pin,compare,compareAB,clear);pages.append(prev,pageInfo,next);
-    panel.append(bases,bar,direction,status,selectors,summary,search,diff,context,pages);
+    const strip=make('div','','ig-snapshot-strip');
+    strip.append(bases,bar);
+    panel.append(strip,direction,status,selectors,summary,search,diff,context,pages);
+    win.rdtReading?.bind(pin,()=>tr('在当前窗口保留一份输入文件。修改参数后可比较文件与行差异。',
+        'Keep this input in the current window. After editing, compare files and changed lines.'));
     const pageSize=60;
     // At rest: at most two complete baselines and one current generated preview
     // (3 × 16 files / 2 million UTF-16 units). Only one file has derived rows.
@@ -836,6 +840,7 @@ export function mountInputSnapshot({parent,engine,signal,english}){
             changed:tr('有差异的文件：','Files with differences: ')+changed.length+' / '+(report?.length??0)
         };
         status.textContent=notices[state];
+        status.hidden=Boolean(win.rdtReading)&&state==='ready';
         const name=listFiles(translation?last:restoreFile);
         if(translation&&name===(last??'')){describeFile();showMatchStatus();showRows({keepScroll:true});}
         else loadFile(name);

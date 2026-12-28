@@ -121,3 +121,19 @@ dialog.result-review {width:min(850px,94vw);max-width:none;max-height:90vh;overf
   padding:6px 8px; border-bottom:1px solid var(--line); text-align:start; vertical-align:top;
 }
 .output-check-table th {background:var(--rdt-secondary,var(--soft)); font-weight:600}
+
+/* Keep headings and evidence distinct from the original log/trajectory text. */
+.output-check-panel .output-check-value,
+.electronic-dos-grid .output-check-value {font-weight:var(--rd-bold,680);color:var(--rd-value)}
+.output-check-panel .output-check-item[data-attention=true] .output-check-value,
+.electronic-dos-grid .output-check-item:not([data-coverage=full]) > .output-check-value {color:var(--rd-caution)}
+.output-check-panel .output-check-head > :is(h3,strong),
+.vout-panel > summary,.vout-field > span:first-child {font-weight:var(--rd-bold,680)}
+.vout-readings dd,.vout-reading {font-variant-numeric:tabular-nums}
+.output-check-panel .output-check-warning,.electronic-dos-grid .output-check-warning {
+  font-weight:var(--rd-medium,570);color:var(--rd-caution);
+}
+.cp2k-speed-reading {display:grid;min-width:0;gap:6px;overflow-wrap:anywhere}
+.cp2k-speed-reading .output-check-item,.cp2k-velocity-cadence .output-check-item {grid-template-rows:1fr auto}
+.cp2k-speed-reading .output-check-value {font-size:.94rem}
+.cp2k-velocity-cadence .output-check-note:empty {display:none}

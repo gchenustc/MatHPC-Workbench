@@ -1,8 +1,11 @@
+import {createDistanceKernel,motionBatch,tryDistanceKernel} from './trajectory-kernel.mjs';
 import {knownPeriodicAxes, nearestImageSolver, sub} from './visual/bonds.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {makeLagAccumulator} from './msd-fft.mjs';
 import {lammpsClock} from './lammps-timeline.mjs';
-import {continuityPlan} from './trajectory-continuity.mjs';
+import {continuityPlan,indexExplicitAtoms} from './trajectory-continuity.mjs';
+import {clockInterval,scaledTime} from './trajectory-clock.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 export const MSD_DIRECTIONS = Object.freeze({total:'总 MSD', x:'X', y:'Y', z:'Z'});
@@ -87,7 +90,7 @@ function channelsFor(frame, settings, length, drift) {
 }
 
 /** MSD relative to one reference frame, accumulated in Cartesian laboratory coordinates. */
-export async function computeMsd(source, settings, {signal, progress} = {}) {
+export async function computeMsd(source, settings, {signal, progress, loadKernel=createDistanceKernel} = {}) {
     const {start,end,dt,stepsPerFrame} = settings;
     const drift = settings.drift ?? 'none';
     const averageOrigins = settings.averageOrigins === true;
@@ -105,37 +108,45 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
         throw new Error('请至少选择一种 MSD 分组和方向。');
     }
     signal?.throwIfAborted();
-    const reference = await source.getFrame(start);
+    const reference = await scanInput(signal,()=>source.getFrame(start));
     signal?.throwIfAborted();
     const lammps = reference.lammps === true || source.format === 'lammps-dump';
     if (!lammps && (settings.types?.length || settings.molecules?.length || settings.groups.some(key=>['type','molecule'].includes(key))))
         throw new Error('类型和分子分组需要带对应原子属性的 LAMMPS 轨迹。');
-    const segments=lammps ? await source.getLammpsSegments?.() : undefined;
+    const segments=lammps ? await scanInput(signal,()=>source.getLammpsSegments?.()) : undefined;
+    signal?.throwIfAborted();
     if (segments && !segments.some(run=>run.start<=start && end<=run.end)) {
         throw new Error('请选择同一 LAMMPS 轨迹段内的帧。续算前后的位移分别计算。');
     }
     const continuity=continuityPlan({start,end,segments});
-    continuity.requireContinuous(reference,start);
+    const firstStamp=continuity.requireContinuous(reference,start);
     const auto = settings.timeBasis==='auto', logOnly=settings.timeBasis==='log';
+    // Pick a single clock for the selected interval. A frame without a
+    // timestamp is a hole, even if the parser can supply its step number.
+    const autoFs=auto && !lammps;
+    const fileClock=autoFs && Number.isFinite(firstStamp.fs)
+        ? {origin:firstStamp.origin,startFs:firstStamp.fs} : null;
     const nativeTime=lammps && auto && Number.isFinite(reference.time);
     const useLog=(logOnly || lammps && auto && !nativeTime) && Number.isFinite(reference.lammpsLogTime);
     if (logOnly && !useLog) throw new Error('所选起始帧没有已核对的日志时间。');
     const timeStyle=nativeTime ? reference.sourceUnits ?? reference.lammpsTimeUnits ?? settings.lammpsTimeStyle : useLog ? reference.lammpsLogUnits : undefined;
     const clock=nativeTime || useLog ? lammpsClock(timeStyle) : null;
     if ((nativeTime || useLog) && !clock) throw new Error('请先确认 LAMMPS 时间的单位制。');
-    if (!clock && (!Number.isFinite(dt) || dt <= 0 || lammps && settings.defaultDt)) {
+    const manual=!clock && !fileClock;
+    if (manual && (!Number.isFinite(dt) || dt <= 0 || lammps && settings.defaultDt)) {
         throw new Error(lammps ? '轨迹缺少已核对的时间。若确认步长恒定，请填写实际步长。' : '时间步长须为正数。');
     }
-    const withSteps=!clock && settings.timeBasis!=='frames' && Number.isSafeInteger(reference.step);
+    const withSteps=manual && settings.timeBasis!=='frames' && Number.isSafeInteger(reference.step);
     if (settings.timeBasis==='steps' && !withSteps) throw new Error('所选起始帧没有可靠步号。');
     const timeOf=frame=>nativeTime ? frame.time : frame.lammpsLogTime;
     const timeOrigin=clock ? timeOf(reference) : null;
     const timeUnit=clock?.unit ?? 'fs';
-    const timeSource=nativeTime ? 'dump' : useLog ? 'log' : withSteps ? 'step' : 'frames';
+    const timeSource=fileClock ? fileClock.origin.toLowerCase() : nativeTime ? 'dump' : useLog ? 'log' : withSteps ? 'step' : 'frames';
     const hasIds = reference.explicitIds === true;
     if (!hasIds && source.format !== 'xdatcar' && !settings.assumeOrder) {
         throw new Error('轨迹缺少显式原子 ID。若确认各帧的原子顺序一致，请勾选后再计算。');
     }
+    if (hasIds) indexExplicitAtoms(reference,start+1);
     const {tracked,groups,channels,selection,selectedAtoms} = channelsFor(reference,settings,length,drift);
     if (averageOrigins && (length*selectedAtoms.length > 9_000_000 ||
         length*selectedAtoms.length*Math.ceil(Math.log2(2*length)) > 150_000_000))
@@ -146,6 +157,10 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     const axes = positions === 'mic' ? periodicAxes(reference) : [];
     const periodic = axes.some(Boolean);
     const nearest = periodic ? nearestImageSolver(reference.cell,axes) : null;
+    const steps=tracked.length*(length-1);
+    const useImages=nearest && tracked.length>=64 && steps>=512;
+    const kernel=useImages && loadKernel ? await tryDistanceKernel(loadKernel,signal) : null;
+    const batch=useImages ? motionBatch(kernel,reference.cell,axes) : null;
     const times = new Float64Array(length);
     const coord = (atom,frame) => {
         const point = positions === 'unwrapped' && frame.coordinateKind === 'image' ? atom.unwrappedPosition : atom.position;
@@ -169,10 +184,10 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     let yieldAt = performance.now()+25;
     for (let row=1; row<length; row++) {
         signal?.throwIfAborted();
-        const frame = await source.getFrame(start+row);
+        const frame = await scanInput(signal,()=>source.getFrame(start+row));
         signal?.throwIfAborted();
         const number = start+row+1;
-        continuity.requireContinuous(frame,start+row);
+        const stamp=continuity.requireContinuous(frame,start+row);
         if (frame.units !== reference.units || (frame.units !== 'angstrom' && frame.sourceUnits !== reference.sourceUnits)) {
             throw new Error(`第 ${number} 帧的长度单位发生变化。`);
         }
@@ -184,11 +199,17 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
             periodic && !sameCell(reference.cell,frame.cell))) {
             throw new Error(`第 ${number} 帧的周期边界或晶胞发生变化。变胞轨迹请使用解缠坐标或同时输出 ix/iy/iz。`);
         }
-        if (clock) {
+        if (autoFs && !fileClock && Number.isFinite(stamp.fs))
+            throw new Error('第 '+(start+1)+' 帧缺少记录时间。请调整起始帧，或按步号或帧间隔计时。');
+        if (fileClock) {
+            if (!Number.isFinite(stamp.fs) || stamp.origin!==fileClock.origin)
+                throw new Error('第 '+number+' 帧缺少同一来源的记录时间。请分段计算，或按步号或帧间隔计时。');
+            times[row]=clockInterval(fileClock.startFs,stamp.fs);
+        } else if (clock) {
             const units=nativeTime ? frame.sourceUnits ?? frame.lammpsTimeUnits ?? settings.lammpsTimeStyle : frame.lammpsLogUnits;
             const value=timeOf(frame);
             if (units!==timeStyle || !Number.isFinite(value)) throw new Error(`第 ${number} 帧缺少同一单位制下已核对的时间。`);
-            times[row]=(value-timeOrigin)*clock.factor;
+            times[row]=scaledTime(clockInterval(timeOrigin,value),clock.factor);
         } else if (withSteps) {
             if (!Number.isSafeInteger(frame.step) || frame.step <= lastStep) {
                 throw new Error(`第 ${number} 帧缺少递增的步号。若各帧间隔相同，可改用“按帧间隔”。`);
@@ -197,12 +218,13 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
             lastStep = frame.step;
         } else times[row] = row*stepsPerFrame*dt;
         if (!Number.isFinite(times[row]) || times[row] <= times[row-1]) throw new Error('时间未严格递增或超过可表示范围。');
-        const byId = hasIds ? new Map(frame.atoms.map(atom => [String(atom.id),atom])) : null;
-        if (byId && byId.size !== frame.atoms.length) throw new Error(`第 ${number} 帧含有重复原子 ID。`);
+        const byId = hasIds ? indexExplicitAtoms(frame,number) : null;
         for (const group of groups.values()) group.sum = [0,0,0];
         const translation = [0,0,0];
-        for (const atom of tracked) {
-            const current = hasIds ? byId.get(atom.id) : frame.atoms[atom.index];
+        const lookup=atom=>hasIds ? byId.get(atom.id) : frame.atoms[atom.index];
+        let first=0,next=0;
+        for (let i=0; i<tracked.length; i++) {
+            const atom=tracked[i],current=lookup(atom);
             if (!current || (current.element || 'X') !== atom.element) throw new Error(`第 ${number} 帧的原子 ${atom.id} 缺失或元素改变。`);
             if (atom.checkType && lammpsAtomGroup(current,'type')!==atom.type ||
                 atom.checkMolecule && lammpsAtomGroup(current,'molecule')!==atom.molecule)
@@ -211,9 +233,16 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
                 throw new Error(`第 ${number} 帧的原子 ${atom.id} 质量发生变化。`);
             const point = coord(current,frame);
             if (nearest) {
-                const image = nearest(sub(point,atom.previous));
-                if (!image) throw new Error(`第 ${number} 帧无法可靠确定原子 ${atom.id} 的最小镜像。`);
-                atom.displacement = atom.displacement.map((value,k) => value+image.delta[k]);
+                if (batch && i===next) {
+                    signal?.throwIfAborted();
+                    first=i;
+                    next=Math.min(tracked.length,first+batch.capacity);
+                    batch.prepare(tracked,lookup,first,next);
+                }
+                const delta=sub(point,atom.previous);
+                const step=batch?.step(delta,i-first) ?? nearest(delta)?.delta;
+                if (!step) throw new Error(`第 ${number} 帧无法可靠确定原子 ${atom.id} 的最小镜像。`);
+                for (let k=0;k<3;k++) atom.displacement[k]+=step[k];
                 atom.previous = point;
             } else atom.displacement = sub(point,atom.initial);
             if (drift !== 'none') {
@@ -238,14 +267,24 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
         // Yield to the worker message queue even for an in-memory trajectory.
         if (performance.now() >= yieldAt) { await PAUSE(); yieldAt = performance.now()+25; }
     }
+    let fft;
     if (averageOrigins) {
         const frameTime = times[1];
         if (times.some((time,i) => Math.abs(time/frameTime-i) > 1e-8*Math.max(1,i)))
             throw new Error('多时间起点平均需要等间隔帧；变步长轨迹可使用单一参考帧。');
         for (const channel of channels) channel.values.fill(0);
-        const accumulate = length >= 96 ? makeLagAccumulator(length) : undefined;
-        const moved = new Float64Array(length);
         const axes = settings.directions.includes('total') ? [0,1,2] : [...new Set(settings.directions.map(d=>'xyz'.indexOf(d)))];
+        const count=axes.length*selectedAtoms.length;
+        // Reuse the private instance only after the last periodic displacement.
+        // At most 4096 frames fit after zero padding. Skip startup for small jobs.
+        const useFft=length>=96 && length<=4096 && length*count>=8192;
+        let fftKernel;
+        if (useFft && loadKernel) {
+            fftKernel=useImages ? kernel : await tryDistanceKernel(loadKernel,signal);
+            if (fftKernel) fft={accelerated:0,total:count};
+        }
+        const accumulate = length >= 96 ? makeLagAccumulator(length,{kernel:fftKernel,metrics:fft}) : undefined;
+        const moved = new Float64Array(length);
         for (const [number,atom] of selectedAtoms.entries()) {
             signal?.throwIfAborted();
             const history = atom.history;
@@ -268,7 +307,9 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     }
     signal?.throwIfAborted();
     const unit = reference.units === 'angstrom' ? 'Å²' : reference.sourceUnits==='lj' ? 'σ²' : `${reference.sourceUnits || '原始长度单位'}²`;
-    return {times,channels,selection,unit,start,end,dt,stepsPerFrame,withSteps,timeSource,timeStyle,timeUnit,defaultDt:!clock && Boolean(settings.defaultDt),drift,averageOrigins,
+    return {times,channels,selection,unit,start,end,dt,stepsPerFrame,withSteps,timeSource,timeStyle,timeUnit,fileClock,defaultDt:manual && Boolean(settings.defaultDt),drift,averageOrigins,
+        ...(fft?.accelerated ? {fft} : {}),
+        ...(batch ? {images:{classified:batch.classified,total:steps}} : {}),
         positions:periodic ? 'mic' : positions === 'mic' ? 'raw' : positions};
 }
 
@@ -394,9 +435,9 @@ export function msdData(result, selected, fit) {
     const channels = result.channels.filter(c => selected.has(c.key));
     if (!channels.length) throw new Error('请勾选要导出的曲线。');
     const timeUnit=result.timeUnit ?? 'fs';
-    const time = result.timeSource==='dump' ? 'LAMMPS dump ITEM: TIME' : result.timeSource==='log' ? 'verified LAMMPS thermo Time'
+    const time = result.fileClock ? result.fileClock.origin : result.timeSource==='dump' ? 'LAMMPS dump ITEM: TIME' : result.timeSource==='log' ? 'verified LAMMPS thermo Time'
         : result.withSteps ? 'file steps' : `frame interval ${result.stepsPerFrame} steps`;
-    const clock=result.timeStyle ? `unit style: ${result.timeStyle}; displayed time: ${timeUnit}`
+    const clock=result.fileClock ? `elapsed time from ${result.fileClock.startFs} fs` : result.timeStyle ? `unit style: ${result.timeStyle}; displayed time: ${timeUnit}`
         : `dt = ${result.dt} fs/step${result.defaultDt ? ' (default)' : ''}`;
     const rows = [`# MSD relative to frame ${result.start+1}; length squared: ${result.unit}`,
         `# ${clock}; time source: ${time}; coordinate mode: ${result.positions}; system drift: ${result.drift ?? 'none'}`,

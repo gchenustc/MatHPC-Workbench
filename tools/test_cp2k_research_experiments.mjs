@@ -24,6 +24,32 @@ test('11 · constrained trials respect incompatible sampling, reuse successes an
   for(const o of [{disk:3},{threads:0},{memory:8192},{total:0},{seconds:181}])assert.throws(()=>e.budget(o));
   await assert.rejects(e.seriesRun({...env,config:{mode:'remote'}},candidates,{}));
 });
+test('solver trial ranking separates missing evidence from an actual threshold violation',async()=>{
+  const {cp2kRecord}=await import('./cp2k-research-cases.mjs');
+  const f=frameOf(await input(water)),log=cp2kRecord(f,{id:'WBPROBE'});
+  const row=(id,seconds,body=log,state='success')=>({id,result:{state,seconds,log:body,energies:[-1],iterations:[7]}});
+  const first=row('first',2),second=row('second',1);
+  const good=e.benchmark([first,second]);
+  assert.ok(good.allAgree);assert.equal(good.best.id,'second');assert.equal(good.status,'agree');
+  const bad=row('unrelated',.5,log,'mismatch');
+  for(const list of [[],[first],[bad],[first,bad]]){
+    const r=e.benchmark(list);
+    assert.equal(r.status,'insufficient');assert.equal(r.allAgree,false);assert.equal(r.best,null);
+  }
+  for(const [body,status] of [
+    [log.replace('MODULE QUICKSTEP','MISSING'),'structure'],
+    [log.replace('FORCES| Sum','MISSING'),'forces'],
+    [log.replace('E [hartree] -1','E [hartree] -1.01'),'over'],
+    [log.replace('FORCES| 1 1 0 0 1','FORCES| 1 2 0 0 2'),'over']
+  ]){
+    const r=e.benchmark([first,second,row('other',.5,body)]);
+    assert.equal(r.status,status);assert.equal(r.best,null);assert.equal(r.allAgree,false);
+  }
+  assert.equal(e.benchmark([first,second,bad]).best.id,'second');
+  const missingTime=e.benchmark([first,row('time',NaN)]);
+  assert.equal(missingTime.status,'timing');assert.equal(missingTime.allAgree,true);assert.equal(missingTime.best,null);
+});
+
 test('12 · five axes, explicit diagonalization, per-KIND basis and fixed reference',async()=>{
   const p=await input(periodic);
   const d=e.jointDesign(p,{...options,mesh:'1x1x1 3x3x3',relative:'20 40',eps:'1e-6 1e-5',basis:'keep;O:DZVP-MOLOPT-GTH,H:DZVP-MOLOPT-GTH'});

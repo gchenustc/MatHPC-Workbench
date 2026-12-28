@@ -16,6 +16,10 @@ export function figureGeometry({curves,note='',guides=[]},{width=1600,height=940
     for (const {x} of guides) if (Number.isFinite(x)) {xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);}
     const xSingle=xmin===xmax ? xmin : undefined;
     if (xSingle!==undefined) {xmin-=.5;xmax+=.5;}
+    else if (curves.some(c=>c.pointsOnly && c.hollow)) {
+        const margin=(xmax-xmin)*.035;
+        xmin-=margin;xmax+=margin;
+    }
     const pad=(ymax-ymin)*.07 || Math.max(Math.abs(ymax)*.025,.01);
     ymin-=pad;ymax+=pad;
     const k=Math.max(1,width/1050),font=Math.round(15*k),titleSize=Math.round(23*k);
@@ -44,7 +48,8 @@ export function figureSvg(model,{width=1600,height=940,transparent=false}={}) {
     const tidy=(label,max)=>String(label).length>max ? String(label).slice(0,max-1)+'…' : String(label);
     for (const [i,curve] of curves.entries()) {
         const x=20*k+i%columns*((width-38*k)/columns),y=legendStart+Math.floor(i/columns)*22*k;
-        items.push('<line x1="'+x+'" x2="'+(x+17*k)+'" y1="'+y+'" y2="'+y+'" stroke="'+safeColor(curve.color)+'" stroke-width="'+(2*k)+'"/>',
+        items.push(curve.pointsOnly && curve.hollow ?
+            ring(x+8*k,y,k,safeColor(curve.color)) : '<line x1="'+x+'" x2="'+(x+17*k)+'" y1="'+y+'" y2="'+y+'" stroke="'+safeColor(curve.color)+'" stroke-width="'+(2*k)+'"/>',
             text(tidy(curve.label,Math.max(12,Math.floor(((width-38*k)/columns-30*k)/(font*.68)))),x+23*k,y+5*k));
     }
     for (let i=0;i<=4;i++) {
@@ -68,6 +73,10 @@ export function figureSvg(model,{width=1600,height=940,transparent=false}={}) {
     return items.join('');
 }
 
+export function ring(x,y,k,color) {
+    return '<circle cx="'+x+'" cy="'+y+'" r="'+(4*k).toFixed(3)+'" fill="none" stroke="'+safeColor(color)+'" stroke-width="'+(1.65*k).toFixed(3)+'"/>';
+}
+
 // Both the quick export and the studio preserve the first, last and extreme samples
 // per pixel column, in source order. Never bridge a gap or discard a single point.
 export function curveSvg(curve,px,py,k,{lineWidth=1.65*k,markers:showPoints=false,clipWidth}={}) {
@@ -81,6 +90,7 @@ export function curveSvg(curve,px,py,k,{lineWidth=1.65*k,markers:showPoints=fals
         open=true;segmentCount++;last=point;
     }
     function dot(p) {
+        if (curve.pointsOnly && curve.hollow) return ring(px(p.x).toFixed(2),py(p.y).toFixed(2),k,color);
         const size=curve.radii ? curve.radii[p.i] : 2.6;
         if(!Number.isFinite(size)||size<=0)return '';
         return '<circle cx="'+px(p.x).toFixed(2)+'" cy="'+py(p.y).toFixed(2)+'" r="'+(Math.min(32,size)*k).toFixed(3)+'" fill="'+color+'"/>';

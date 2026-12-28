@@ -1,14 +1,14 @@
 import {researchUI,prettyNumber as fmt} from './research-ui.mjs';
 import {showFigureStudio} from './figure-studio.mjs';
-import {inspectFrame,runNetwork} from './evolution-runner.mjs';
-import {linkedChart} from './evolution-chart.mjs';
+import {inspectFrame,runNetwork,orderRequired} from './evolution-runner.mjs';
+import {linkedChart,axisValue} from './evolution-chart.mjs';
 import {evolutionChannels,seriesFor,axisTitle,networkDat,contactDat,evolutionDat,populationsDat} from './evolution-data.mjs';
 import {networkInspection} from './network-inspection.mjs';
 import {logControls} from './network-log.mjs';
 import {showMdStudy} from './md-study.mjs';
 import {isAngstrom} from './visual/bonds.mjs';
 
-export function mountNetwork({doc,el,field,button,input,choices,help,frame,original,current,trajectory,available,read,
+export function mountNetwork({doc,el,field,button,input,choices,help,frame,original,current,trajectory,available,read,getSegments,
         seek,stop,selected,selectMany,redraw,claim,save,saveChart,cutoffs,api,track}){
     const ui=researchUI(doc),{tr,win,text}=ui;
     const tag=(k,n)=>{n.dataset.net=k;return n;};
@@ -37,7 +37,8 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     const first=num('first',1),last=num('last',Math.max(1,available())),stride=num('stride',1),persistence=num('persistence',2,{max:10000});
     const stable=tag('order',input('checkbox'));
     const order=field('已确认各帧原子顺序一致',stable,'无显式原子 ID 时须核对原子顺序。排序改变会导致错误的成断键和寿命。');
-    const interval=box('ne-section',row(field('起始帧',first),field('结束帧',last),field('间隔',stride)),
+    const interval=box('ne-section',row(field('起始帧',first),field('结束帧',last),
+        field('间隔',stride,'只用采样帧确认成断键。跳过的帧仍核对运行段和时间断点。若有断点，请选一侧重算。')),
         field('变化持续采样数',persistence,'连续达到设定采样数才记录成键或断键。事件定位到首次变化，瞬时结构、键数和环数不做滤波。'),order);
     const intro=tag('scope',tip());
     const modeLabel=field('分析方式',mode);modeLabel.hidden=!trajectory;
@@ -50,7 +51,20 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     const clearBtn=act('clear','清除结果',()=>clear());
     const progress=tag('progress',el('progress'));progress.max=1;
     const status=tag('status',tip());status.setAttribute('role','status');
+    const recovery=tag('range-actions',row());
+    let failure,rowStart,rangeKey;
     const samples=tag('samples',tip()),alert=tag('warning',tip());
+    help.add(samples,()=>{
+        const stats=(scan||detail)?.screening;
+        if(!stats?.total)return tr('没有需筛选的异位原子对。自身周期像单独统计。',
+            'No distinct site pairs to screen. Periodic self-images are counted separately.');
+        if(!stats.tested)return tr('本次按元素对截断逐对检查所有周期像。',
+            'All pairs were checked for periodic images using their element-specific cutoffs.');
+        return tr('Rust 筛选 ','Rust screened ')+stats.tested+' / '+stats.total+
+            tr(' 对候选，排除远邻 ', ' candidate pairs and ruled out ')+stats.rejected+
+            tr(' 对，确认唯一成键镜像 ',' distant pairs. Unique bonded images ')+stats.single+
+            tr(' 对。其余逐对枚举周期像。','. All remaining pairs were checked image by image.');
+    });
     const overview=box('ne-overview');
     const result=tag('result',box('ne-result'));
     const seriesArea=tag('series',box('ne-section'));
@@ -96,11 +110,30 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     seriesArea.append(log.group,...(log.mini?[log.mini]:[]),choose,chart.box,row(statsBtn,openEvents),
         row(field('单条曲线',chartChannel),plotBtn));
     result.append(overview,seriesArea,resume,inspection.detail,table);
-    panel.append(title,setup,row(start,cancel,clearBtn),progress,status,result);
+    panel.append(title,setup,row(start,cancel,clearBtn),progress,status,recovery,result);
     const alive=()=>!disposed && !!bound && frame()===bound && (!scan || original() && current()===detail?.row.index);
     const modeScan=()=>mode.value==='scan';
     function notify(msg='',error=false){
+        failure=undefined;recovery.hidden=true;recovery.replaceChildren();
         status.hidden=!msg;status.textContent=msg;status.classList.toggle('ne-error',error);
+    }
+    function showFailure(info){
+        const {index,message,before,after}=info;
+        const at=Number.isInteger(index)?tr('帧 ','Frame ')+(index+1)+' · ':'';
+        notify(at+text(message),true);
+        failure=info;
+        function offer(key,label,control,value){
+            recovery.hidden=false;
+            recovery.append(act(key,label,()=>{
+                if(task || disposed || failure!==info)return;
+                setup.open=true;
+                control.value=value;
+                control.dispatchEvent(new win.Event('input',{bubbles:true}));
+                control.focus();
+            }));
+        }
+        if(before)offer('end-before',tr('截至第 '+before+' 帧','End at frame '+before),last,before);
+        if(after)offer('start-after',tr('从第 '+after+' 帧开始','Start at frame '+after),first,after);
     }
     function reveal(item){
         const scroll=panel.closest('.swb-inspector');
@@ -122,6 +155,8 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     function clear(message=''){
         request++;seeking=0;clearTimeout(refreshTimer);recheck?.abort();recheck=undefined;
         badge.hidden=clearBtn.hidden=result.hidden=resume.hidden=true;
+        if(samples.hasAttribute('aria-describedby'))help.hide();
+        samples.textContent='';delete samples.dataset.netKernel;
         mdDialog?.close();mdDialog=undefined;
         scan=detail=bound=activeMap=axis=link=rowsByIndex=preferred=settings=attached=undefined;
         focused=readAt=-1;cursor=0;
@@ -133,8 +168,13 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     function controls(){
         const f=frame(),isScan=modeScan(),count=available();
         length.hidden=cutoff.value!=='uniform';
-        interval.hidden=!isScan;order.hidden=!!f?.explicitIds;
+        interval.hidden=!isScan;
         if(!userLast)last.value=Math.max(1,count);
+        // A recovery action changes the range without seeking. The first
+        // analyzed frame may use a different ID convention from the canvas.
+        const key=[first.value,last.value,stride.value].join('/');
+        if(key!==rangeKey){stable.checked=false;rangeKey=key;}
+        order.hidden=!!f?.explicitIds && rowStart!==first.valueAsNumber-1;
         first.max=last.max=Math.max(1,count);
         const cannot=isScan && !original();
         start.disabled=!!task || !f || cannot || isScan && count<2;
@@ -160,11 +200,12 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
         const size=Math.floor((b-a)/s)+1;
         if(size>100000)throw Error('逐帧记录过多，请增大间隔或分段扫描。');
         if(size<2 || cfg.persistence>size)throw Error('至少选择两个采样帧，且帧数不能少于持续采样数。');
-        if(!frame()?.explicitIds && !cfg.assumeOrder)throw Error('没有可匹配的显式原子 ID。若原子数和顺序始终一致，请勾选确认。');
+        if(current()===a && !frame()?.explicitIds && !cfg.assumeOrder)throw Error(orderRequired);
         return {cfg,indices:Array.from({length:size},(_,i)=>a+i*s)};
     }
     async function run(){
         if(task || disposed || !frame())return;
+        if(settings)clear();
         let plan;
         try{plan=parameters();}catch(e){notify(text(e.message),true);return;}
         const job=task=new AbortController(),{signal}=job;
@@ -178,7 +219,7 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
                     if(signal.aborted)return;
                     progress.value=k/n;report?.(Math.floor(k),n);
                     notify(tr('扫描 ','Scan ')+Math.min(n,Math.floor(k)+1)+' / '+n+' · '+tr('帧 ','Frame ')+(i+1));
-                });
+                },getSegments);
                 series=await (track?track(work):work());
             }else single=await inspectFrame(signal,cfg,snap,origin,null,f=>{progress.value=f;});
             signal.throwIfAborted();
@@ -197,8 +238,19 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
             if(scan)await jump(cursor,true);else present();
         }catch(e){
             if(!disposed && task===job){
-                const at=Number.isInteger(e.failedIndex)?tr('帧 ','Frame ')+(e.failedIndex+1)+' · ':'';
-                notify(signal.aborted?tr('分析已取消。','Analysis cancelled.'):at+text(e.message),!signal.aborted);
+                if(signal.aborted)notify(tr('分析已取消。','Analysis cancelled.'));
+                else{
+                    const info={index:e.failedIndex,message:e.message};
+                    if(e.needsOrder){rowStart=info.index;setup.open=true;}
+                    if(indices && e.splitRange){
+                        // Keep the original sampling grid. Never change the
+                        // range or restart a scan without an explicit click.
+                        const k=indices.findIndex(i=>i>=info.index),min=Math.max(2,cfg.persistence);
+                        if(k>=min)info.before=indices[k-1]+1;
+                        if(k>=0 && indices.length-k>=min)info.after=indices[k]+1;
+                    }
+                    showFailure(info);
+                }
             }
         }finally{if(task===job){task=null;if(!disposed){busy(false);update();}}}
     }
@@ -213,6 +265,9 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
             if(detail.rings.limited)warnings.push(tr('环搜索量过大，未报告环数。可减小环尺寸或截断。','Ring count unavailable. Reduce ring size or cutoff.'));
             samples.textContent=detail.clusters.length+tr(' 个连通组分',' connected components');
         }
+        const screening=(scan||detail)?.screening;
+        samples.dataset.netKernel=screening?.tested?'wasm':'js';
+        if(screening?.tested)samples.textContent+=tr(' · Rust 初筛',' · Rust screening');
         if(settings && cutoff.value==='view' && JSON.stringify(cutoffs())!==JSON.stringify({uniform:settings.uniform,overrides:settings.overrides}))
             warnings.push(tr('显示截断已改变，本结果保留扫描时的设置。','Display cutoffs changed. Results retain the scan settings.'));
         alert.hidden=!warnings.length;alert.textContent=warnings.join(' · ');
@@ -350,12 +405,14 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     }
     function study(){
         if(!scan)return;
-        const id=['log-conserved','log-total','log-energy','log-temperature','cp2kEnergy','bonds'].find(id=>channels.some(c=>c.id===id));
+        const id=chosen.find(c=>c.id===chartChannel.value)?.id??chosen[0]?.id??channels[0]?.id;
+        const frames=Float64Array.from(scan.rows,r=>r.frame),steps=Float64Array.from(scan.rows,r=>r.step??NaN);
+        const mappedSteps=link?.manual?link.keys:undefined;
         mdDialog=showMdStudy(doc,{source:tr('结构演化','Structure evolution')+
             (link?' · '+link.name+' · '+tr('段 ','run ')+link.segment:''),
-            axis,channels,initial:id,read:key=>seriesFor(scan,channels.find(c=>c.id===key)),
+            axis,channels,initial:id,read:key=>({...seriesFor(scan,channels.find(c=>c.id===key)),frames,steps,mappedSteps}),
             save,saveChart,locate:jump,describe:k=>tr('帧 ','Frame ')+scan.rows[k].frame+
-                (axis.unit==='frame'?'':' · '+fmt(axis.x[k],8)+' '+axis.unit)});
+                (axis.unit==='frame'?'':' · '+axisValue(axis.x,k,8)+' '+axis.unit)});
     }
     async function write(kind,pair,type){
         try{
@@ -372,11 +429,14 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
         }catch(e){notify(text(e.message),true);}
     }
     function invalidate(){
-        task?.abort();
+        rowStart=rangeKey=undefined;stable.checked=false;
+        if(task){task.abort();task=null;busy(false);}
         clear(tr('数据来源或单位已改变，请重新分析。','Source or units changed. Analyze again.'));
     }
     function language(){
         if(disposed)return;
+        if(samples.hasAttribute('aria-describedby'))help.hide();
+        if(failure)showFailure(failure);
         controls();if(!settings)return;
         log.language?.();
         if(scan)refreshChart();

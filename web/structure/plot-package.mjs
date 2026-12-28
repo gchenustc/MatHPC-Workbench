@@ -1,4 +1,4 @@
-import {batchArchive,zipCrc32} from './batch.mjs';
+import {batchArchive,readStoredArchive} from './batch.mjs';
 import {plotSettings,publicationSvg,plotPalette} from './publication-plot.mjs';
 import {errorStyle,validateErrors} from './plot-uncertainty.mjs';
 
@@ -145,32 +145,9 @@ export async function plotArchive(model,settings){
 // Read the exact, uncompressed archive layout produced by batchArchive.
 // No filesystem extraction, resource URLs, HTML or SVG parsing.
 function unpack(bytes){
-    if(bytes.byteLength>limit)fail('packageSize');
-    const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-    const u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
-    const end=v.byteLength-22;
-    if(end<0 || u32(end)!==0x06054b50 || u16(end+20) || u32(end+4))fail();
-    const count=u16(end+10),offset=u32(end+16);
-    if(count<5 || count>68 || u16(end+8)!==count || offset+u32(end+12)!==end)fail();
-    const files=new Map();
-    let local=0,index=offset;
-    for(let i=0;i<count;i++){
-        if(index+46>end || local+30>offset || u32(index)!==0x02014b50 || u32(local)!==0x04034b50 ||
-            u16(index+8)!==0x800 || u16(local+6)!==0x800 || u16(index+10) || u16(local+8) ||
-            u32(index+42)!==local || u16(index+30) || u16(index+32) || u16(local+28))fail();
-        const length=u16(index+28),size=u32(index+20);
-        if(length>30 || length!==u16(local+26) || size!==u32(index+24) || size!==u32(local+18) ||
-            size!==u32(local+22) || u32(index+16)!==u32(local+14) || index+46+length>end || local+30+length+size>offset)fail();
-        const name=decoder.decode(bytes.subarray(local+30,local+30+length));
-        if(!/^(?:figure\.json|figure\.svg|README\.txt|SHA256SUMS|series-\d\d\.dat)$/.test(name) ||
-            decoder.decode(bytes.subarray(index+46,index+46+length))!==name || files.has(name))fail();
-        const start=local+30+length;
-        const data=bytes.subarray(start,start+size);
-        if(zipCrc32(data)!==u32(local+14))fail('packageDigest');
-        files.set(name,data);
-        local=start+size;index+=46+length;
-    }
-    if(local!==offset || index!==end || !files.has('figure.json') || !files.has('figure.svg') ||
+    const files=readStoredArchive(bytes,{limit,maxEntries:68,
+        allowName:name=>name.length<=30 && /^(?:figure\.json|figure\.svg|README\.txt|SHA256SUMS|series-\d\d\.dat)$/.test(name)});
+    if(files.size<5 || !files.has('figure.json') || !files.has('figure.svg') ||
        !files.has('SHA256SUMS') || !files.has('README.txt'))fail();
     return files;
 }

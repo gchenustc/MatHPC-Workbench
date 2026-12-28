@@ -1,6 +1,7 @@
 'use strict';
 // Open the existing LAMMPS calculation-input route from the real catalog.
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=>{
+  const chooseTask=require('./input-job-driver.cjs')(cdp,wait);
     const q=JSON.stringify;
     const rs=k=>'[data-rs="'+k+'"]',node=s=>'document.querySelector('+q(s)+')';
     const exec=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
@@ -62,7 +63,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             if(await cdp.eval('!!'+node(useMasses)+'?.getClientRects().length && !'+node(useMasses)+'?.disabled'))await tap(useMasses);
             await tap(rs('lg-tab-run'));
             await hidden(msd);await hidden(vacf);
-            await set(rs('lg-job'),'nve');
+            await chooseTask('lammps','nve');
             await visible(msd);await visible(vacf);
             assert.equal(await cdp.eval(node(msd)+'.checked || '+node(vacf)+'.checked'),false);
             assert.doesNotMatch(await previewText(),/compute wb(?:MSD|VACF)/);
@@ -121,9 +122,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             await tap(msd);
             assert.doesNotMatch(await previewText(),/wbMSD/);
             assert.match(await previewText(),/wbVACFNext/);
-            await set(rs('lg-job'),'run0');await hidden(msd);await hidden(vacf);
+            await chooseTask('lammps','run0');await hidden(msd);await hidden(vacf);
             assert.doesNotMatch(await previewText(),/wb(?:MSD|VACF)|in\.continue/);
-            await set(rs('lg-job'),'nvt');await visible(vacf);
+            await chooseTask('lammps','nvt');await visible(vacf);
             assert.match(await previewText(),/wbVACF/);
             await point(rs('lg-vacfEvery'));
             assert.ok(await exec(s=>{

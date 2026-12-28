@@ -1,5 +1,11 @@
 // Hand-computable thermo records, not solver output or a physical validation.
 const log = '/fixture/log.lammps';
+const dump='/fixture/dump.pressure';
+const trajectory=[0,1,2,3,4].map(i=>[
+    ...(i===0 ? ['ITEM: UNITS','metal'] : []),'ITEM: TIME',i*0.5,'ITEM: TIMESTEP',i,
+    'ITEM: NUMBER OF ATOMS',2,'ITEM: BOX BOUNDS pp pp pp','0 8','0 8','0 8',
+    'ITEM: ATOMS id type element x y z','1 1 Si '+(i+1)+' 1 1','2 2 O 4 4 4',''
+].join('\n')).join('');
 const rows = [
     'LAMMPS (2 Aug 2023)','units metal','run 4',
     'Step Time Press Pxx Pyy Pzz Pxy Pxz Pyz',
@@ -56,6 +62,23 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
             return Object.fromEntries(cols.map((c,i)=>[c,fields[i]]));
         });
         return {records,text:file.text};
+    };
+    const exportState=async()=>{
+        const names=['export','export-provenance','pressure-export','principal-export','equilibration'];
+        return cdp.eval('['+names.map(name=>el(name)+'?.disabled ?? true').join(',')+
+            ',document.querySelector(".lammps-analysis .rs-studio-open")?.disabled ?? true]');
+    };
+    const checkProvenance=async(count,line)=>{
+        const n=(await saves()).length;
+        await click(selector('export-provenance'));
+        await wait('standalone provenance saved','window.fixture.saves.length==='+String(n+1));
+        const file=(await saves()).at(-1);
+        assert.match(file.name,/-provenance\.json$/);
+        assert.ok(!file.text.includes('/fixture/'));
+        const data=JSON.parse(file.text);
+        assert.equal(data.source.sizeBytes,Buffer.byteLength(files.get(log)));
+        assert.equal(data.selection.rowCount,count);
+        assert.equal(data.selection.firstLine,line);
     };
     await wait('isolated homepage','!!document.querySelector("#downloadsHome")');
     await nav('文件');
@@ -138,8 +161,10 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     assert.doesNotMatch((await saves()).at(-1).text,/pressure check|delta/);
 
     const settle = ()=>cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-    for (const [width,height] of [[390,640],[960,700],[1360,900]]) {
-        await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:false,deviceScaleFactor:1});
+    // The functional pass keeps the current window, with all data and language checks.
+    const fixed=process.env.RDT_CURRENT_WINDOW_ONLY==='1';
+    for (const [width,height] of fixed ? [[]] : [[390,640],[960,700],[1360,900]]) {
+        if (!fixed) await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:false,deviceScaleFactor:1});
         for (const lang of ['zh-CN','en']) for (const theme of ['light','dark']) {
             await cdp.eval('document.documentElement.dataset.theme='+q(theme)+';window.rdtLocale.setLanguage('+q(lang)+')');
             await settle();
@@ -149,6 +174,7 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
             assert.match(panel,lang==='en'?/Pressure check.*pass\/fail/:/压力核对.*仅供核对/);
             assert.match(panel,lang==='en'?/Principal pressures.*4\/5.*Max span/:/主压力.*4\/5.*最大极差/);
             if (lang==='en') assert.doesNotMatch(panel,/[\u4e00-\u9fff]/u);
+            if (fixed) continue;
             const overflow=await cdp.eval('(()=>{const p='+el('pressure')+';p.scrollIntoView({block:"center"});'+
                 'const r=p.getBoundingClientRect();return [r.left< -1,r.right>innerWidth+1,r.width===0,'+
                 '[p,p.closest(".lammps-analysis"),...p.querySelectorAll("button:not([hidden]),select,.output-check-grid,.output-check-metrics")].find(n=>n.scrollWidth>n.clientWidth+1)?.outerHTML?.slice(0,160)||""];})()');
@@ -195,10 +221,42 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     await checkPoint('11','4','-7');
     assert.equal(await cdp.eval(el('pressure-dimension')+'.value'),'3');
 
+    await checkProvenance(5,5);
+    await screenshot('40-lammps',selector('pressure'),true);
+    assert.notEqual(Buffer.byteLength(files.get(log)),Buffer.byteLength(files.get(dump)));
+    await click(selector('choose-structure'));
+    await wait('choose companion dump','!!document.querySelector("#lamFileName")');
+    await cdp.eval('(()=>{const n=document.querySelector("#lamFileName");n.value="dump.pressure";n.dispatchEvent(new Event("input"));})()');
+    await click('#lamFileOk');
+    await wait('one trajectory segment',el('structure-segment')+'?.options.length===2');
+    await change('structure-segment',0);
+    await wait('selected pressure row has a matched frame',el('open-frame')+'?.disabled===false');
+    await checkProvenance(5,5);
+    const blocked=Array(6).fill(true);
+    assert.deepEqual(await exportState(),blocked.map(()=>false));
+    const cancelRead=async()=>{
+        f.deferRead(log);
+        try {
+            await click(selector('reread-log'));
+            await wait('full read can be canceled',el('cancel-read')+' && '+el('refresh-log')+'.disabled');
+            await click(selector('cancel-read'));
+        } finally {f.releaseRead();}
+        await wait('cancellation releases read',el('notice')+'.textContent.includes("已取消读取") && !'+el('refresh-log')+'.disabled');
+    };
+    await cancelRead();
+    assert.deepEqual(await exportState(),blocked.map(()=>false),'cancel keeps a good snapshot usable');
+    await checkPoint('11','4','-7');
     files.set(log,rows.join('\n')+'\n1 299 3\n');
-    await click(selector('refresh-log'));
+    f.deferRead(log);
+    try {
+        await click(selector('refresh-log'));
+        await wait('log refresh pending',el('cancel-read')+' && '+el('refresh-log')+'.disabled');
+        assert.deepEqual(await exportState(),blocked,'old log exports are still live during refresh');
+    } finally {f.releaseRead();}
     await wait('new tail parsed',el('segment')+'?.options[5].textContent.includes("2 条记录") && !'+el('refresh-log')+'.disabled');
     await checkPoint('11','4','-7');
+    await checkProvenance(5,5);
+    assert.equal(await cdp.eval(el('structure-segment')+'?.value'),'0');
     files.set(log,rows.slice(0,6).join('\n')+'\n');
     await click(selector('refresh-log'));
     await wait('rewritten log formerly had same header',el('segment')+'?.options.length===1 && !'+el('refresh-log')+'.disabled');
@@ -207,6 +265,8 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     await change('pressure-dimension',3);
     assert.match(await text('principal-counts'),/2\/2/);
     assert.equal((await readReport()).records.length,2);
+    await checkProvenance(2,5);
+    assert.equal(await cdp.eval('!!'+el('structure-segment')),false,'rewritten log releases old trajectory');
 
     // Canceled or failed native saves must not create a report or lock the legacy export.
     const before=(await saves()).length;
@@ -261,10 +321,20 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     assert.equal(pagedReport.records[4096].source_line,'4102');
     assert.equal(pagedReport.records[4096].delta,'-10');
     assert.match(pagedReport.text,/unit style = real/);
+    await checkProvenance(4105,6);
     files.set(log,'binary\0\n');
     await click(selector('refresh-log'));
     await wait('invalidated results after read error',el('pressure-stale')+' && !'+el('refresh-log')+'.disabled');
     assert.ok(!await cdp.eval('Boolean('+el('principal-export')+' || '+el('principal-span')+' || '+el('pressure-export')+')'));
+    assert.deepEqual(await exportState(),blocked,'an invalid log must not leave old export routes live');
+    await click('.la-raw-details > summary');
+    await wait('no obsolete source page',el('source-lines')+'?.textContent.includes("重新读取")');
+    await cancelRead();
+    assert.deepEqual(await exportState(),blocked,'canceling a retry must not revive stale results');
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('stale warning remains visible after language change',el('pressure-stale')+'?.textContent.includes("last snapshot")');
+    assert.deepEqual(await exportState(),blocked);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     files.set(log,rows.slice(0,6).join('\n')+'\n');
     await click(selector('refresh-log'));
     await wait('available after retry',el('principal-counts')+'?.textContent.includes("0/2") && !'+el('refresh-log')+'.disabled');
@@ -273,7 +343,9 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     files.set(log,rows.slice(0,9).join('\n')+'\n');
     await click(selector('refresh-log'));
     await wait('principal valid count after append',el('principal-counts')+'?.textContent.includes("4/5") && !'+el('refresh-log')+'.disabled');
+    assert.deepEqual(await exportState(),blocked.map(()=>false));
+    await checkProvenance(5,5);
     console.log('LAMMPS principal pressures: signed 2D/3D, missing shear, DAT, Esc, >1 MiB page reads, read error/retry and append passed.');
-    console.log('LAMMPS pressure: hand fixtures, 6 runs, 12 layouts, keyboard source, DAT round-trip, append, replacement, save recovery and paged rows passed.');
+    console.log('LAMMPS pressure: hand fixtures, 6 runs, '+(fixed?'current window only':'12 layouts')+', keyboard source, DAT round-trip, append, replacement, save recovery and paged rows passed.');
 };
-module.exports.files = {[log]:rows.join('\n')+'\n'};
+module.exports.files = {[log]:rows.join('\n')+'\n',[dump]:trajectory};

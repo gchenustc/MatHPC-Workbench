@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {elementStyle,displayRadius,constraintState,hasFixedAxis,matchingAtoms,editConstraints,FIXED_OUTLINE_COLOR} from '../web/structure/visual/elements.mjs';
 import {bondImagePlacement,depthBlurFraction,imageAtomShown,imageCaptureGeometry,mountViewport,PRIMARY_IMAGE} from '../web/structure/visual/viewport.mjs';
-import {nearestImageSolver,findBonds,measurementPoints} from '../web/structure/visual/bonds.mjs';
+import {nearestImageSolver,findBonds,measurementPoints,imagesWithinSolver,knownPeriodicAxes} from '../web/structure/visual/bonds.mjs';
 import {findNeighbors,coordinationPolyhedron} from '../web/structure/visual/coordination.mjs';
+import {tiltedCellExclusion} from '../web/structure/geometry-edit.mjs';
 
 test('custom images use the largest centered crop at the requested aspect ratio',()=>{
   assert.deepEqual(imageCaptureGeometry(1000,600,2).crop,{x:0,y:0,width:1000,height:600});
@@ -288,6 +289,54 @@ test('SrTiO3 counts all six oxygen images at the inclusive cutoff and builds an 
   assert.equal(hull.edges.length, 12);
   const unknown = { ...frame, lammps:{}, pbcKnown:[true,false,false] };
   assert.equal(findNeighbors(unknown, 0, {element:'O', minimum:0, maximum:2}).length, 4);
+});
+
+test('neighbor pruning matches full lattice search at faces, corners and either side of a cutoff', () => {
+  const points = [[3,1,2],[0,1,2],[-3,1,2],[9,1,2],[12,1,2],[9,11,10],[0,1,10],
+    [3+1e-14,1,2],[3-1e-14,1,2],[9+1e-14,1,2],[9-1e-14,1,2],[5,7,6],[25,1,2],[-36,1,2]];
+  const atoms = points.map((position, i) => ({position, element:i%2 ? 'Si' : 'O'}));
+  const box = [[12,0,0],[0,-10,0],[0,0,8]], pbc = [true,true,true];
+  for (const frame of [{cell:box, pbc, atoms}, {cell:box, pbc, pbcKnown:[false,true,true], atoms},
+    {cell:[[12,0,0],[5,-10,0],[0,0,8]], pbc, atoms}]) {
+    const full = imagesWithinSolver(frame.cell, knownPeriodicAxes(frame));
+    for (const center of [1,4,5]) for (const maximum of [3,4,8]) for (const element of [null,'O']) {
+      const minimum = maximum === 3 ? 0 : 1;
+      const expected = [], origin = atoms[center].position;
+      atoms.forEach((atom,index) => {
+        if (element && atom.element !== element) return;
+        full(atom.position.map((v,i) => v-origin[i]), maximum, image => {
+          if (image.length < minimum || (index === center && !image.shift.some(Boolean))) return;
+          expected.push({...image,index,element:atom.element,position:image.delta.map((v,i) => v+origin[i])});
+        }, () => {});
+      });
+      expected.sort((a,b) => a.length-b.length || a.index-b.index ||
+        a.shift[0]-b.shift[0] || a.shift[1]-b.shift[1] || a.shift[2]-b.shift[2]);
+      assert.deepEqual(findNeighbors(frame,center,{minimum,maximum,element}),expected);
+    }
+  }
+});
+
+test('a tilted face is screened by reciprocal projection, keeping distant periodic translations', () => {
+  const cell = [[12,0,0],[3,12,0],[4,2,12]];
+  const outside = tiltedCellExclusion(cell,[0,0,0],2);
+  assert.equal(outside([6,6,6]),true);
+  assert.equal(outside([3,10,0]),false);
+  assert.equal(outside([4,2,10]),false);
+  assert.equal(outside([4,2,10+1e-14]),false);
+  assert.equal(outside([0,0,1e60]),false);
+  assert.equal(outside([6,NaN,6]),false);
+  assert.equal(tiltedCellExclusion(cell,[0,0,0],7),null);
+  assert.equal(tiltedCellExclusion([[1,0,0],[1,.001,0],[0,0,1]],[0,0,0],.00001),null);
+});
+
+test('a distant axis never hides invalid coordinates or a damaged periodic box', () => {
+  const cell = [[10,0,0],[0,10,0],[0,0,10]], pbc = [true,true,true];
+  for (const position of [[5,0,NaN],[Infinity,5,0],[5,0],[5,0,0,1],[5,0,Number.MAX_VALUE]]) {
+    const atoms = [{position:[0,0,0]}, {position}];
+    assert.throws(() => findNeighbors({cell,pbc,atoms},0,{minimum:0,maximum:2}), RangeError);
+  }
+  assert.throws(() => findNeighbors({cell:[cell[0],cell[1],cell[1]],pbc,
+    atoms:[{position:[0,0,0]}]},0,{minimum:0,maximum:2}), RangeError);
 });
 
 test('skew lattice neighbor ranges agree with exhaustive enumeration and include self images', () => {

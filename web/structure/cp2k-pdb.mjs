@@ -85,20 +85,40 @@ export function cp2kCoordinatesInAngstrom(frame,unit,{scaleCell=true}={}) {
 }
 
 export async function openCp2kPdbStream({size,read,scanRead=read,progress,indexed,coordinateUnit}) {
-  const refs=[],steps=new Map();
+  const refs=[],steps=new Map(),repeatedAt=new Map();
+  let allObserved=true;
   const accept=createCp2kPdbFramer(row=>{
     const {step,trajectoryRef}=row;
-    if (step!==undefined) steps.set(step,steps.has(step) ? -1 : refs.length);
+    allObserved &&= Boolean(trajectoryRef.observation);
+    if (step!==undefined) {
+      if (!steps.has(step)) steps.set(step,refs.length);
+      else if (!repeatedAt.has(step)) repeatedAt.set(step,refs.length);
+    }
     refs.push(trajectoryRef);
   });
-  const source=(warnings=[])=>({format:'pdb',title:'CP2K PDB',trajectory:refs.length>1,count:refs.length,
-    units:'angstrom',explicitIds:true,warnings,stepAt:index=>refs[index]?.observation?.step,
-    findStep:step=>steps.get(Number(step)) ?? -1,
-    async getFrame(index) {
-      const ref=refs[index];
-      if (!Number.isSafeInteger(index) || !ref) throw RangeError('PDB 轨迹帧超出范围。');
-      return cp2kCoordinatesInAngstrom(await readCp2kPdbFrame(read,ref),coordinateUnit);
-    }});
+  function source() {
+    // A restart can make a step ambiguous only in previews that include it.
+    const count=refs.length;
+    const visible=i=>Number.isInteger(i) && i>=0 && i<count;
+    return {format:'pdb',title:'CP2K PDB',trajectory:count>1,count,
+      units:'angstrom',explicitIds:true,warnings:[],
+      stepAt:index=>visible(index) ? refs[index].observation?.step : undefined,
+      // Plain PDB titles can carry additional information. In mixed streams
+      // keep the original frame reader instead of assuming absent clocks.
+      clockAt:allObserved ? index=>{
+        if (!visible(index)) return;
+        const {step,time}=refs[index].observation;
+        return {step,time};
+      } : undefined,
+      findStep(step) {
+        const key=Number(step),at=steps.get(key);
+        return visible(at) && !visible(repeatedAt.get(key)) ? at : -1;
+      },
+      async getFrame(index) {
+        if (!visible(index)) throw RangeError('PDB 轨迹帧超出范围。');
+        return cp2kCoordinatesInAngstrom(await readCp2kPdbFrame(read,refs[index]),coordinateUnit);
+      }};
+  }
   let lastReport=0;
   await scanLines(size,scanRead,(line,at,end,lineNumber)=>accept(line,at,end,lineNumber),(loaded,total)=>{
     progress?.(loaded,total);

@@ -8,6 +8,17 @@ async function lookup() {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/i18n/locale.js'),'utf8'),ctx);
     return ctx.window.rdtLocale.englishLookup();
 }
+test('translations have unique keys before JSON parsing can shadow a label',()=>{
+    const raw=fs.readFileSync(path.join(__dirname,'../web/i18n/en.json'),'utf8');
+    const keys=[...raw.matchAll(/("(?:[^"\\]|\\.)*")\s*:/gu)].map(([,s])=>JSON.parse(s));
+    for(const list of [keys,catalog.templates.map(([source])=>source)]){
+        const seen=new Set();
+        for(const key of list){
+            assert.ok(!seen.has(key),'Duplicate translation: '+key);
+            seen.add(key);
+        }
+    }
+});
 test('all UI translations are strings with bound placeholders',()=>{
     for(const value of Object.values(catalog.strings))assert.equal(typeof value,'string');
     for(const [src,target] of catalog.templates){
@@ -33,6 +44,31 @@ test('scientific labels distinguish samples, k points, source steps and atom cou
     assert.equal(tr('1.25 态 / 原子'),'1.25 states/atom');
     assert.equal(tr('-2.4 至 -1 eV'),'-2.4 to -1 eV');
     assert.equal(tr('已保存「我的试样」。'),'Saved “我的试样”.');
+});
+test('electronic spectra distinguish integrated DOS, states per eV and the Fermi reference',async()=>{
+    const tr=await lookup();
+    assert.equal(tr('积分态密度'),'Integrated DOS');
+    assert.equal(tr('run-01/DOSCAR · 积分 DOS'),'run-01/DOSCAR · Integrated DOS');
+    assert.equal(tr('积分起点 (eV)'),'Integration start (eV)');
+    assert.equal(tr('积分终点 (eV)'),'Integration end (eV)');
+    assert.equal(tr('态数 / 晶胞'),'States / cell');
+    assert.equal(tr('态 / eV / 晶胞'),'States / eV / cell');
+    assert.equal(tr('读取费米能'),'Read Fermi energy');
+    assert.equal(tr('功函数 (eV)'),'Work function (eV)');
+    assert.match(tr('SCF A/DOSCAR 暂未绘制。积分 DOS 和态密度使用不同单位，请分开显示。'),/^SCF A\/DOSCAR .*Integrated DOS.*different units/);
+    for(const label of ['采样带隙（直接）','采样带隙（间接）'])assert.match(tr(label),/^Sampled (band )?gap \((in)?direct\)$/);
+});
+test('MD and force labels distinguish per-atom drift, stress and extended-system energy',async()=>{
+    const tr=await lookup();
+    assert.equal(tr('CP2K 每原子能量漂移'),'CP2K energy drift per atom');
+    assert.equal(tr('MD 能量漂移 · TOTEN 自由能'),'MD energy drift · TOTEN free energy');
+    assert.equal(tr('ETOTAL 扩展体系能量'),'ETOTAL extended-system energy');
+    assert.equal(tr('每原子斜率 (meV/原子/ps)'),'Slope per atom (meV/atom/ps)');
+    assert.equal(tr('区间 A 拟合'),'Interval A fit');
+    assert.equal(tr('应力分量'),'Stress components');
+    assert.equal(tr('所选原子受力'),'Force on the selected atom');
+    assert.equal(tr('拟合扩散系数'),'Fit diffusion coefficient');
+    assert.match(tr('自旋多重度等于 2S+1。高于 1 时启用 UKS，比如双重态填 2。'),/2S \+ 1.*UKS.*doublet.*2/);
 });
 test('hydrogen bond counts, sparse results, run breaks and atom warnings read as complete messages',async()=>{
     const tr=await lookup();

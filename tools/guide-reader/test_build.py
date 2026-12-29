@@ -96,8 +96,9 @@ class ReaderTests(unittest.TestCase):
             self.assertGreaterEqual(len(dest), 174)
             self.assertEqual(dest['structure-occupancy'], 'export')
             self.assertEqual(dest['workspace-navigation-281'], 'workspace-navigation-282')
-            for key in ['portable-262-to-281', 'portable-262-to-282', 'portable-262-to-2100']:
-                self.assertEqual(dest[key], 'portable-262-to-010')
+            for key in ['portable-262-to-281', 'portable-262-to-282', 'portable-262-to-290',
+                        'portable-262-to-2100', 'portable-262-to-010']:
+                self.assertEqual(dest[key], 'portable-262-to-' + build.VERSION.replace('.', ''))
             self.assertEqual(dest['changes-260'], 'local-workflow-8')
 
     def test_screenshot_metadata_and_table_inputs_are_checked(self):

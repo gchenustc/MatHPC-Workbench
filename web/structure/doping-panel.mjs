@@ -1,6 +1,8 @@
 import {advancedControls,cardStatus} from './panel-controls.mjs';
 import {canDeduplicateDoping,dopingElements,substituteSites} from './doping.mjs';
 import {normalizeElementSymbol} from './md.mjs';
+import {researchUI} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 
 const readLimit=12*1024*1024;
 const percent=(n,d)=>d ? +(100*n/d).toPrecision(4) : 0;
@@ -8,6 +10,7 @@ const percent=(n,d)=>d ? +(100*n/d).toPrecision(4) : 0;
 export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,frame,editable,picked,basis,precision,run,cancel,
     preview,invalidate,pack,cancelPack,save,onCampaign}) {
     const panel=el('details','swb-doping');
+    const {tr}=researchUI(panel.ownerDocument);
     const title=el('summary','','替位掺杂');
     const badge=cardStatus(title,el);
     help.add(title,'用指定元素替换选中的位点，或生成不同分布的候选。选择方案可在画布预览，并可应用到工作副本。');
@@ -55,6 +58,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     const prefix=input('text',{value:'doped',maxLength:56});
     const first=input('number',{value:'1',min:0,max:999999,step:1});
     const archive=button('导出方案 ZIP',write);
+    archive.dataset.action='export-doping';
     const stopArchive=button('取消打包',cancelArchive);
     const archiveProgress=el('progress','swb-msd-progress'); archiveProgress.setAttribute('aria-label','掺杂方案打包进度');
     const exportRow=el('div','swb-toolbar'); exportRow.hidden=!pack || !save;
@@ -216,7 +220,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
             stopArchive.hidden=archiveProgress.hidden=true;
             exportStatus.textContent='请选择 ZIP 保存位置。';
             const saved=await save(name,bytes);
-            if (result===data && !disposed) exportStatus.textContent=saved?.cancelled ? '已取消导出。' : '已保存掺杂方案 ZIP。';
+            if (result===data && !disposed) exportStatus.textContent=fileSaveMessage(saved,tr,{cancelled:tr('已取消导出。','Export cancelled.')});
         } catch (error) {
             if (result===data && !disposed) exportStatus.textContent=controller.signal.aborted ? '已取消打包。' : error.message;
         } finally {

@@ -4,8 +4,9 @@ import {strict as assert} from 'node:assert';
 import {buildLammpsProject} from '../web/structure/lammps-project.mjs';
 import {parseLammpsThermo,createThermoParser,mapLammpsThermoSegment,mappedLammpsThermoReport,
     lammpsThermoRunKey,exportLammpsDat} from '../web/structure/lammps-thermo.mjs';
-import {pressureSummary,pressureAt,pressureRows,principalPressureAt,principalPressureRows,
+import {pressureSummary,pressureAt,pressureRows,principalPressureAt,principalPressureRows,pressureReportTable,
     principalPressureSummary,pressureOverview} from '../web/structure/lammps-pressure.mjs';
+import {readPlotTable,plotTableCurves,pressurePlotTable} from '../web/structure/plot-data.mjs';
 
 const parse=(...lines)=>parseLammpsThermo(lines.join('\n')+'\n');
 const run=(...lines)=>parse(...lines).segments[0];
@@ -13,6 +14,47 @@ const native=(...lines)=>run('units metal','dimension 3',...lines);
 const header='Step Pxx Pyy Pzz Press';
 const anchor='0 2 4 6 4';
 const pair=p=>[p.mean,p.diff];
+
+test('pressure plots and exported DATs use the same full rows, units, default axes and missing values',async()=>{
+    const data=[
+        native('Step Time Press Pxx Pyy Pzz Pxy Pxz Pyz','10 1 4 2 4 6 0 0 0','20 2 8 3 4 6 nan 1 1'),
+        run('units real','dimension 2','Step Time Press Pxx Pyy Pxy','0 5 1 3 5 1','NaN 7 4 1 2 0'),
+        run('units metal','dimension 2','Step Press Pxx Pyy Pxy','0 1 3 nan 5','NaN 1 3 4 0'),
+    ];
+    for(const [index,seg] of data.entries())for(const principal of [false,true]){
+        const summary=pressureOverview(seg);
+        const report=pressureReportTable(seg,summary,principal);
+        const text=['# LAMMPS '+(principal?'principal pressures':'pressure check')+'; test',
+            '# columns: '+report.labels.join('\t'),'# units: '+report.units.join('\t'),
+            ...Array.from(report.rows(),row=>row.join('\t'))].join('\n');
+        const reference=readPlotTable(text);
+        const table=await pressurePlotTable(report);
+        assert.equal(table.xIndex,[3,4,0][index]);
+        for(const key of ['names','plotNames','primary','other','axes','units','hard','skipped'])
+            assert.deepEqual(table[key],reference[key],key);
+        for(const xIndex of table.axes)
+            assert.deepEqual(plotTableCurves(table,{xIndex}),plotTableCurves(reference,{xIndex}));
+        assert.equal(table.units[5],index===1?'atm':'bar');
+        assert.equal(table.columns[5].length,2);
+        if(index===0&&principal){
+            assert.deepEqual([...table.columns[5]],[2,NaN]);
+            assert.deepEqual([...table.columns[8]],[4,NaN]);
+        }
+    }
+});
+
+test('direct pressure plotting stops obsolete paged reads and refuses a wholly unavailable tensor',async()=>{
+    const seg=native(header,...Array.from({length:8193},(_,i)=>i+' 2 4 6 4'));
+    const summary=pressureOverview(seg);
+    const report=pressureReportTable(seg,summary,false);
+    let yields=0;
+    assert.equal(await pressurePlotTable(report,async()=>{yields++;return false;}),undefined);
+    assert.equal(yields,1);
+    const full=await pressurePlotTable(report);
+    assert.equal(full.columns[3].at(-1),8192);
+    assert.equal(full.columns[13].at(-1),0);
+    await assert.rejects(pressurePlotTable(pressureReportTable(seg,summary,true)),/pressureUnavailable/);
+});
 
 test('pressure overview decodes each record once and preserves independent scalar and tensor reasons',()=>{
     const table='Step Pxx Pyy Pzz Pxy Pxz Pyz Press';

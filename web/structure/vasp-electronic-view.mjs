@@ -1,6 +1,7 @@
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {afterReferenceRead,usableReference} from './vasp-reference-health.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
+import {tableExportGroup} from './save-receipt.mjs';
 import {mountAnalysisPresets,captureFields,applyFields,readAnalysisState,writeAnalysisState} from './analysis-presets.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {bandPath,observedGap} from './vasp-electronic.mjs';
@@ -39,6 +40,12 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     root.setAttribute('aria-label','VASP 电子结构');
     const help=mountContextHelp(root);
     const button=(label,fn,cls='')=>actionIcon(Object.assign(el('button',cls,label),{type:'button',onclick:fn}),label);
+    const text=value=>doc.defaultView.rdtLocale?.text?.(value)??value;
+    const datGroup=()=>tableExportGroup({button,saveData,tr,text},el('p','vout-caption'));
+    const data=datGroup(),gridData=datGroup(),integralData=datGroup(),comparisonData=datGroup(),vacuumData=datGroup();
+    const spectra=[data,gridData,integralData,comparisonData];
+    const edited=()=>spectra.forEach(group=>group.edited());
+    function redraw(){edited();render();}
     function field(label,node,tip) {
         const box=el('label','vout-field'),span=el('span','',label);
         box.append(span,node);
@@ -74,7 +81,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const hoverStatus=el('p','electronic-hover');
     const selectionStatus=el('p','electronic-sample');selectionStatus.setAttribute('aria-live','polite');
     const interaction=mountElectronicInteraction({doc,plot,figure:preview,hoverStatus,selectionStatus,
-        onRange:(lo,hi)=>{lower.value=String(lo);upper.value=String(hi);render();}});
+        onRange:(lo,hi)=>{lower.value=String(lo);upper.value=String(hi);redraw();}});
     const readout=el('p','electronic-summary');readout.setAttribute('aria-live','polite');
     const flags=el('ul','electronic-notes');
     const bandEdges=mountElectronicBandEdges({el,button,locate:locateBandEdge});
@@ -83,7 +90,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const lower=input('number',{step:'any',placeholder:'自动'}),upper=input('number',{step:'any',placeholder:'自动'});
     const chartTools=el('div','vout-actions electronic-toolbar');
     chartTools.append(field('图表',mode),field('起始能量 (eV)',lower),field('结束能量 (eV)',upper),field('能带自旋',spin),
-        button('重置能量范围',()=>{lower.value='';upper.value='';render();}));
+        button('重置能量范围',()=>{lower.value='';upper.value='';redraw();}));
     let massDialog;
     const massButton=button('方向有效质量',()=>{
         if(!model?.band || active || disposed)return;
@@ -97,10 +104,12 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     });
     quickProject.dataset.rs='ep-open';
     chartTools.append(quickProject,massButton);
-    const bandDat=button('导出能带 DAT',()=>void exportDat('band'));
-    const dosDat=button('导出 DOS DAT',()=>void exportDat('dos'));
+    const hasDos=()=>canExport() && !!model?.dos.length;
+    const bandDat=data.action('导出能带 DAT','bands',()=>electronicDat('band',model),()=>canExport() && !!model?.band);
+    const dosDat=data.action('导出 DOS DAT','dos',()=>electronicDat('dos',model),hasDos);
     const originGrid=select([['native','原始采样点'],['first','插值到首条曲线网格']],'native');
-    const originDat=button('保存 Origin DAT',()=>void exportDat('origin'));
+    originGrid.addEventListener('change',data.edited);
+    const originDat=data.action('保存 Origin DAT','dos-origin',()=>originDosTable(model,originGrid.value),hasDos);
     const originBox=details('导出 Origin 多列 DAT',[field('能量网格',originGrid,
         '原始采样保留每条曲线的能量点。插值使用第一条可见曲线的网格，超出其他曲线范围的单元格留空。'),originDat]);
     const resultTools=el('footer','rdt-result-footer');
@@ -108,15 +117,15 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const current=canExport() && model;
         return current && {kind:'electronic-'+current.mode,renderSvg:settings=>electronicFigure(current,settings)};
     },saveChart,{studio:false});
-    resultTools.append(bandDat,dosDat,originBox,figureExport);
+    resultTools.append(bandDat,dosDat,originBox,figureExport,data.note);
     const sourceHint=el('p','vout-caption is-source-mismatch electronic-preview-note');
     sourceHint.setAttribute('role','status');
-    const grid=mountDosGrid({el,button,tr,saveData,notice});
-    const integral=mountDosIntegral({el,button,field,saveData,notice});
+    const grid=mountDosGrid({el,button,tr,dat:gridData});
+    const integral=mountDosIntegral({el,button,field,dat:integralData});
     integral.view.hidden=true;
-    const comparison=mountBandComparison({el,button,field,select,saveData,saveChart,doc,notice,update:()=>render()});
+    const comparison=mountBandComparison({el,button,field,select,dat:comparisonData,saveChart,doc,update:()=>render()});
     const vacuum=mountVacuumView({el,button,field,select,doc,initialPath:initial.locpot,load:loadPotential,
-        apply:applyVacuumReference,saveData,saveChart,notice});
+        apply:applyVacuumReference,dat:vacuumData,saveChart,notice});
     plotWidthControl(main,chartTools);
     plotSide.append(chartTools,sourceHint,plot,hoverStatus,selectionStatus,readout,bandEdges.panel,flags,grid.panel,resultTools,comparison.panel,integral.view,vacuum.panel);
 
@@ -136,8 +145,8 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     }
     function syncExports() {
         const enabled=canExport();
-        bandDat.disabled=massButton.disabled=!enabled || !model?.band;
-        dosDat.disabled=originDat.disabled=!enabled || !model?.dos.length;
+        data.sync();
+        massButton.disabled=!enabled || !model?.band;
         figureExport.hidden=!enabled || !model || !saveChart;
         comparison.setExportable(enabled);
         const current=plottedSelection===selection();
@@ -152,6 +161,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         grid.invalidate();
     }
     function selectionChanged() {
+        spectra.forEach(group=>group.reset());
         const key=selection();
         if (readingSelection!==undefined && key!==readingSelection) active?.abort();
         if (verifiedSelection!==key) invalidateDosChecks();
@@ -175,7 +185,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const refBox=el('div','vout-actions');
     refBox.append(field('参考能量 (eV)',offset),field('参考文件',referencePath,'选择来自同一体系、用 k 点网格得到的自洽输出。'),loadRef);
     const alignment=mountElectronicAlignment({el,button,field,select,onChange:()=>{
-        render();
+        redraw();
         if(referenceType.value==='case')notice(alignment.report().caption);
     },onLoad:refreshAlignment});
     alignment.panel.hidden=true;
@@ -199,11 +209,11 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             }
         }
         notice('已选 '+file.name+'。选择「读取数据」以加载。');
-        if (role==='ref') render();
+        if (role==='ref') redraw();
         else selectionChanged();
     }});
     controls.prepend(sourcePicker.panel);
-    const dosRows=mountDosRows({el,button,field,select,onChange:()=>render()});
+    const dosRows=mountDosRows({el,button,field,select,onChange:redraw});
     controls.append(dosRows.panel);
 
     const projectPath=input('text',{value:initial.procar||'',placeholder:'默认用能带目录的 PROCAR',maxLength:4096});
@@ -240,7 +250,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     projectionControls.append(field('PROCAR 路径',projectPath),field('轨道显示',projectStyle),
         field('原子编号',projectAtoms,filterHelp),field('轨道',projectOrbital),aColor,...bFields,elementList,overlayInfo,
         el('p','vout-caption',filterHelp),
-        projectButton,button('清除能带投影',()=>{if(active)return;clearTimeout(projectionTimer);projection=null;projectDirty=false;projectNote.textContent='';render();}),projectNote);
+        projectButton,button('清除能带投影',()=>{if(active)return;clearTimeout(projectionTimer);projection=null;projectDirty=false;projectNote.textContent='';redraw();}),projectNote);
     const projectPanel=details('能带轨道投影',[projectionControls],!!initial.procar);
     controls.append(projectPanel);layoutProjection();
 
@@ -263,7 +273,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const sessionTools=el('div','vout-actions');sessionTools.append(saveButton,restoreButton);
     controls.append(details('电子分析会话',[sessionTools]));
     visual.append(mountAnalysisPresets(doc,'electronic-style',{capture:()=>({...captureFields(templateFields),...dosRows.capture()}),
-        restore:value=>{applyFields(templateFields,value);dosRows.apply(value);render();}}));
+        restore:value=>{applyFields(templateFields,value);dosRows.apply(value);redraw();}}));
     controls.append(details('出图样式与模板',[visual]));
     main.append(plotSide,controls);root.append(top,status,main);container.replaceChildren(root);
 
@@ -274,6 +284,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const dosCache=new WeakMap();
     function setPending(controller) {
         active=controller;reload.disabled=Boolean(active);stop.hidden=!active;
+        if(active)spectra.forEach(group=>group.reset());
         loadRef.disabled=referencePath.disabled=Boolean(active);
         projectStyle.disabled=compareAtoms.disabled=compareOrbital.disabled=Boolean(active);
         projectPath.disabled=projectAtoms.disabled=projectOrbital.disabled=referenceType.disabled=comparison.path.disabled=Boolean(active);
@@ -560,9 +571,9 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         alignment.chooseVacuum(key,source.path,source.axisNumber,surface.side,{...source,bounds:surface.bounds},ref);
         notice('已将所选真空平台用作此算例的能量零点。');
     }
-    async function loadPotential(value,fermiPath) {
+    async function loadPotential(value,fermiPath,job) {
         if (active || disposed) throw Error('请等当前读取结束后再打开 LOCPOT。');
-        const job=new AbortController(),{signal}=job,path=resolve(value);
+        const {signal}=job,path=resolve(value);
         setPending(job);notice('正在读取 LOCPOT…');
         try {
             const result=await readPotential(path,signal);
@@ -579,6 +590,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             } catch (error) {
                 signal.throwIfAborted();result.fermiIssue='功函数需要匹配的费米能。'+error.message;
             }
+            signal.throwIfAborted();
             notice('平面平均势已读取。');return result;
         } catch (error) {
             if (!disposed) notice(signal.aborted ? '已取消读取。' : error.message);
@@ -795,21 +807,13 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const value=node.valueAsNumber;
         return Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : fallback;
     }
-    async function exportDat(kind) {
-        if (!canExport() || !model) return;
-        try {
-            const name=kind==='band' ? 'bands' : kind==='origin' ? 'dos-origin' : 'dos';
-            const text=kind==='origin' ? originDosTable(model,originGrid.value) : electronicDat(kind,model);
-            const result=await saveData(name,text);
-            notice(result?.cancelled ? '已取消保存。' : '数据已保存。');
-        } catch (error) {notice(error.message);}
-    }
     // Never save a previous window/reference during the deferred plot refresh.
     function queueRender() {
         clearTimeout(renderTimer);
         renderTimer=setTimeout(render,75);
     }
     function invalidateControls(){
+        edited();
         validControls=false;
         invalidateDosChecks();
         syncExports();
@@ -833,7 +837,10 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const saved=readSavedSession();
     if (saved && !initial.procar) stageSession(saved);
     if (initial.openPotential) {vacuum.path.value=initial.openPotential;vacuum.panel.open=true;}
-    const refreshLanguage=()=>{alignment.refreshLanguage();render();};
+    const refreshLanguage=()=>{
+        alignment.refreshLanguage();render();
+        for(const group of [...spectra,vacuumData])group.refresh();
+    };
     doc.defaultView.addEventListener('rdt-language-change',refreshLanguage);
     void (async()=>{
         await refresh();
@@ -843,6 +850,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     return ()=>{
         doc.defaultView.removeEventListener('rdt-language-change',refreshLanguage);
         disposed=true;active?.abort();clearTimeout(renderTimer);clearTimeout(projectionTimer);help.dispose();sourcePicker.dispose();comparison.dispose();vacuum.dispose();spinAudit.dispose();
+        for(const group of [...spectra,vacuumData])group.reset();
         massDialog?.close();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
     };

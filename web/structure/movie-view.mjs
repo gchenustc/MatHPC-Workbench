@@ -1,4 +1,5 @@
 import {researchUI,setNote} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {alignMovieFrame,movieScene,planMovie} from './visual/movie-scene.mjs';
 import {movieEncoder} from './visual/movie-codec.mjs';
 
@@ -198,7 +199,8 @@ export function showMovie(doc,{view,read,save,config,available,trace,parent,titl
         saving=download.disabled=form.disabled=edit.disabled=true;
         try{
             const v=await save(result);
-            if(!signal.aborted)setNote(notice,v===false||v?.cancelled?tr('已取消保存。','Save cancelled.'):tr('动画已保存到本机。','Saved the movie locally.'));
+            if(!signal.aborted)setNote(notice,fileSaveMessage(v,tr,{
+                cancelled:tr('已取消保存。','Save cancelled.'),saved:tr('动画已保存到本机。','Saved the movie locally.')}));
         }catch(e){if(!signal.aborted)setNote(notice,describe(e),true);}
         finally{saving=download.disabled=form.disabled=edit.disabled=false;}
     }

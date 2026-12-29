@@ -63,6 +63,66 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
         });
         return {records,text:file.text};
     };
+    // Reopen the exact writer payload, retaining the current LAMMPS selection.
+    const reopenPressure=async(expected,choose=false)=>{
+        const actual=await cdp.eval('(async()=>{'+
+            'const {showNumericTable}=await import("/structure/figure-studio.mjs");'+
+            'const {text,name}=window.fixture.saves.at(-1);'+
+            'try{showNumericTable(document,name,{text},()=>{});return "ok";}catch(e){return e.message;}})()');
+        if(expected===null){
+            assert.match(actual,/没有可绘制的压力值.*reason/);
+            return;
+        }
+        assert.equal(actual,'ok');
+        await checkStudio(expected,choose);
+        await click('.rs-studio [data-rs=close]');
+        await wait('return to LAMMPS','!document.querySelector(".rs-studio")');
+    };
+    const checkStudio=async(expected,choose)=>{
+        await wait('pressure table figure ready','document.querySelector(".rs-studio img")?.naturalWidth && !document.querySelector(".rs-studio [data-rs=save-figure]").disabled');
+        const fields=()=>cdp.eval('[...document.querySelectorAll(".rs-studio [data-rs=series-name]")].map(n=>n.value)');
+        const actualNames=await fields();
+        assert.deepEqual(actualNames.slice(0,expected.length),expected);
+        assert(!actualNames.some(name=>/reason|source_line|source_end_line/.test(name)));
+        assert.equal(await cdp.eval('document.querySelector(".rs-studio [data-rs=table-axis]").value'),'3');
+        if(choose){
+            await click('.rs-studio [data-rs=table-columns] summary');
+            await click('.rs-studio [data-rs=table-choose]');
+            await wait('pressure channel picker','!!document.querySelector(".rs-plot-select[open]")');
+            const labels=await cdp.eval('[...document.querySelectorAll(".rs-pick-item")].map(n=>n.title)');
+            assert.deepEqual(labels.slice(0,3),['Press','mean','delta']);
+            assert(!labels.some(s=>s==='reason'||s.startsWith('source_')));
+            await click('.rs-pick-item[title="delta"]');
+            await click('.rs-plot-select [data-rs=pick-apply]');
+            await wait('pressure change applied','!document.querySelector(".rs-plot-select")');
+            assert.deepEqual(await fields(),['Press (bar)','delta (bar)']);
+        }
+    };
+    const directPressure=async(kind,expected,save=false)=>{
+        const target=kind+'-plot';
+        const snapshot=()=>cdp.eval('['+el('segment')+'.value,'+el('record')+'.value,'+el(kind+'-feedback')+'.textContent]');
+        const before=await snapshot(),n=(await saves()).length;
+        assert.equal(await cdp.eval(el(target)+'.disabled'),false);
+        await pressEnter(target);
+        await checkStudio(expected,kind==='pressure');
+        assert.equal((await saves()).length,n,'direct plot must not save an intermediate file');
+        if(save){
+            await cdp.eval('(()=>{const select=document.querySelector(".rs-studio [data-rs=format]");'+
+                'select.value="svg";select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+            await wait('direct SVG ready','!document.querySelector(".rs-studio [data-rs=save-figure]").disabled');
+            await click('.rs-studio [data-rs=save-figure]');
+            await wait('direct SVG saved','window.fixture.saves.length==='+String(n+1));
+            const svg=(await saves()).at(-1);
+            assert.match(svg.name,/\.svg$/);
+            assert.match(svg.text,/Press \(bar\)/);
+            assert.match(svg.text,/delta \(bar\)/);
+            assert.doesNotMatch(svg.text,/source_line|non-finite|\/fixture\//);
+        }
+        for(const type of ['keyDown','keyUp'])
+            await cdp.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        await wait('return to pressure plot button','!document.querySelector(".rs-studio") && document.activeElement==='+el(target));
+        assert.deepEqual(await snapshot(),before);
+    };
     const exportState=async()=>{
         const names=['export','export-provenance','pressure-export','principal-export','equilibration'];
         return cdp.eval('['+names.map(name=>el(name)+'?.disabled ?? true').join(',')+
@@ -87,6 +147,21 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     await listing();
     await clickText('#fileList .open .fileName','log.lammps');
     await wait('all six segments',el('segment')+'?.options.length===6');
+    const originalAxis=await cdp.eval(el('x-axis')+'.value');
+    await change('x-axis','time');
+    await click('.lammps-analysis .rs-studio-open');
+    await wait('metal time plot','!!document.querySelector(".rs-studio [data-rs=units]")');
+    await cdp.eval('(()=>{'+
+        'const source=document.querySelector(".rs-studio [data-rs=import-file]"),dt=new DataTransfer();'+
+        'document.querySelector(".rs-studio [data-rs=units]").click();'+
+        'dt.items.add(new File(["# units: fs,bar\\nTime,Reference\\n0,4\\n500,1"],"reference.csv"));'+
+        'source.files=dt.files;source.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await wait('metal source in ps with fs overlay','!!document.querySelector(".rs-studio [data-rs=x-unit-review]")');
+    assert.match(await cdp.eval('document.querySelector(".rs-studio [data-rs=x-unit-review]").textContent'),/ps \/ fs/);
+    await click('.rs-studio [data-rs=close]');
+    await wait('original pressure segment intact','!document.querySelector(".rs-studio")');
+    await change('x-axis',originalAxis);
+    console.log('PASS direct LAMMPS metal time plot retains ps when comparing an fs overlay');
     await checkPoint('4','—','—');
     assert.equal(await cdp.eval(el('pressure-dimension')+'.value'),'');
     assert.equal(await cdp.eval(el('pressure-max')+'.disabled'),true);
@@ -99,6 +174,9 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     const noDim=await readReport('principal');
     assert.equal(noDim.records[0].reason,'dimension-required');
     assert.equal(noDim.records[0].span,'NaN');
+    await reopenPressure(null);
+    assert.equal(await cdp.eval(el('principal-plot')+'.disabled'),true);
+    assert.equal(await cdp.eval(el('pressure-plot')+'.disabled'),false);
     await change('pressure-dimension',2);
     assert.match(await text('principal-counts'),/4\/5.*bar/);
     assert.ok(Math.abs(Number(await text('principal-span'))-2*Math.sqrt(65))<1e-7);
@@ -107,8 +185,16 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     assert.match(plane.text,/dimension = 2D \(manual\).*unit style = metal/);
     assert.ok(!('P3' in plane.records[0]));
     assert.ok(Math.abs(Number(plane.records[0].P1)-(3-Math.sqrt(65)))<1e-12);
+    await reopenPressure(['P1 (bar)','P2 (bar)','span (bar)']);
+    await directPressure('principal',['P1 (bar)','P2 (bar)','span (bar)']);
     await checkPoint('4','3','-1');
-    await change('pressure-dimension',3);
+    // Change dimension before the lazy plot module settles. Never display
+    // the 2D data as a graph for the now selected 3D calculation.
+    const switchDuringPlot=async(name,value)=>cdp.eval('(async()=>{const target='+el('principal-plot')+';'+
+        'const opening=target.onclick(), busy=target.getAttribute("aria-busy");'+
+        'const field='+el(name)+';field.value='+q(String(value))+';field.dispatchEvent(new Event("change",{bubbles:true}));'+
+        'await opening;return [busy,!!document.querySelector(".rs-studio"),target.hasAttribute("aria-busy")];})()');
+    assert.deepEqual(await switchDuringPlot('pressure-dimension',3),['true',false,false]);
     await checkPoint('4','4','0');
     assert.match(await text('pressure-counts'),/4\/5.*3\/5/);
     assert.match(await text('pressure-coverage-pxx'),/Pxx 4\/5/);
@@ -129,6 +215,7 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     ]);
     assert.equal(axes.records[3].P3,'NaN');
     assert.equal(axes.records[4].span,axes.records[0].span);
+    await reopenPressure(['P1 (bar)','P2 (bar)','P3 (bar)','span (bar)']);
     await checkPoint('—','4','—');
     await change('record',2);
     await checkPoint('1','4','+3');
@@ -156,6 +243,8 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     assert.equal(report.records[0].Pyz,'12');
     assert.equal(report.records[3].Pxx,'NaN');
     assert.equal(report.records[4].Press,'NaN');
+    await reopenPressure(['Press (bar)'],true);
+    await directPressure('pressure',['Press (bar)'],true);
     await click(selector('export'));
     await wait('original export retained','window.fixture.saves.at(-1)?.name==="log.lammps-segment-1.dat"');
     assert.doesNotMatch((await saves()).at(-1).text,/pressure check|delta/);
@@ -174,6 +263,10 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
             assert.match(panel,lang==='en'?/Pressure check.*pass\/fail/:/压力核对.*仅供核对/);
             assert.match(panel,lang==='en'?/Principal pressures.*4\/5.*Max span/:/主压力.*4\/5.*最大极差/);
             if (lang==='en') assert.doesNotMatch(panel,/[\u4e00-\u9fff]/u);
+            if(lang==='en'&&theme==='light'){
+                assert.equal(await text('principal-plot'),'Plot');
+                await directPressure('principal',['P1 (bar)','P2 (bar)','P3 (bar)','span (bar)']);
+            }
             if (fixed) continue;
             const overflow=await cdp.eval('(()=>{const p='+el('pressure')+';p.scrollIntoView({block:"center"});'+
                 'const r=p.getBoundingClientRect();return [r.left< -1,r.right>innerWidth+1,r.width===0,'+
@@ -184,16 +277,19 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     }
     await cdp.eval('document.documentElement.dataset.theme="light";window.rdtLocale.setLanguage("zh-CN")');
     await settle();
-    await change('segment',1);
+    assert.deepEqual(await switchDuringPlot('segment',1),['true',false,false]);
     await checkPoint('4','3','-1');
     assert.ok(!await cdp.eval('Boolean('+el('pressure-dimension')+')'));
     assert.match(await text('pressure-coverage-pzz'),/0\/2.*缺列/);
     assert.match(await text('principal-counts'),/0\/2/);
     assert.match(await text('principal-reason'),/缺列.*Pxy/);
+    assert.equal(await cdp.eval(el('principal-plot')+'.disabled'),true);
+    assert.equal(await cdp.eval(el('pressure-plot')+'.disabled'),false);
     assert.equal(await cdp.eval(el('principal-max')+'.disabled'),true);
     assert.equal(await text('principal-span'),'—');
     const noShear=await readReport('principal');
     assert.equal(noShear.records[0].reason,'missing-column');
+    await reopenPressure(null);
     assert.match(noShear.text,/# Pxy: column unresolved; finite = 0\/2; missing-column/);
     const two=await readReport();
     assert.match(two.text,/dimension = 2D \(log\)/);
@@ -285,6 +381,63 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
         assert.equal(await cdp.eval(el('principal-export')+'.disabled'),false);
         assert.equal((await saves()).length,before);
         assert.ok(await cdp.eval('!'+el('pressure-export')+'.disabled && !'+el('export')+'.disabled'));
+        const receipts=[['export','notice'],['export-provenance','notice'],
+            ['pressure-export','pressure-feedback'],['principal-export','principal-feedback']];
+        const reply=async result=>cdp.eval('window.rdtNative.saveStructure=async()=>('+q(result)+');true');
+        for (const [action,note] of receipts) {
+            for (const [result,expected] of [
+                [{downloadRequested:true,path:'suggested.dat'},/已请求下载/],
+                [{},/未确认写入/],
+                [{saved:false,path:'suggested.dat'},/保存失败/],
+                [{canceled:true,path:'suggested.dat'},/取消/],
+                [{path:'C:\\private\\renamed.dat'},/renamed\.dat/],
+                [false,/取消/]
+            ]) {
+                await reply(result);
+                await click(selector(action));
+                await wait('ready after '+action,'!'+el(action)+'.disabled');
+                const feedback=await text(note);
+                assert.match(feedback,expected,action+' '+feedback);
+                assert.doesNotMatch(feedback,/suggested|private/);
+            }
+        }
+        const delayed=async action=>{
+            await cdp.eval('window.rdtNative.saveStructure=()=>new Promise(r=>{window.fixture.resolveLogSave=r;});true');
+            await click(selector(action));
+            await wait('single export in flight',receipts.map(([n])=>el(n)+'.disabled').join('&&')+' && !!window.fixture.resolveLogSave');
+        };
+        const finish=async()=>{
+            await cdp.eval('window.fixture.resolveLogSave({path:"/private/delayed.dat"});delete window.fixture.resolveLogSave;true');
+            await wait('single export released','!'+el('export')+'.disabled');
+        };
+        await delayed('principal-export');
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('pending save translated',el('principal-feedback')+'.textContent.includes("Exporting")');
+        await finish();
+        assert.match(await text('principal-feedback'),/Principal pressures.*delayed\.dat/);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await wait('receipt translated',el('principal-feedback')+'.textContent.includes("主压力")');
+        assert.doesNotMatch(await text('principal-feedback'),/private/);
+        await delayed('export');
+        await change('export-mode','all');
+        await finish();
+        assert.match(await text('notice'),/delayed\.dat.*未包含后续修改/);
+        await change('export-mode','curve');
+        assert.doesNotMatch(await text('notice'),/delayed\.dat/);
+        await delayed('pressure-export');
+        await change('pressure-dimension',2);
+        await change('pressure-dimension',3);
+        await finish();
+        assert.equal(await text('pressure-feedback'),'','returning to 3D cannot revive a retired export');
+        await delayed('export-provenance');
+        files.set(log,rows.join('\n')+'\n');
+        await click(selector('refresh-log'));
+        await wait('six fresh segments after new log',el('segment')+'?.options.length===6 && !'+el('refresh-log')+'.disabled');
+        await change('segment',1);
+        await change('segment',0);
+        await finish();
+        assert.doesNotMatch(await text('notice'),/delayed\.dat|正在导出|已导出独立来源记录/);
+        assert.equal((await saves()).length,before);
     } finally {
         await cdp.eval('window.rdtNative.saveStructure=window.fixture.saveOriginal;delete window.fixture.saveOriginal;');
     }
@@ -307,6 +460,10 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     const principal=await readReport('principal');
     assert.match(principal.text,/# units: .*atm\tatm\tatm\tatm/);
     assert.equal(principal.records.length,4105);
+    await reopenPressure(['P1 (atm)','P2 (atm)','P3 (atm)','span (atm)']);
+    const reads=chunks();
+    await directPressure('principal',['P1 (atm)','P2 (atm)','P3 (atm)','span (atm)']);
+    assert.equal(chunks(),reads,'plot the current run without rereading source pages');
     const peak=principal.records[4096];
     assert.equal(peak.source_line,'4102');
     for (const [key,x] of Object.entries({P1:3-Math.SQRT2,P2:3+Math.SQRT2,P3:6,span:3+Math.SQRT2})) {
@@ -325,6 +482,7 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     files.set(log,'binary\0\n');
     await click(selector('refresh-log'));
     await wait('invalidated results after read error',el('pressure-stale')+' && !'+el('refresh-log')+'.disabled');
+    assert.ok(!await cdp.eval('Boolean('+el('principal-plot')+' || '+el('pressure-plot')+')'));
     assert.ok(!await cdp.eval('Boolean('+el('principal-export')+' || '+el('principal-span')+' || '+el('pressure-export')+')'));
     assert.deepEqual(await exportState(),blocked,'an invalid log must not leave old export routes live');
     await click('.la-raw-details > summary');
@@ -345,7 +503,9 @@ module.exports = async ({cdp,f,wait,nav,assert,click,clickText,listing,saves,fil
     await wait('principal valid count after append',el('principal-counts')+'?.textContent.includes("4/5") && !'+el('refresh-log')+'.disabled');
     assert.deepEqual(await exportState(),blocked.map(()=>false));
     await checkProvenance(5,5);
+    console.log('PASS saved LAMMPS pressure reports in plot studio, 2D/3D, unit labels, invalid tensors and pressure selection');
     console.log('LAMMPS principal pressures: signed 2D/3D, missing shear, DAT, Esc, >1 MiB page reads, read error/retry and append passed.');
+    console.log('PASS pressure chart shortcuts, measured steps, direct SVG, missing shear, keyboard focus and paged data');
     console.log('LAMMPS pressure: hand fixtures, 6 runs, '+(fixed?'current window only':'12 layouts')+', keyboard source, DAT round-trip, append, replacement, save recovery and paged rows passed.');
 };
 module.exports.files = {[log]:rows.join('\n')+'\n',[dump]:trajectory};

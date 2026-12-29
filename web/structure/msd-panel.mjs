@@ -1,6 +1,7 @@
 import {MSD_DIRECTIONS, fitDiffusion, msdData, suggestDiffusionRange, fitRecommendedDiffusion} from './msd.mjs';
 import {compareMsdWindows,comparisonTable,msdWindowNotes,withWindowNotes} from './analysis-windows.mjs';
 import {researchUI} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {msdRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
@@ -221,7 +222,9 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     plot.setAttribute('aria-label','均方位移随时间的曲线');
     const summary = el('p','swb-hint'), readings = el('p','swb-hint swb-msd-readout');
     const selection = el('div','swb-msd-selection');
-    const saveStatus = el('p','swb-hint'); saveStatus.setAttribute('role','status');
+    const saveStatus = el('p','swb-hint'), panelSave = el('p','swb-hint');
+    const tableSave = tableSaveFeedback({tr,text},saveStatus,panelSave);
+    panel.append(panelSave);
     const dialogExport = button('导出选中曲线 DAT',exportData,'swb-primary');
     const fitControls = el('form','swb-toolbar swb-fit-controls');
     const lower = input('number',{min:0,step:'any',required:true});
@@ -260,6 +263,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     comparison.append(compareTitle,compareHint,compareForm,comparisonResult);
     let report;
     function clearComparison() {
+        tableSave.edited();
         report=null;
         comparisonResult.replaceChildren();
     }
@@ -306,6 +310,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (!result) return;
         const windows=[[lower.valueAsNumber,upper.valueAsNumber],...otherWindows.filter((bounds,i)=>!i || bounds.some(n=>n.value!==''))
             .map(bounds=>bounds.map(n=>n.valueAsNumber))];
+        tableSave.edited();
         report=compareMsdWindows(result,selected,windows);
         if (!report.error) {fit=null;fitHint.textContent=fitStatus.textContent='';refreshPlot();}
         renderComparison();
@@ -448,6 +453,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             defaultDt:dt.value === '',averageOrigins:averageOrigins.checked};
         running = true; submit.disabled = true; stop.disabled = false; stop.hidden = false;
         retry.hidden=true;
+        tableSave.reset();
         const snapshot = context.start(), source=sourceName?.();
         let succeeded=false;
         progress.hidden = false; progress.max = Math.max(1,settings.end-settings.start+1); progress.value = 0;
@@ -459,6 +465,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             });
             if (disposed) return;
             if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 MSD 结果。' : ''); return; }
+            tableSave.reset();
             result = computed; fit = null; fitStatus.textContent = fitHint.textContent = '';
             for (const node of otherWindows.flat()) node.value='';
             clearComparison();renderComparison();
@@ -475,7 +482,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             lower.value = template?.lower || '0'; upper.value = template?.upper || String(result.times.at(-1));
             template=null;
             status.textContent = `${result.channels.length} 条曲线 · ${result.times.length} 帧 · ${clock}`;
-            readings.textContent = ''; saveStatus.textContent = '';
+            readings.textContent = '';
             view.hidden = false; exportButton.hidden = !save;
             badge(result.channels.length+' 条曲线');
             selection.replaceChildren(...curveLegend({el,input,field},result.channels.map(channel=>({
@@ -491,15 +498,11 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         }
     }
     async function exportData() {
-        if (!save || !result) return;
-        try {
+        if (disposed || !save || !result || !selected.size) return;
+        return tableSave.write(()=>{
             const data=withWindowNotes(msdData(result,selected,fit),msdWindowNotes(result,report));
-            const outcome = await save(withAnalysisNote(data,analysisNote(record)));
-            const text = outcome?.cancelled ? '已取消导出。' : '已保存选中的 MSD 曲线。';
-            if (dialog.open) saveStatus.textContent = text; else status.textContent = text;
-        } catch (error) {
-            if (dialog.open) saveStatus.textContent = error.message; else status.textContent = error.message;
-        }
+            return save(withAnalysisNote(data,analysisNote(record)));
+        });
     }
     const settingsFields = {start,end,dt,timeBasis,...(timeStyle && {timeStyle}),interval,elements,ids,...(lammps && {types,molecules}),
         coordinates,drift,assumeOrder,averageOrigins};
@@ -508,6 +511,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         restore:value=>{applyFields(settingsFields,value.fields);template=value;restoreInputs();}});
     panel.append(recipes);
     function localizeRecord() {
+        tableSave.refresh();
         recipes.refreshRecipeLanguage?.();
         renderSummary();
         renderComparison();
@@ -519,7 +523,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     function restoreInputs() {customEnd=end.value!==String(Math.max(2,count));context.update();requestCaption();}
     localizeRecord();
     return {panel,settingsFields,restore:restoreInputs,
-        sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
+        sourceChanged(note){tableSave.reset();context.sourceChanged(note); if (running) stop.click();},update(available) {
         if (count === available) {requestCaption();return;}
         count = available;
         start.max = Math.max(1,count-1); end.max = Math.max(2,count);
@@ -530,6 +534,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (count<2 && !running) status.textContent = '至少需要两帧轨迹。';
         else if (!running && !result) status.textContent = '';
     },dispose() {
+        tableSave.reset();
         disposed = true; win.removeEventListener('rdt-language-change',localizeRecord); observer?.disconnect(); if (dialog.open) dialog.close();
     }};
 }

@@ -1,4 +1,5 @@
 import {comparisonWindows,summarizeWindow,windowTable} from './potential-comparison-window.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {hasDynamicsSeries} from './potential-md-study.mjs';
 import {prettyNumber as fmt,setNote} from './research-ui.mjs';
 
@@ -156,8 +157,7 @@ export function timeWindowView(ui,batch,{plot,state,signal,openAt,write}){
     save.disabled=saving=true;setNote(status,'');
     try{
       const answer=await write(name,windowTable(result,samples));
-      if(!signal.aborted&&request===version)setNote(status,answer===false||answer?.cancelled?
-        tr('已取消。','Cancelled.'):tr('已提交保存。','Sent to local storage.'));
+      if(!signal.aborted&&request===version)setNote(status,fileSaveMessage(answer,tr));
     }catch(e){
       if(!signal.aborted&&request===version)setNote(status,ui.english?e.english||e.message:e.message,true);
     }finally{saving=false;save.disabled=!result;}

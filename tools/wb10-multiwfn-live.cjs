@@ -1,6 +1,9 @@
 'use strict';
+const receipts=require('./analysis-table-receipts.cjs');
 module.exports=async({assert,cdp,click,wait,button,set,screenshot})=>{
     const q=JSON.stringify,shown=s=>wait(s,'!!document.querySelector('+q(s)+')?.getClientRects().length');
+    const inPage=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+JSON.stringify(args)+')');
+    const section=key=>'details:has(> .swb-toolbar > [data-mw-export='+key+'])';
     const key=async(key,windowsVirtualKeyCode)=>{for(const type of ['keyDown','keyUp'])
         await cdp.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode});};
     await cdp.send('Page.bringToFront');
@@ -53,7 +56,54 @@ module.exports=async({assert,cdp,click,wait,button,set,screenshot})=>{
         if(i<2){
             assert.match(await cdp.eval(inspect+'.innerText'),i===0?/δg_inter/:/RDG/);
             await screenshot('wb10-grid-'+(en?'en':'zh'),null,true);
+            const scope=section('weak');
+            const edit=()=>inPage(scope=>{
+                const root=document.querySelector(scope),level=root.querySelector('input[type=number]');
+                level.value=String(level.valueAsNumber*1.1);
+                level.dispatchEvent(new Event('input',{bubbles:true}));
+                return [...root.querySelectorAll('[data-mw-export]')].map(n=>n.disabled);
+            },scope);
+            await receipts({assert,cdp,wait},scope,'[data-mw-export=weak]',{native:true,en,edit});
+            const note=()=>inPage(scope=>document.querySelector(scope+' .swb-table-save').textContent,scope);
+            assert.match(await note(),en?/Later edits are not included/:/未包含后续修改/);
+            assert.deepEqual(await edit(),[true,true]);
+            await click('[data-mw-replot]');
+            await wait('scatter recalculated','!document.querySelector("[data-mw-export=scatter]").disabled');
+            assert.equal(await note(),'');
+            await receipts({assert,cdp,wait},scope,'[data-mw-export=scatter]',{native:true,en,format:'png',reset:async()=>{
+                await edit();
+                await click('[data-mw-replot]');
+            }});
+            assert.equal(await note(),'','old image receipt must not describe regenerated data');
         }else assert.equal(await cdp.eval(inspect+'.querySelector("tbody").rows.length'),[16,4,3][i-2]);
+        if(i>=2){
+            for(const key of id==='water'?['charges','topology','bonds']:['charges']){
+                const scope=section(key);
+                await inPage(scope=>{document.querySelector(scope).open=true;},scope);
+                await receipts({assert,cdp,wait},scope,'[data-mw-export='+key+']',{native:true,en});
+            }
+        }
+        if(id==='water'){
+            const source=async valid=>inPage(async (scope,valid)=>{
+                const root=document.querySelector(scope),input=root.querySelector('input[type=file]');
+                const {sampleBytes}=await import('/structure/multiwfn-samples.mjs');
+                const transfer=new DataTransfer();
+                transfer.items.add(new File([valid?await sampleBytes('H2O.chg'):'no atoms here'],'input.chg'));
+                input.files=transfer.files;
+                input.dispatchEvent(new Event('change',{bubbles:true}));
+                return [root.querySelector('[data-mw-export]').disabled,root.querySelector('.swb-table-save').textContent,
+                    root.querySelector('tbody').rows.length];
+            },section('charges'),valid);
+            assert.deepEqual(await source(false),[true,'',3]);
+            await click('[data-mw-read=charges]');
+            await wait('invalid charge file rejected','!document.querySelector("[data-mw-read=charges]").disabled');
+            assert.equal(await cdp.eval('document.querySelector("[data-mw-export=charges]").disabled'),true);
+            assert.deepEqual(await source(true),[true,'',3]);
+            await click('[data-mw-read=charges]');
+            await wait('matched charges can export again','!document.querySelector("[data-mw-export=charges]").disabled');
+            assert.match(await inPage(scope=>document.querySelector(scope+' .swb-table-save').textContent,section('bonds')),/late\.dat/);
+            console.log('PASS separate results, old charge export blocked, invalid file recovery');
+        }
         assert.equal(await cdp.eval('hasUnsavedGeneratedStructure()'),false);
         await click(save);await wait('ZIP ready','fixture.mw.zips.length==='+String(i+1));
         const result=await cdp.eval('fixture.mw.zips.at(-1)');

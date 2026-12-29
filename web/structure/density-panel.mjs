@@ -1,6 +1,7 @@
 import {densityDifference,densityCube,densityDat,planeProfile,isVolumeFile,isChargeFile} from './density-field.mjs';
 import {researchUI,prettyNumber} from './research-ui.mjs';
 import {showFigureStudio} from './figure-studio.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 
 export function mountDensity({ui,entries,file,resolvePath,original,receive,reading,show,saveDat,saveChart,saveCube,feedback}){
     const {doc,el,field,fields,button,select,input,fileControl}=ui;
@@ -33,9 +34,11 @@ export function mountDensity({ui,entries,file,resolvePath,original,receive,readi
     const cubeExport=tag('cube',button('导出差分 CUBE',exportCube));cubeExport.hidden=!saveCube;
     const restore=tag('original',button('返回原始场 A',restoreA));
     const outcome=tag('help',el('p','正值为电子积累，负值为电子耗减。沿所选分数坐标的等值面计算平均，距离沿平面法向。净积分为有符号的电子数变化。','vout-caption'));
-    report.append(readout,detail,warning,outcome,fields(field('平面法向对应轴',profileAxis),chart,table,cubeExport,restore));
+    const exportNote=el('p','','vout-caption'),tableSave=tableSaveFeedback({tr,text},exportNote);
+    report.append(readout,detail,warning,outcome,fields(field('平面法向对应轴',profileAxis),chart,table,cubeExport,restore),exportNote);
     let current,names=[],profile;
     function restoreA(){
+        tableSave.reset();
         if(current && original().data)show(original().data);
         current=profile=undefined;report.hidden=true;
     }
@@ -60,6 +63,8 @@ export function mountDensity({ui,entries,file,resolvePath,original,receive,readi
     const display=n=>prettyNumber(n,7);
     function draw(relabel=false){
         if(!current)return;
+        tableSave.refresh();
+        cubeExport.title=tr('导出 CUBE 时，坐标和密度使用原子单位。','The exported CUBE uses atomic units for coordinates and density.');
         if(!relabel || !profile)profile=planeProfile(current,+profileAxis.value);
         readout.replaceChildren();
         for(const [label,value] of [[tr('电子积累','Accumulation'),profile.positive],[tr('电子耗减','Depletion'),profile.negative],
@@ -104,25 +109,24 @@ export function mountDensity({ui,entries,file,resolvePath,original,receive,readi
         if(!profile || !current)return;
         const k='abc'[+profileAxis.value],x=profile.x;
         showFigureStudio(doc,{kind:'density',title:current.title,xLabel:tr('法向距离','Normal distance')+' (Å)',
-            yLabel:'Δn (Å⁻³)',curves:[{x,y:profile.mean,color:'#087f95',label:'Δn · '+k}]},saveChart,ui.dialog);
+            yLabel:'Δn (Å⁻³)',curves:[{x,y:profile.mean,xUnit:'Å',unit:'Å⁻³',color:'#087f95',label:'Δn · '+k}]},saveChart,ui.dialog);
     }
     async function exportProfile(){
-        if(!profile || !current)return;
-        try{await saveDat('density-profile-'+'abc'[+profileAxis.value],densityDat(current,profile,names));}
-        catch(error){feedback(text(error.message));}
+        if(!profile || !current || !saveDat)return;
+        return tableSave.write(()=>saveDat('density-profile-'+'abc'[+profileAxis.value],densityDat(current,profile,names)));
     }
     async function exportCube(){
         if(!current || !saveCube)return;
-        await reading(async(signal,progress)=>{
+        await reading((signal,progress)=>tableSave.write(async()=>{
             const output=await densityCube(current,{signal,progress});
             signal.throwIfAborted();
-            const reply=await saveCube(output);
-            if(!reply?.cancelled)feedback(tr('差分 CUBE 已导出，坐标和密度使用原子单位。','Difference CUBE exported. Coordinates and density use atomic units.'));
-        });
+            return saveCube(output);
+        }));
     }
-    profileAxis.onchange=()=>draw();
+    profileAxis.onchange=()=>{tableSave.edited();draw();};
     update(false);
     return {diff,report,relabel:()=>draw(true),reset(){
+        tableSave.reset();
         current=profile=undefined;report.hidden=true;confirm.checked=false;unitA.value='';update(false);
     }};
 }

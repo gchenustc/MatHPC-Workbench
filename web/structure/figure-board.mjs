@@ -1,4 +1,8 @@
-import {publicationSvg,publicationRange,plotSettings} from './publication-plot.mjs';
+import {publicationSvg,publicationRange,plotSettings,ordinate} from './publication-plot.mjs';
+import {seriesStyle,symbolsOnly} from './plot-appearance.mjs';
+import {plotReferences} from './plot-references.mjs';
+import {declaredUnit} from './plot-column-labels.mjs';
+import {samplePosition as position,hiddenDot,closestSample} from './plot-samples.mjs';
 
 const fail=code=>{throw Error(code);};
 const xml=s=>String(s??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'')
@@ -10,6 +14,10 @@ const defaultGrid={layout:'1x2',font:'Arial',size:20,legend:'top',grid:true,widt
     shareX:false,shareY:false,labels:'abc',transparent:false,notes:true,legendOrder:'panel'};
 export const boardGrids=['1x1','1x2','2x1','2x2','1x3','3x1','2x3','3x2'];
 export const blankBoard=()=>({panels:[],settings:{...defaultGrid}});
+export function panelMarker(labels,index){
+    if(labels==='none')return '';
+    return '('+(labels==='123'?index+1:String.fromCharCode(97+index))+')';
+}
 export function gridCount(layout){
     if(!boardGrids.includes(layout))fail('grid');
     return layout.split('x').reduce((v,d)=>v*Number(d),1);
@@ -32,6 +40,27 @@ function annotations(source){
     return Object.keys(result).length?{axisAnnotations:result}:{};
 }
 
+const applies=(c,a)=>a==='x'||(c.yAxis==='right'?'r':'y')===a;
+const seriesUnit=(c,a)=>declaredUnit(a==='x'?c.xUnit:c.unit);
+function shareAxis(a,plots,ranges,common,sharedInsets){
+    const labels=new Set(plots.map(p=>String(p.model[a+'Label']??'').trim()));
+    if(labels.size!==1||labels.has(''))fail(a+'Label');
+    const units=new Set();
+    for(const p of plots)for(const c of p.model.curves){
+        if(c.visible===false||!applies(c,a))continue;
+        const unit=seriesUnit(c,a);
+        if(unit)units.add(unit);
+    }
+    if(units.size>1)throw Object.assign(Error(a+'Unit'),{units:[...units]});
+    const axisModes=new Set(plots.map(({config:c})=>(c[a+'Scale']??'linear')+(c[a+'Reverse']?'-':'+')));
+    if(axisModes.size!==1)fail(a+'Scale');
+    const min=a+'min',max=a+'max',step=a+'step';
+    common[min]=Math.min(...ranges.map(r=>r[min]));
+    common[max]=Math.max(...ranges.map(r=>r[max]));common[step]='';
+    for(const side of [min,max])sharedInsets[side]=Math.max(...ranges.map(r=>r[side]===common[side]?r.insets[side]:0));
+    return units.values().next().value;
+}
+
 // Keep numerical series and displayed labels. Readers and file handles never go into the local draft.
 export function plotPanel(data,config){
     const curves=[],read=[];
@@ -40,7 +69,10 @@ export function plotPanel(data,config){
         if(c.visible===false)continue;
         n+=c.x.length;
         if(!Number.isSafeInteger(n)||n>1e6||curves.length>=96||c.x.length!==c.y.length)fail('limit');
-        const item={label:labelText(c.label),color:short(c.color,10),dash:!!c.dash,markers:!!c.markers,
+        const item={...(c.legendLabel?{legendLabel:labelText(c.legendLabel)}:{}),label:labelText(c.label),color:short(c.color,10),...(c.yAxis==='right'?{yAxis:'right'}:{}),
+            ...(c.imported||c.overlay?{overlay:true}:{}),
+            ...(typeof c.unit==='string'?{unit:labelText(c.unit)}:{}),
+            ...(typeof c.xUnit==='string'?{xUnit:labelText(c.xUnit)}:{}),...seriesStyle(c),
             x:array(c.x),y:array(c.y),gaps:c.gaps?Uint8Array.from(c.gaps,Boolean):undefined};
         if(c.pointsOnly)item.pointsOnly=true;
         if(c.pointsOnly && c.hollow)item.hollow=true;
@@ -54,31 +86,18 @@ export function plotPanel(data,config){
         }
         curves.push(item);read.push(c.imported?undefined:i);
     }
-    const model={title:short(data.title,500),note:short(data.note,600),xLabel:labelText(data.xLabel),yLabel:labelText(data.yLabel),curves,
+    const model={title:short(data.title,500),note:short(data.note,600),xLabel:labelText(data.xLabel),yLabel:labelText(data.yLabel),
+        ...(data.legendTitle?{legendTitle:labelText(data.legendTitle)}:{}),
+        ...(typeof data.rLabel==='string'?{rLabel:labelText(data.rLabel)}:{}),curves,
         ...annotations(data.axisAnnotations),
+        ...(data.references===undefined?{}:{references:plotReferences(data.references)}),
         guides:(data.guides||[]).map(({x,color})=>({x,color})),regions:(data.regions||[]).map(({lo,hi,color})=>({lo,hi,color}))};
     const panel={kind:'plot',model,config:plotSettings(config),insets:[]};
     const getFrame=data.boardFrame && ((ci,index,signal)=>read[ci]===undefined?undefined:data.boardFrame(read[ci],index,signal));
     return {panel,getFrame};
 }
-function position(plot,c,index){
-    const x=c?.x[index],y=c?.y[index];
-    if(!Number.isFinite(x)||!Number.isFinite(y)||x<plot.xmin||x>plot.xmax||y<plot.ymin||y>plot.ymax)return;
-    return [plot.px(x),plot.py(y)];
-}
-// A zero-weight point without a connecting line has no marker to pick.
-const hiddenDot=(c,i)=>c.pointsOnly && c.radii && !(c.radii[i]>0);
 export function nearestSample(panel,plot,x,y){
-    let best,dist=Infinity;
-    panel.model.curves.forEach((c,ci)=>{
-        for(let i=0;i<c.x.length;i++){
-            if(hiddenDot(c,i))continue;
-            const p=position(plot,c,i);if(!p)continue;
-            const d=(x-p[0])**2+(y-p[1])**2;
-            if(d<dist){dist=d;best={curve:ci,index:i};}
-        }
-    });
-    return best;
+    return closestSample(panel.model.curves,plot,x,y);
 }
 function picture(shot,x,y,w,h){
     if(typeof shot?.png!=='string'||shot.png.length>16*1024*1024||
@@ -126,16 +145,17 @@ export function suggestInset(p,plot,item,f){
         }
     }
     for(const c of p.model.curves){
+        const projectY=ordinate(plot,c);
         let prevX,prevY;
         for(let i=0;i<c.x.length;i++){
-            const x=Math.round(X(plot.px(c.x[i]))),y=Math.round(Y(plot.py(c.y[i])));
+            const x=Math.round(X(plot.px(c.x[i]))),y=Math.round(Y(projectY(c.y[i])));
             if(!Number.isFinite(x)||!Number.isFinite(y)){prevX=undefined;continue;}
-            if(c.pointsOnly){if(!hiddenDot(c,i))put(x,y);}
+            if(symbolsOnly(c)){if(!hiddenDot(c,i))put(x,y);}
             else if(prevX===undefined||c.gaps?.[i])put(x,y);
             else if(prevX!==x||prevY!==y)line(prevX,prevY,x,y);
             if(c.errors&&i%Math.max(1,c.errors.stride||1)===0){
                 const {x:ax,y:ay}=c.errors;
-                if(ay)line(x,Y(plot.py(c.y[i]-ay.minus[i])),x,Y(plot.py(c.y[i]+ay.plus[i])));
+                if(ay)line(x,Y(projectY(c.y[i]-ay.minus[i])),x,Y(projectY(c.y[i]+ay.plus[i])));
                 if(ax)line(X(plot.px(c.x[i]-ax.minus[i])),y,X(plot.px(c.x[i]+ax.plus[i])),y);
             }
             prevX=x;prevY=y;
@@ -185,14 +205,15 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
     const gap=Math.round(cfg.size*.8),width=cols*cfg.width+(cols-1)*gap,height=rows*cfg.height+(rows-1)*gap;
     if(width>5000||height>5000||width*height>16e6)fail('dimensions');
     const plots=panels.filter(p=>p.kind==='plot');
-    const ranges=plots.map(p=>publicationRange(p.model,p.config));
-    const common={};
-    for(const k of ['x','y']){
-        if(!s['share'+k.toUpperCase()]||plots.length<2)continue;
-        const labels=new Set(plots.map(p=>p.model[k+'Label'].trim()));
-        if(labels.size!==1||labels.has(''))fail(k+'Label');
-        common[k+'min']=Math.min(...ranges.map(r=>r[k+'min']));
-        common[k+'max']=Math.max(...ranges.map(r=>r[k+'max']));common[k+'step']='';
+    const ranges=plots.map(p=>publicationRange(p.model,{...p.config,width:cfg.width,height:cfg.height,size:cfg.size}));
+    const common={},sharedInsets={},sharedUnits={};
+    const share=a=>{sharedUnits[a]=shareAxis(a,plots,ranges,common,sharedInsets);};
+    if(s.shareX&&plots.length>1)share('x');
+    if(s.shareY&&plots.length>1){
+        const active=range=>['y','r'].filter(a=>Number.isFinite(range[a+'min'])&&Number.isFinite(range[a+'max']));
+        const expected=active(ranges[0]);
+        if(plots.some((_,i)=>active(ranges[i]).join(',')!==expected.join(',')))fail('ySides');
+        for(const a of expected)share(a);
     }
     const f=cfg.size,positions=[],preflight=[];
     // Compatibility normalization collapses distinct scientific names such as x₂ and x².
@@ -219,14 +240,25 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
             const config={...p.config,width:cfg.width,height:cfg.height,font:cfg.font,size:f,
                 legend:cfg.legend,grid:cfg.grid,transparent:true,...common};
             const plotted=p.model.curves.filter(c=>c.visible!==false);
+            // Legacy figures may have no unit metadata at all. Only flag
+            // incomplete evidence where a shared axis has a declared peer.
+            for(const [axis,unit] of Object.entries(sharedUnits)){
+                if(!unit)continue;
+                const count=plotted.filter(c=>applies(c,axis)&&!seriesUnit(c,axis)).length;
+                if(count)preflight.push({panel:i,code:'unitMissing',axis,unit,count});
+            }
+            if(!('x' in sharedUnits)){
+                const names=new Set(plotted.map(c=>seriesUnit(c,'x')).filter(Boolean));
+                if(names.size>1)preflight.push({panel:i,code:'xUnitMixed',count:names.size});
+            }
             const legendIndices=s.legendOrder==='shared' ? plotted.map((_,j)=>j)
                 .sort((a,b)=>(rank(plotted[a].label)-rank(plotted[b].label))||a-b) : undefined;
             const warnings=new Map();
             const chart=publicationSvg({...p.model,note:s.notes?p.model.note:''},config,plot=>rec.plot=plot,{
-                legendIndices,warning:(code,count=1)=>warnings.set(code,(warnings.get(code)??0)+count)
+                legendIndices,sharedInsets,warning:(code,count=1)=>warnings.set(code,(warnings.get(code)??0)+count)
             });
             for (const [code,count] of warnings) preflight.push({panel:i,code,count});
-            svg+=chart.replace('id="plot"','id="plot-'+i+'"').replaceAll('url(#plot)','url(#plot-'+i+')');
+            svg+=chart.replace('id="plot"','id="plot-'+i+'"').replaceAll('clip-path="url(#plot)"','clip-path="url(#plot-'+i+')"');
             if(p.insets.length>8)fail('limit');
             rec.boxes=p.insets.map(a=>insetBounds(rec.plot,a,f));
             for(const [j,a] of p.insets.entries())svg+=callout(p,rec.plot,a,f,rec.boxes[j]);
@@ -236,13 +268,60 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
             if(title)svg+=words(title,cfg.width/2,f*1.55,f*1.25,cfg.width-6*f,()=>preflight.push({panel:i,code:'title',count:1}));
         }else fail('image');
         if(s.labels!=='none'){
-            const a=s.labels==='123'?i+1:String.fromCharCode(97+i);
-            svg+='<text x="'+f*.36+'" y="'+f*1.45+'" font-size="'+f*1.22+'" font-weight="bold" style="paint-order:stroke" stroke="white" stroke-width="3">('+a+')</text>';
+            svg+='<text x="'+f*.36+'" y="'+f*1.45+'" font-size="'+f*1.22+'" font-weight="bold" style="paint-order:stroke" stroke="white" stroke-width="3">'+panelMarker(s.labels,i)+'</text>';
         }
         svg+='</g>';
         if(svg.length>20*1024*1024)fail('limit');
     }
     return {svg:svg+'</g></svg>',width,height,positions,preflight};
+}
+
+// Range edits live only in this open layout. Track configurations instead
+// of panel indices or curve arrays so that moving or removing a panel is safe.
+export function boardRangeEdits(board){
+    const history=[];
+    const plots=()=>board.panels.filter(p=>p.kind==='plot');
+    const shared=a=>a==='x'?board.settings.shareX:board.settings.shareY;
+    function sharedAxes(axes){
+        return plots().length>1?axes.filter(shared):[];
+    }
+    function latest(){
+        while(history.length&&!plots().some(p=>history.at(-1).has(p.config)))history.pop();
+        return history.at(-1);
+    }
+    function apply(changes){
+        // Validate the full layout before touching live panels. A wider
+        // range can expose crowded path labels or invalidate an inset.
+        const panels=board.panels.map(p=>changes.has(p.config)?{...p,config:changes.get(p.config)}:p);
+        const preview=composeBoard({panels,settings:board.settings},{preview:true});
+        for(const p of plots())if(changes.has(p.config))p.config=changes.get(p.config);
+        return preview;
+    }
+    function fit(index,axes){
+        const selected=board.panels[index];
+        if(selected?.kind!=='plot'||!axes.length||axes.some(a=>!['x','y','r'].includes(a)))fail('range');
+        const changes=new Map();
+        for(const p of plots()){
+            const next={...p.config};
+            for(const a of axes){
+                if(p!==selected&&!shared(a))continue;
+                next[a+'min']=next[a+'max']=next[a+'step']='';
+            }
+            if(Object.keys(next).some(k=>next[k]!==p.config[k]))changes.set(p.config,next);
+        }
+        if(!changes.size)return;
+        const preview=apply(changes);
+        history.push(new Map(Array.from(changes,([before,after])=>[after,before])));
+        return preview;
+    }
+    function undo(){
+        const changes=latest();
+        if(!changes)return;
+        const preview=apply(changes);
+        history.pop();
+        return preview;
+    }
+    return {fit,undo,sharedAxes,canUndo:()=>!!latest()};
 }
 
 // Only an explicit save writes the draft. An empty revisioned record prevents stale windows from resurrecting it.

@@ -1,4 +1,5 @@
 import {resultInputFrame} from './potential-results.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {completeVelocities} from './potential-velocity.mjs';
 import {matchesEnsembleTimeline} from './potential-ensemble-settings.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
@@ -141,7 +142,7 @@ export function showVelocityStart(ui,p,state,{write,base,reuse,signal}){
     save.disabled=true;
     try{
       const result=await write(base+'-'+(choice.value==='input'?'imported':'step-'+record.step)+'.extxyz',writeXyz(selected(),'extxyz'));
-      if(typeof result==='string')setNote(error,result);
+      if(panel.open&&!signal?.aborted)setNote(error,typeof result==='string'?result:fileSaveMessage(result,tr));
     }catch(e){if(e.name!=='AbortError')setNote(error,ui.english&&e.english?e.english:e.message,true);}
     finally{save.disabled=false;}
   },'plain');

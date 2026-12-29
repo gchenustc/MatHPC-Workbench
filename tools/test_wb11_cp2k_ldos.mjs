@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cp2kPdosCurves,parseCp2kPdos} from '../web/structure/cp2k-pdos.mjs';
+import {cp2kPdosCurves,cp2kPdosFigure,parseCp2kPdos} from '../web/structure/cp2k-pdos.mjs';
+import {plotArchive,readPlotArchive} from '../web/structure/plot-package.mjs';
+import {hartreeEv} from '../web/structure/cp2k-neb.mjs';
 import {appendCp2kLdosSelection,cp2kLdosOverlap,cp2kPdosOrbitalIndices} from '../web/structure/cp2k-ldos-evidence.mjs';
 import {buildCp2kInput,defaultCp2kOptions} from '../web/structure/cp2k-builder.mjs';
 import {readCp2kInput} from '../web/structure/cp2k-input.mjs';
@@ -58,7 +60,7 @@ test('selection uses positions, validates all indices and preserves both syntax 
 });
 for(const [version,dir] of [['9.1',process.env.WB11_CP2K_NATIVE91],['2026.2',process.env.WB11_CP2K_NATIVE262]]){
   test('Native '+version+' atom-group projections from authorized small synthetic water calculation',
-    {skip:dir?false:'No native '+version+' sample directory specified'},()=>{
+    {skip:dir?false:'No native '+version+' sample directory specified'},async()=>{
       const files=readdirSync(dir).filter(path=>/-list[123]-1\.pdos$/i.test(path)).sort();
       assert.equal(files.length,3);
       const blocks=files.map(name=>parseCp2kPdos(readFileSync(join(dir,name),'utf8'),name)[0]);
@@ -72,6 +74,30 @@ for(const [version,dir] of [['9.1',process.env.WB11_CP2K_NATIVE91],['2026.2',pro
         assert.deepEqual([a.energy,a.occupation,b.energy,b.occupation],[all.energy,all.occupation,all.energy,all.occupation]);
         const weight=(r,subset)=>subset.reduce((sum,j)=>sum+r.weights[j],0);
         assert.ok(Math.abs(weight(a,grouped[0])+weight(b,grouped[1])-weight(all,grouped[2]))<1e-6);
+      }
+      const traces=blocks.map((block,i)=>({block,key:'all',source:join(dir,files[i]),indices:grouped[i]}));
+      const ef=blocks[0].fermi*hartreeEv,peak=blocks[0].rows[0].energy*hartreeEv;
+      let original;
+      for(const reference of ['absolute','fermi']){
+        const zero=reference==='fermi'?ef:0;
+        const settings={reference,min:peak-zero-1,max:peak-zero+1,sigma:.1};
+        const points=cp2kPdosCurves(traces,settings);
+        const model=cp2kPdosFigure(traces,points,settings);
+        const bytes=new Uint8Array(await (await plotArchive(model,{})).arrayBuffer());
+        const {model:{curves}}=await readPlotArchive(bytes);
+        assert.deepEqual(curves.map(c=>c.energyReference.file),files);
+        assert.ok(curves.every(c=>c.energyReference.shift===zero&&c.energyReference.pdos.projection==='all'));
+        const [a,b,total]=curves;
+        assert.ok(Math.max(...total.y)>0);
+        for(let j=0;j<points.length;j++){
+          assert.ok(Math.abs(a.y[j]+b.y[j]-total.y[j])<1e-5);
+          assert.equal(total.y[j],points[j].dos2);
+          if(original){
+            assert.ok(Math.abs(total.x[j]+ef-original.x[j])<1e-12);
+            assert.ok(Math.abs(total.y[j]-original.y[j])<1e-10);
+          }
+        }
+        original=total;
       }
     });
 }

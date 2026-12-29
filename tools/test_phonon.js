@@ -16,6 +16,17 @@ test('Phonopy segments keep path breaks, near-zero negatives, and named endpoint
     const p=phononSpectrum(d);assert.equal(p.curves[0].gaps[17],1);assert.equal(p.curves[0].gaps[18],0);
     assert.equal(phononSpectrum(parsePhonopy(data({bands:false}))).curves[0].pointsOnly,true);
 });
+test('phonon plots retain the displayed frequency unit and distinguish path coordinates from indices',async()=>{
+    const {parsePhonopy,parseVaspPhonon,phononSpectrum}=await core;
+    const band=parsePhonopy(data()),mesh=parsePhonopy(data({bands:false})),gamma=parseVaspPhonon(outcar(false));
+    for(const [unit,factor] of [['THz',1],['cm⁻¹',1e10/299792458],['meV',4.135667696923859]]){
+        for(const d of [band,mesh,gamma]){
+            const {curves}=phononSpectrum(d,{unit,scale:.5});
+            assert.ok(curves.every(c=>c.unit===unit&&c.xUnit===(d===band?undefined:'index')));
+            close(curves[0].y[0],d.qs[0].modes[0].frequency*factor*.5);
+        }
+    }
+});
 test('Mode animation uses complex phase of the full atomic position, common scale and physical mass ratios',async()=>{
     const {parsePhonopy,makePhononMode}=await core;
     const d=parsePhonopy(data());

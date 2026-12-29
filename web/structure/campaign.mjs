@@ -383,7 +383,7 @@ export function campaignTable(manifest,rows,tolerance){
             r.task.variant,r.task.value,r.task.atoms,num(r.output?.metrics?.energy?.value),num(r.meV),num(r.delta),num(r.worst),
             Number(!r.issues.length && Number.isFinite(r.meV)),Number(!!r.recommended),r.task.id,r.status,r.issues.join(',')||'-',r.pressure?.source || '-',num(r.pressure?.value)].join('\t'))].join('\n')+'\n';
 }
-export function campaignCurves(rows){
+export function campaignCurves(rows,settingUnit){
     const groups=new Map();
     for(const row of rows){
         if(!groups.has(row.task.variant))groups.set(row.task.variant,[]);
@@ -393,7 +393,8 @@ export function campaignCurves(rows){
     for(const [i,group] of groups){
         group.sort((a,b)=>a.task.value-b.task.value);
         if(!group.some(r=>Number.isFinite(r.delta) && !r.issues.length))continue;
-        curves.push({label:'#'+i+' · '+group[0].task.label.slice(0,36),markers:true,
+        curves.push({label:'#'+i+' · '+group[0].task.label.slice(0,36),markers:true,unit:'meV/atom',
+            ...(settingUnit==='eV'||settingUnit==='Ry'?{xUnit:settingUnit}:{}),
             x:Float64Array.from(group,r=>r.task.value),y:Float64Array.from(group,r=>r.issues.length?NaN:r.delta??NaN),
             gaps:Uint8Array.from(group,(_,j)=>Number(j>0 && !Number.isFinite(group[j-1].delta)))});
     }

@@ -57,6 +57,8 @@ module.exports=async function workflows(ctx){
     if(test==='spectra'||test==='materials')return require('./spectra-live.cjs')(ctx);
     if(test==='em')return require('./edge-live.cjs')(ctx);
     if(test==='plot')return require('./plot-package-live.cjs')(ctx);
+    if(test==='plot-units')return require('./plot-analysis-units-live.cjs')(ctx);
+    if(test==='plot-style')return require('./plot-style-live.cjs')(ctx);
     if(test==='ink')return require('./illustration-live.cjs')(ctx);
     if(test==='movie')return require('./illustration-live.cjs')(ctx);
     if(test==='figure-preflight')return require('./figure-preflight-live.cjs')(ctx);

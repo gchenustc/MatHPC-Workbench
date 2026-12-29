@@ -1,12 +1,12 @@
 import {prettyNumber} from './research-ui.mjs';
 import {axisTitle} from './evolution-data.mjs';
 
-const fmt=x=>prettyNumber(x,5);
 // Keep short labels unless they would hide a change between adjacent samples.
 export function axisValue(x,k,digits=5){
     const value=x[k],label=prettyNumber(value,digits);
-    if((k>0 && label===prettyNumber(x[k-1],digits)) ||
-        (k+1<x.length && label===prettyNumber(x[k+1],digits)))return String(value);
+    if(!Number.isFinite(value))return label;
+    if((k>0 && value!==x[k-1] && label===prettyNumber(x[k-1],digits)) ||
+        (k+1<x.length && value!==x[k+1] && label===prettyNumber(x[k+1],digits)))return String(value);
     return label;
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -65,8 +65,12 @@ export function plotBounds(series){
     let lo=Infinity,hi=-Infinity;
     for(const values of series)for(const v of values)if(Number.isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}
     if(!Number.isFinite(lo))return [0,1];
-    const min=Math.max(Math.abs(hi)*1e-12,1e-12);
-    if(hi-lo<=min){const margin=hi===0?.5:Math.max(min,Math.abs(hi)*.04);return [lo-margin,hi+margin];}
+    // Pad only constants. A large reference value does not make smaller,
+    // representable fluctuations negligible on the plotted scale.
+    if(hi===lo){
+        const margin=hi===0?.5:Math.max(1e-12,Math.abs(hi)*.04);
+        return [Math.max(-Number.MAX_VALUE,lo-margin),Math.min(Number.MAX_VALUE,hi+margin)];
+    }
     return [lo,hi];
 }
 export function atPosition(x,value){
@@ -111,7 +115,8 @@ export function linkedChart(ui,onSeek){
         for(const l of lines){
             l.marker.style.left=f;
             const value=l.y[k];
-            l.value.textContent=fmt(value);
+            l.value.textContent=axisValue(l.y,k);
+            l.value.title=Number.isFinite(value)?String(value):'';
             l.marker.hidden=!Number.isFinite(value);
             const [lo,hi]=l.domain;
             const h=l.canvas.clientHeight;
@@ -130,19 +135,23 @@ export function linkedChart(ui,onSeek){
     theme.observe(win.document.documentElement,{attributes:true,attributeFilter:['data-theme','lang']});
     function set(a,values,index=0){
         axis=a;k=committed=index;
+        let longest=0;
         lines=values.map(s=>{
             const lane=el('div','ne-lane'),cap=el('div','ne-caption');
             const label=s.label+(s.unit?' · '+s.unit:'');
             const name=el('span','',label),value=el('strong');
             name.title=label;
             const scale=el('div','ne-scale'),domain=plotBounds([s.y]);
-            scale.append(el('small','',fmt(domain[1])),el('small','',fmt(domain[0])));
+            const top=axisValue(domain,1),bottom=axisValue(domain,0);
+            longest=Math.max(longest,top.length,bottom.length);
+            scale.append(el('small','',top),el('small','',bottom));
             const graph=el('div','ne-path'),canvas=el('canvas'),marker=el('i');
             canvas.setAttribute('aria-label',label);canvas.dataset.net='lane';
             lane.style.setProperty('--ne-colour',s.color);
             graph.append(canvas,marker);cap.append(name,value);lane.append(cap,scale,graph);
             return {...s,lane,domain,canvas,marker,value};
         });
+        box.style.setProperty('--ne-axis',Math.max(55,8+longest*6)+'px');
         lanes.replaceChildren(...lines.map(s=>s.lane),guide);
         foot.replaceChildren(el('span','',axisValue(a.x,0)),readout,el('span','',axisValue(a.x,a.x.length-1)));
         slider.max=a.x.length-1;update();paint();

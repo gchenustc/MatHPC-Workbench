@@ -1,5 +1,6 @@
 import {outputOptions,outputPresets,outputSelection,outputTableSelection,supportsStageEnds,saveOutput,outputStructure} from './potential-output.mjs';
 import {setNote} from './research-ui.mjs';
+import {fileSaveMessage,saveReceipt} from './save-receipt.mjs';
 
 const message=(ui,error)=>ui.english&&error.english?error.english:error.message;
 export function outputControls(ui,{packet,changed,initial}={}){
@@ -122,14 +123,14 @@ export function outputControls(ui,{packet,changed,initial}={}){
   return {node,level,read,custom,setTask};
 }
 
-export function showOutputDialog(ui,p,{current,tables,write,signal,parent}){
+export function showOutputDialog(ui,p,{current,tables,write,signal,parent,notify}){
   const {btn,el,field,ref,input,tr,win}=ui;
   const {panel,main}=ui.dialog('pw pw-output-dialog',tr('自选输出','Export selection'),
     tr('当前帧 ','Current frame ')+(current+1)+' / '+p.rows.length,parent);
   const choices=outputControls(ui,{packet:p,initial:p.settings.output,changed:refresh});
   const summary=ref(el('p','pw-output-preview'),'exportSummary');
   summary.setAttribute('role','status');
-  const notice=el('p','pw-message');notice.hidden=true;notice.setAttribute('role','alert');
+  const notice=ref(el('p','pw-message'),'exportNotice');notice.hidden=true;notice.setAttribute('role','status');
   const groups=el('details','pw-fold'),columns=new Map(),props=new Map();
   groups.append(el('summary','',tr('选择数据表和列','Choose tables and columns')),
     el('p','pw-sub',tr('含 frame 的表按数据表间隔抽取，帧索引从 0 开始。频谱等整段统计保留完整范围。','Tables with a frame column use the table stride and zero-based indices. Aggregate data such as spectra keeps its full range.')));
@@ -203,22 +204,31 @@ export function showOutputDialog(ui,p,{current,tables,write,signal,parent}){
   }
   async function run(one){
     if(busy)return;
-    busy=save.disabled=single.disabled=true;
+    busy=save.disabled=single.disabled=main.inert=true;
+    setNote(notice,tr('正在保存…','Saving…'));
+    let note='',failed=false;
     try{
       const o=choices.read();
-      let ok;
+      let reply;
       if(one){
         const item=outputStructure(p,current,o);
-        ok=await write(item.name,item.text);
-      }else ok=await saveOutput(p,o,selection(o),win);
-      if(ok!==false&&!ok?.cancelled&&!ok?.canceled)panel.close();
+        reply=await write(item.name,item.text);
+      }else reply=await saveOutput(p,o,selection(o),win);
+      if(!panel.open||signal?.aborted)return;
+      note=fileSaveMessage(reply,tr);
+      if(saveReceipt(reply,tr)==='saved'){
+        panel.close();
+        notify?.(note);
+      }
     }catch(e){
-      if(e.name!=='AbortError')setNote(notice,message(ui,e),true);
+      failed=e.name!=='AbortError';
+      note=failed?message(ui,e):tr('已取消。','Cancelled.');
     }finally{
-      busy=false;
-      const error=notice.hidden?'':notice.textContent;
-      refresh();
-      if(error)setNote(notice,error,true);
+      busy=main.inert=false;
+      if(panel.open&&!signal?.aborted){
+        refresh();
+        if(note)setNote(notice,note,failed);
+      }
     }
   }
   const close=()=>panel.close();

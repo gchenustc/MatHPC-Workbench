@@ -24,6 +24,7 @@ test('Matched EIGENVAL, PROCAR + DOSCAR retain two spins and site projections on
     near(out.data.bands[1].x.at(-1),Math.PI/4);
     assert.equal(out.data.ticks[1].label,'X|Y');
     assert.equal(out.linked.channels.length,2);
+    assert.equal(out.linked.dosUnit,'states/eV');
     assert.match(m.gapDat(out.gap,out.points,out.fermi,out.provenance),/direct_C/);
     const fromPro=await run({...args,eigenval:'',orbital:'d'});
     near(fromPro.data.bands[0].weights[0][0],.41,1e-6);
@@ -47,6 +48,7 @@ test('DOSCAR charge projections, total integrals, gzip and the spin sign convent
     const p={...args,task:'doscar',procar:'',siteDos:true,elements:'O',detail:'shell'};
     const projected=await run(p);
     assert.equal(projected.data.integrated,null);
+    assert.equal(projected.data.dosUnit,'states/eV');
     const channels=m.dosSelection(projected.data,{indices:[2,3],style:'mirror'});
     assert.deepEqual(Array.from(channels[0].y),[2,3,4,5,6]);
     assert.deepEqual(Array.from(channels[1].y),[-3,-4,-5,-6,-7]);
@@ -59,6 +61,7 @@ test('DOSCAR charge projections, total integrals, gzip and the spin sign convent
 });
 test('Analytic Gaussian DOS preserves four states and the occupied electron count, including outside the plot',async()=>{
     const {data,gap}=await run(grid);
+    assert.equal(data.dosUnit,'states/eV');
     const c=data.integrated[0];
     near(c.at(-1),4);near(c[data.zero],2);near(gap.gap,2);
     const cropped=await run({...grid,emin:-.25,emax:.25});

@@ -145,6 +145,7 @@ MatHPC Workbench（原 RemoteDrive-Term）是 Windows 桌面工作台，用于�
 
 ## 版本沿革与复跑
 
+- **0.1.1** 科研绘图支持表格编辑、双纵轴、选区积分、半高宽和图表复用。通用势计算可按晶胞轴扩展超胞。安装版从 2.11.0 迁移时，先手动安装 0.1.0，再检查更新。操作步骤见[双语图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)。
 - **0.1.0** 新编号起点。通用势工作台按需载入模型，三种输入生成器按任务展开参数。结构分析增加多起点 MSD、逐原子配位和参考帧位移等结果。构建及验证步骤见 [README](README.zh-CN.md)。
 - **2.11.0** 提供独立的[离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip)。完整解压后打开 `中文手册.html` 或 `English.html`，可搜索章节、换算压力单位和比较模型误差。构建时在仓库根目录运行 `python -X utf8 tools/guide-reader/build.py <新目录>`，使用脚本列出的依赖，保留图片的相对路径。
 - **2.10.0** 可先配置 CP2K、VASP、LAMMPS 控制文件，再选结构或轨迹帧。输入面板、完整生成器和结构工作台共用内置势单点计算。LAMMPS 按单位制分别保留设置，显示时间、压力、速度与力的单位。外部结构依赖和导出流程见[中文手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)和 [English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)。

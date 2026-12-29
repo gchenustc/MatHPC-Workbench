@@ -4,6 +4,7 @@ module.exports=async function testComputations(ctx){
     const {assert,exec,open,ready,close,press,field,fit,screenshot,compact,inspect,save,
         seen,no,wait,settle,click,lang,value}=ctx;
     const root='.sp-dialog';
+    const {fromAnalysis}=require('./check-plot-units.cjs');
     const run=async key=>{await press('sp-read');await ready(key);};
     const task=async v=>{
         await click('[data-rs=sp-source]:not([open])>summary');
@@ -175,13 +176,16 @@ module.exports=async function testComputations(ctx){
     assert.match(await inspect('[data-rs=calc-electron-info]'),/2\.7 eV/);
     assert.match(await inspect('[data-rs=vk-map]'),/1 个原子/);
     await save('band-edges',/VBM/);await save('electronic-bands-1',/weight_sum/);
+    await fromAnalysis(ctx,'Å⁻¹','eV');
     await task('doscar');await field('calc-siteDos',true);await field('calc-elements','Si');
     await run('vk-plot');await field('vk-sign','mirror');
     await click('[data-rs=vk-window]>summary');await save('vk-integrals',/center_eV/);
+    await fromAnalysis(ctx,'eV','states/eV');
     await task('gaussian');await field('calc-bandProjection',false);await field('calc-reference','manual');
     await field('calc-fermi',0);await failure();
     await field('calc-kpoints','KPOINTS.grid');await field('calc-eigenval','EIGENVAL.grid');await field('calc-incar','INCAR.grid');
     await run('vk-plot');await save('integrated-dos',/I_DOS/);
+    await fromAnalysis(ctx,'eV','states/eV');
     await fit(root);await close();
     await lang('en');await open('KPATH.in');await seen('[data-rs=calc-pathFile]');
     await field('calc-poscar','POSCAR.elec');await field('calc-pathSource','example');

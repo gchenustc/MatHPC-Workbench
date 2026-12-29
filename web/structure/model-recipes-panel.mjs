@@ -1,5 +1,6 @@
 import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {reviewModelRecipes} from './model-recipes-review.mjs';
 import {validateModelRecipe,inspectRecipeSource,adoptRecipeSource,recipeAdsorptionStep,recipeText,replayModelRecipe,retryModelVariant,packModelRecipes,recipeNeedsReview,MAX_RECIPE_BYTES} from './model-recipes.mjs';
 
@@ -622,7 +623,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
             if(!current() || run!==result || controller.signal.aborted) return;
             stop.hidden=true;
             const saved=await save(name,bytes);
-            if(current() && run===result) status.textContent=saved?.cancelled ? tr('已取消保存。','Save cancelled.') : tr('已保存 ','Saved ')+name;
+            if(current() && run===result) status.textContent=fileSaveMessage(saved,tr,{cancelled:tr('已取消保存。','Save cancelled.')});
         } catch(error) {if(current() && run===result && !controller.signal.aborted) status.textContent=errorText(error.message);}
         finally {operation=undefined;if(!disposed) sync();}
     }

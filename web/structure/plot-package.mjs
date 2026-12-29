@@ -1,6 +1,10 @@
 import {batchArchive,readStoredArchive} from './batch.mjs';
 import {plotSettings,publicationSvg,plotPalette} from './publication-plot.mjs';
-import {errorStyle,validateErrors} from './plot-uncertainty.mjs';
+import {defaultAxes,defaultRightAxis} from './plot-axis.mjs';
+import {plotReferences} from './plot-references.mjs';
+import {errorStyle,validateErrors,meanSources} from './plot-uncertainty.mjs';
+import {defaultAppearance,seriesStyle,symbolsOnly} from './plot-appearance.mjs';
+import {archiveReference} from './plot-energy-reference.mjs';
 
 const format='MatHPC Figure';
 const limit=64*1024*1024,maxPoints=2000000;
@@ -15,6 +19,11 @@ const label=(value,max=500)=>{
     if(typeof value!=='string' || value.length>max || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value))fail('packageLabel');
     return value;
 };
+function caption(value){
+    if(value===undefined)return '';
+    if(typeof value!=='string'||/[\r\n\t]/.test(value))fail('packageLabel');
+    return label(value,180).trim();
+}
 const intro=[
     'MatHPC Workbench | Figure package v1',
     'Open this .mathpc.zip from Local in MatHPC Workbench to edit the chart.',
@@ -48,15 +57,18 @@ function endpoints(errors){
     if(!out.x && !out.y)fail();
     return out;
 }
-function annotations(value){
+function annotations(value,writing){
     const result={};
     for(const key of ['xTicks','vlines','hlines']){
         const list=value?.[key];
         if(list==null)continue;
         if(!Array.isArray(list)||list.length>1200)fail();
         if(!list.length)continue;
+        // Canonicalise paths only when writing. A stored archive still
+        // has to supply strictly increasing, unique tick positions.
+        const rows=writing&&key==='xTicks'?[...list].sort((a,b)=>a?.value-b?.value):list;
         let last=-Infinity;
-        result[key]=list.map(t=>{
+        result[key]=rows.map(t=>{
             if(!Number.isFinite(t?.value))fail();
             if(key==='xTicks'){
                 if(t.value<=last)fail();
@@ -68,25 +80,91 @@ function annotations(value){
     }
     return Object.keys(result).length?{axisAnnotations:result}:{};
 }
-function plotMeta(model){
+function plotMeta(model,hasRight=false,writing=false){
     const guides=model.guides||[],regions=model.regions||[];
     if(!Array.isArray(guides) || !Array.isArray(regions) || guides.length+regions.length>12000)fail('packageSize');
     const markColor=c=>color(c)?{color:c}:{};
+    const references=plotReferences(model.references),legendTitle=caption(model.legendTitle);
     return {
         title:label(model.title),note:label(model.note),xLabel:label(model.xLabel),yLabel:label(model.yLabel),
-        ...annotations(model.axisAnnotations),
+        ...(legendTitle?{legendTitle}:{}),
+        ...(hasRight?{rLabel:label(model.rLabel)}:{}),
+        ...annotations(model.axisAnnotations,writing),
+        ...(references.length?{references}:{}),
         guides:guides.filter(g=>Number.isFinite(g?.x)).map(g=>({x:g.x,...markColor(g.color)})),
         regions:regions.filter(r=>Number.isFinite(r?.lo) && Number.isFinite(r?.hi) && r.lo<r.hi)
             .map(r=>({lo:r.lo,hi:r.hi,...markColor(r.color)}))
     };
 }
+function meanMetadata(c){
+    if(c.meanOf===undefined)return {};
+    const names=c.meanOf;
+    if(!Array.isArray(names)||names.length<2||names.length>64)fail();
+    const bars=c.errors?.y;
+    if(bars?.kind==='sd'||bars?.kind==='sem'){
+        // Avoid duplicating names in the manifest of a standard SD/SEM plot.
+        if(names.length!==bars.sources?.length||names.some((v,i)=>v!==bars.sources[i]))fail();
+        return {};
+    }
+    return {meanOf:names.map(s=>label(s,180))};
+}
 function describe(c,i){
-    return {file:dataName(i),label:label(c.label,180),color:color(c.color)?c.color:plotPalette[i%plotPalette.length],
+    if(c.yAxis!==undefined&&c.yAxis!=='left'&&c.yAxis!=='right')fail('seriesAxis');
+    const legendLabel=caption(c.legendLabel);
+    return {file:dataName(i),...(legendLabel?{legendLabel}:{}),label:label(c.label,180),color:color(c.color)?c.color:plotPalette[i%plotPalette.length],
+        ...(c.yAxis==='right'?{yAxis:'right'}:{}),
+        ...(c.xUnit?{xUnit:label(c.xUnit,80)}:{}),...(c.unit?{unit:label(c.unit,80)}:{}),
         ...(c.pointsOnly===true?{pointsOnly:true}:{}),...(c.radii?{radii:true}:{}),
-        dash:!!c.dash,markers:!!c.markers,errors:endpoints(c.errors)};
+        ...(c.pointsOnly===true&&c.hollow===true?{hollow:true}:{}),
+        ...seriesStyle(c),...meanMetadata(c),...archiveReference(c),errors:endpoints(c.errors)};
+}
+// A legacy reader would silently connect scatter-only rows or fill open
+// markers. Keep older versions for figures that require no new fields.
+function figureVersion(plot,series,cfg){
+    if(cfg.xTickMode==='numeric'&&plot.axisAnnotations?.xTicks?.length)return 8;
+    if(plot.legendTitle||series.some(c=>c.legendLabel))return 7;
+    if(series.some(c=>c.yAxis==='right'))return 6;
+    if(plot.references?.length)return 5;
+    if(Object.keys(defaultAxes).some(k=>cfg[k]!==defaultAxes[k]))return 4;
+    if(Object.keys(defaultAppearance).some(k=>cfg[k]!==defaultAppearance[k]))return 3;
+    for(const c of series){
+        const legacy=seriesStyle({dash:c.dash,markers:c.markers});
+        if(c.hollow||Object.keys(legacy).some(k=>c[k]!==legacy[k]))return 3;
+    }
+    return plot.axisAnnotations||series.some(c=>c.pointsOnly||c.radii)?2:1;
 }
 function datColumns(c){
     return ['x','y','break_before',...['x','y'].flatMap(a=>c.errors?.[a]?[a+'_minus',a+'_plus']:[]),...(c.radii?['marker_radius']:[])];
+}
+// Optional provenance, one flag per displayed break in DAT order. Existing
+// readers still draw identical lines. Without flags all breaks stay hard.
+function breakMetadata({x,gaps,sourceGaps}){
+    if(!sourceGaps)return {};
+    if(sourceGaps.length!==x.length||gaps?.length!==x.length)fail();
+    let flags='';
+    for(let i=0;i<x.length;i++){
+        if(!gaps[i]){
+            if(sourceGaps[i])fail();
+            continue;
+        }
+        if(!sourceGaps[i]&&(!i||!Number.isFinite(x[i])||!Number.isFinite(x[i-1])))fail();
+        flags+=sourceGaps[i]?'0':'1';
+    }
+    return flags.includes('1')?{automaticBreaks:flags}:{};
+}
+function restoreBreaks(c,flags){
+    if(flags===undefined)return;
+    if(typeof flags!=='string'||flags.length>c.gaps.length||/[^01]/.test(flags)||!flags.includes('1'))fail();
+    const source=c.gaps.slice();
+    let j=0;
+    for(let i=0;i<source.length;i++){
+        if(source[i]&&flags[j++]==='1'){
+            if(!i||!Number.isFinite(c.x[i])||!Number.isFinite(c.x[i-1]))fail();
+            source[i]=0;
+        }
+    }
+    if(j!==flags.length)fail();
+    c.sourceGaps=source;
 }
 function makeData(c){
     if(c.x.length!==c.y.length || c.gaps && c.gaps.length!==c.x.length)fail();
@@ -118,11 +196,24 @@ export async function plotArchive(model,settings){
     const curves=model.curves.filter(c=>c.visible!==false);
     if(!curves.length)fail('empty');
     if(curves.length>64 || curves.reduce((n,c)=>n+c.x.length,0)>maxPoints)fail('packageSize');
-    const plot=plotMeta(model),cfg=plotSettings(settings);
+    const cfg=plotSettings(settings);
     if(curves.some(c=>!c.x.length))fail('empty');
-    const series=curves.map((c,i)=>({...describe(c,i),rows:c.x.length}));
-    const extended=plot.axisAnnotations||series.some(c=>c.pointsOnly||c.radii);
-    const config={format,version:extended?2:1,settings:cfg,plot,series};
+    const series=curves.map((c,i)=>({...describe(c,i),...breakMetadata(c),rows:c.x.length}));
+    const hasRight=series.some(c=>c.yAxis==='right');
+    const hasLeft=series.some(c=>c.yAxis!=='right');
+    const plot=plotMeta(model,hasRight,true);
+    if(plot.axisAnnotations?.hlines){
+        if(curves.every(c=>c.imported||c.overlay))delete plot.axisAnnotations.hlines;
+        else if(hasRight)curves.forEach((c,i)=>{if(c.imported||c.overlay)series[i].overlay=true;});
+    }
+    const references=plot.references||[];
+    if(references.some(r=>r.axis==='r'&&!hasRight||r.axis==='y'&&!hasLeft))fail('packageAxis');
+    const version=figureVersion(plot,series,cfg);
+    const saved={...cfg};
+    if(version<8)delete saved.xTickMode;
+    if(version<4)for(const key of Object.keys(defaultAxes))delete saved[key];
+    if(!hasRight)for(const key of Object.keys(defaultRightAxis))delete saved[key];
+    const config={format,version,settings:saved,plot,series};
     const payload=[];
     let sum=0;
     function put(name,text){
@@ -134,7 +225,17 @@ export async function plotArchive(model,settings){
     }
     put('figure.json',JSON.stringify(config,null,2)+'\n');
     put('figure.svg',publicationSvg({...plot,curves},cfg));
-    put('README.txt',extended?intro.replace('package v1','package v2')+'\nA marker_radius column preserves projected marker sizes. Axis annotations and scatter modes are stored in figure.json.\n':intro);
+    const v2='\nA marker_radius column preserves projected marker sizes. Axis annotations and scatter modes are stored in figure.json.\n';
+    const v3='\nFor editable frame, marker and legend styles, use a v3-compatible reader. Older readers can still view figure.svg and the full DAT tables.\n画框、数据点与图例样式需用支持第 3 版图包的软件编辑。也可直接查看 figure.svg 和完整 DAT 数值表。\n';
+    const v4='\nAxis scales, direction and number formats require a v4 reader. DAT values, uncertainties and limits use original units. A log step of n spans a factor of 10^n.\n轴比例、方向和数字格式需用支持第 4 版图包的软件编辑。DAT 数值、误差和坐标范围使用原单位。对数轴间隔 n 对应 10 的 n 次方倍。\n';
+    const v5='\nReference lines and bands in figure.json use the original axis units. They do not change the DAT files. To edit them, use a v5-compatible reader.\n参考线与区间底色使用原坐标单位，保存在 figure.json 中，不改变 DAT 数据。编辑需要支持第 5 版图包的软件。\n';
+    const v6='\nSeries may use an independent right Y axis with its own label, range, scale and number format. Values in DAT files stay unchanged. Editing this axis requires a v6-compatible reader.\n曲线可分配到独立右纵轴，并使用单独的标题、范围、比例和数字格式。DAT 数值不变；编辑该坐标轴需要支持第 6 版图包的软件。\n';
+    const v7='\nA legend title and short labels affect the figure only. Full series names are retained in figure.json. Editing these labels requires a v7-compatible reader.\n图例标题与短名只影响显示。完整曲线名保留在 figure.json 中。编辑短名和标题需要支持第 7 版图包的软件。\n';
+    const v8='\nX ticks show numbers. Original labels are stored in figure.json. Restoring the labels requires a v8-compatible reader.\nX 轴显示数字刻度。原标签保存在 figure.json 中，可用支持第 8 版图包的软件恢复。\n';
+    const hasAliases=plot.legendTitle||series.some(c=>c.legendLabel);
+    const energy=series.some(c=>c.energyReference)?
+        '\nThe shift in energyReference has already been subtracted from the energy values (eV). Do not apply it again.\n图中能量已扣除 energyReference 记录的偏移量（eV），无需再次平移。\n':'';
+    put('README.txt',intro.replace('package v1','package v'+version)+(version>=2?v2:'')+(version===3?v3:'')+(version>=4?v4:'')+(version>=5?v5:'')+(hasRight?v6:'')+(hasAliases?v7:'')+(version===8?v8:'')+energy);
     curves.forEach((c,i)=>put(dataName(i),makeData(c)));
     const rows=[];
     for(const file of payload)rows.push(await hash(file.bytes)+'  '+file.name);
@@ -155,6 +256,9 @@ function unpack(bytes){
 function parseData(bytes,entry,index){
     if(!bytes || entry.file!==dataName(index) || !color(entry.color))fail();
     const n=entry.rows,c=describe(entry,index);
+    const names=meanSources(c);
+    if(names?.length>=2)c.meanOf=names;
+    if(entry.overlay===true)c.overlay=true;
     const keys=datColumns(c),header='# '+keys.join('\t')+'\n';
     const source=decoder.decode(bytes);
     if(!source.startsWith(header) || !source.endsWith('\n'))fail();
@@ -180,6 +284,7 @@ function parseData(bytes,entry,index){
         cursor=end+1;
     }
     if(cursor!==source.length)fail();
+    restoreBreaks(c,entry.automaticBreaks);
     if(c.radii&&c.radii.some(v=>!Number.isFinite(v)||v<0||v>32))fail();
     validateErrors(c);
     for(const axis of ['x','y']){
@@ -200,12 +305,35 @@ export async function readPlotArchive(buffer){
         for(const [name,d] of files)if(name!=='SHA256SUMS')lines.push(await hash(d)+'  '+name);
         if(decoder.decode(checks)!==lines.join('\n')+'\n')fail('packageDigest');
         const {format:f,version,plot,series,settings}=JSON.parse(decoder.decode(files.get('figure.json')));
-        if(f!==format || ![1,2].includes(version) || !Array.isArray(series) || series.length+4!==files.size ||
+        if(f!==format || ![1,2,3,4,5,6,7,8].includes(version) || !Array.isArray(series) || series.length+4!==files.size ||
             series.some(e=>!Number.isSafeInteger(e.rows) || e.rows<1) || series.reduce((n,e)=>n+e.rows,0)>maxPoints)fail();
+        const rightCount=series.filter(e=>e.yAxis==='right').length;
+        if(series.some(e=>e.yAxis!==undefined&&e.yAxis!=='right'))fail();
+        if(series.some(e=>e.overlay!==undefined&&(version<6||!rightCount||e.overlay!==true||!plot?.axisAnnotations?.hlines?.length)))fail();
+        if(version<7&&(Object.hasOwn(plot||{},'legendTitle')||series.some(e=>Object.hasOwn(e,'legendLabel'))))fail();
+        if(version===8?settings?.xTickMode!=='numeric'||!plot?.axisAnnotations?.xTicks?.length:Object.hasOwn(settings||{},'xTickMode'))fail();
+        if(version===6||version>=7&&rightCount){
+            if(!rightCount||typeof plot?.rLabel!=='string'||!settings||Object.keys(defaultRightAxis).some(k=>!Object.hasOwn(settings,k)))fail();
+        }else if(rightCount||Object.hasOwn(plot||{},'rLabel')||Object.keys(defaultRightAxis).some(k=>Object.hasOwn(settings||{},k)))fail();
         if(version===1&&(plot?.axisAnnotations||series.some(c=>c.pointsOnly||c.radii)))fail();
         const curves=series.map((s,i)=>parseData(files.get(dataName(i)),s,i));
-        const model={...plotMeta(plot),curves,kind:'figure',restored:true},cfg=plotSettings(settings);
-        publicationSvg(model,cfg);
+        const hasRight=curves.some(c=>c.yAxis==='right'),hasLeft=curves.some(c=>c.yAxis!=='right');
+        const model={...plotMeta(plot,hasRight),curves,kind:'figure',restored:true},cfg=plotSettings(settings);
+        if(model.references?.some(r=>r.axis==='r'&&!hasRight||r.axis==='y'&&!hasLeft))fail();
+        const required=figureVersion(model,curves,cfg);
+        if(version<required||version>=7&&version!==required)fail();
+        try{publicationSvg(model,cfg);}
+        catch(e){
+            if(e.reason!=='markerLimit')throw e;
+            // Older line charts reduced unit-stride markers per pixel. A
+            // formerly valid archive must still open for editing. Validate
+            // the rest with those markers off, but return the exact settings.
+            // The studio blocks rendering and saving until the user chooses
+            // a feasible stride. Scatter and weighted limits remain enforced.
+            const legacy=curves.map(c=>c.markers&&!symbolsOnly(c)&&!c.radii&&c.pointStride===1?
+                {...c,markers:false}:c);
+            publicationSvg({...model,curves:legacy},cfg);
+        }
         return {model,settings:cfg};
     }catch(e){
         if(e.message==='packageDigest' || e.message==='packageSize')throw e;

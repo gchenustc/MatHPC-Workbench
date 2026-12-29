@@ -4,6 +4,19 @@ export function sameSamples(a,b){
     return !!(b && a.x.length===b.x.length && a.x.every((v,i)=>equal(v,b.x[i])));
 }
 
+// Compare declared units only. A free-text label is not evidence of a unit.
+// A missing declaration cannot erase a conflict between two other columns.
+function commonUnit(axis,values){
+    let unit='',complete=true;
+    for(const value of values){
+        const u=typeof value==='string'?value.trim().normalize('NFC'):'';
+        if(!u||/^unknown$/i.test(u)){complete=false;continue;}
+        if(unit&&u!==unit)throw Object.assign(Error('errorUnit'),{axis,units:[unit,u]});
+        unit=u;
+    }
+    return complete?unit:'';
+}
+
 // Store absolute lengths, independent of later overlay renaming and removal.
 // The source/meaning is kept beside the values for the export manifest.
 export function errorColumn(curve,axis,{kind,amount,lower,upper,label}){
@@ -13,7 +26,12 @@ export function errorColumn(curve,axis,{kind,amount,lower,upper,label}){
     if(!['x','y'].includes(axis) || !fixed && !pair && kind!=='symmetric')fail('errors');
     if(fixed){
         if(!(Number.isFinite(amount) && amount>=0))fail('errorValue');
-    }else if(!sameSamples(curve,lower) || pair && !sameSamples(curve,upper))fail('errorGrid');
+    }else{
+        const sources=pair?[lower,upper]:[lower];
+        if(!sources.every(c=>sameSamples(curve,c)))fail('errorGrid');
+        commonUnit('X',[curve.xUnit,...sources.map(c=>c.xUnit)]);
+        commonUnit(axis.toUpperCase(),[axis==='x'?curve.xUnit:curve.unit,...sources.map(c=>c.unit)]);
+    }
     const second=pair?new Float64Array(n).fill(NaN):values;
     let count=0;
     for(let i=0;i<n;i++){
@@ -36,29 +54,108 @@ export function errorStyle({stride=1,cap=5}={}){
     return {stride,cap};
 }
 
+// Legacy figures stored sample names on the bars. Preserve that evidence
+// independently when the user replaces or clears the Y uncertainties.
+export function meanSources(c){
+    const bars=c.errors?.y;
+    return bars?.kind==='sd'||bars?.kind==='sem'?bars.sources??[]:c.meanOf;
+}
+export function meanName(n,kind){
+    return 'Mean'+(kind?' ± '+kind.toUpperCase():'')+' (n='+n+')';
+}
+
+// Add the rounding residue of each sum back as a separate partial. Keeping
+// these partials across cancellations preserves small signed measurements
+// even when the first/last two values are many orders of magnitude larger.
+function rowMean(values,partials,magnitude){
+    const divisor=magnitude>2**1016?64:1;
+    let used=0,remainder=0;
+    for(let j=0;j<values.length;j++){
+        let term=values[j]/divisor,next=0;
+        if(divisor!==1)remainder+=values[j]-term*divisor;
+        for(let k=0;k<used;k++){
+            let other=partials[k];
+            if(Math.abs(term)<Math.abs(other)){const tmp=term;term=other;other=tmp;}
+            const sum=term+other,small=other-(sum-term);
+            if(small)partials[next++]=small;
+            term=sum;
+        }
+        partials[next]=term;used=next+1;
+    }
+    let total=0;
+    for(let j=0;j<used;j++)total+=partials[j];
+    const restored=total*divisor;
+    return Number.isFinite(restored)?(restored+remainder)/values.length:total/values.length*divisor;
+}
+
+// Work on differences near zero. An exact power-of-two scale keeps the
+// sum of squared differences representable for up to 64 finite measurements.
+function rowSpread(values,magnitude,method){
+    const factor=magnitude>2**480?2**-600:magnitude<2**-440?2**630:1;
+    const origin=values[0]*factor;
+    let offset=0;
+    for(let j=0;j<values.length;j++){
+        values[j]=values[j]*factor-origin;
+        offset+=values[j];
+    }
+    offset/=values.length;
+    let sum=0,carry=0;
+    for(let j=0;j<values.length;j++){
+        const d=values[j]-offset;
+        const square=d*d-carry,next=sum+square;
+        carry=(next-sum)-square;sum=next;
+    }
+    return Math.sqrt(sum/(values.length-1)/(method==='sem'?values.length:1))/factor;
+}
+
 // Matched rows only. Missing repeats never silently change the sample size.
 export function replicateMean(curves,method='sd'){
     if(curves.length<2 || curves.length>64 || !['sd','sem'].includes(method))fail('replicates');
+    if(new Set(curves).size!==curves.length||curves.some(meanSources))fail('replicateSource');
     const base=curves[0];
     if(!curves.every(c=>sameSamples(c,base)))fail('errorGrid');
+    const xUnit=commonUnit('X',curves.map(c=>c.xUnit)),unit=commonUnit('Y',curves.map(c=>c.unit));
     const n=base.x.length,y=new Float64Array(n).fill(NaN),err=new Float64Array(n).fill(NaN),gaps=new Uint8Array(n);
+    const values=new Float64Array(curves.length),partials=new Float64Array(curves.length);
     let count=0;
     for(let i=0;i<n;i++){
-        if(curves.some(c=>c.gaps?.[i]))gaps[i]=1;
-        if(!Number.isFinite(base.x[i]) || !curves.every(c=>Number.isFinite(c.y[i])))continue;
-        let mean=0,sum=0,j=0;
-        for(const c of curves){
-            const d=c.y[i]-mean;
-            mean+=d/(++j);sum+=d*(c.y[i]-mean);
+        let complete=Number.isFinite(base.x[i]),magnitude=0,constant=true,positive=false,negative=false;
+        // Most data are all positive or all negative. Accumulate these in
+        // the same pass as the finite-value and gap checks.
+        let sum=0,correction=0;
+        for(let j=0;j<curves.length;j++){
+            const c=curves[j],v=c.y[i];
+            if(c.gaps?.[i])gaps[i]=1;
+            if(!Number.isFinite(v))complete=false;
+            if(j&&v!==values[0])constant=false;
+            if(v>0)positive=true;
+            if(v<0)negative=true;
+            values[j]=v;magnitude=Math.max(magnitude,Math.abs(v));
+            const term=v-correction,next=sum+term;
+            correction=(next-sum)-term;sum=next;
         }
-        const spread=Math.sqrt(Math.max(0,sum)/(j-1)/(method==='sem'?j:1));
-        if(!Number.isFinite(mean) || !Number.isFinite(spread))fail('errorRow:'+(i+1));
-        y[i]=mean;err[i]=spread;count++;
+        if(!complete)continue;
+        let center=values[0],spread=0;
+        if(!constant&&curves.length===2){
+            // For a pair SD is |a-b|/sqrt(2) and SEM is |a-b|/2.
+            // Fall back to halving first only if the sum or difference overflows.
+            const a=values[0],b=values[1],difference=a-b;
+            center=Number.isFinite(sum)?sum/2:a/2+b/2;
+            spread=Number.isFinite(difference)?Math.abs(difference)*(method==='sem'?0.5:Math.SQRT1_2):
+                Math.abs(a/2-b/2)*(method==='sem'?1:Math.SQRT2);
+        }else if(!constant){
+            center=(positive&&negative)||!Number.isFinite(sum)?rowMean(values,partials,magnitude):sum/values.length;
+            spread=rowSpread(values,magnitude,method);
+        }
+        if((!constant&&!spread)||!Number.isFinite(center-spread)||!Number.isFinite(center+spread))fail('replicateRange:'+(i+1));
+        y[i]=center;err[i]=spread;count++;
     }
     if(!count)fail('errorEmpty');
-    const label='Mean ± '+method.toUpperCase()+' (n='+curves.length+')';
-    return {label,x:base.x,y,gaps,visible:true,imported:true,
-        errors:{stride:1,cap:5,y:{minus:err,plus:err,count,kind:method,label,sources:curves.map(c=>String(c.label).slice(0,180))}}};
+    const label=meanName(curves.length,method);
+    const sources=curves.map(c=>String(c.label).slice(0,180));
+    return {label,meanOf:sources,x:base.x,y,xUnit,unit,gaps,visible:true,imported:true,
+        ...(base.yAxis==='right'?{yAxis:'right'}:{}),
+        errors:{stride:1,cap:5,y:{minus:err,plus:err,count,kind:method,label,sources}}};
 }
 
 export function validateErrors(c){

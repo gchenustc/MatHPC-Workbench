@@ -55,19 +55,24 @@ export function researchUI(doc) {
         const abort=new AbortController();
         // The nested close guard runs before a browser's native search-field
         // clear. Handle this first so one Escape does only one thing.
-        if(panel.classList.contains('pw'))panel.addEventListener('keydown',event=>{
+        const plotDialog=['rs-studio','rs-interval','sc-board','rs-unit-review'].some(name=>panel.classList.contains(name));
+        const potential=panel.classList.contains('pw');
+        if(plotDialog||potential)panel.addEventListener('keydown',event=>{
             const query=event.target;
             if(event.key!=='Escape'||event.isComposing||event.keyCode===229||event.defaultPrevented||
                 !query.matches?.('input[type=search]')||!query.value||query.closest('dialog')!==panel)return;
             event.preventDefault();
+            if(event.repeat)return;
             query.value='';
             query.dispatchEvent(new win.Event('input',{bubbles:true}));
         });
         // An async action can open two modal dialogs in one native close
         // group. Scope Escape to the focused child and preserve cancel guards.
-        if(panel.classList.contains('pw')&&doc.querySelector('dialog[open]')){
+        // The plot editor also guards held Escape after the child closes and
+        // keyboard focus returns to the (possibly top-level) editor.
+        if(plotDialog||(potential&&doc.querySelector('dialog[open]'))){
             doc.addEventListener('keydown',event=>{
-                if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||!panel.open||
+                if(event.key!=='Escape'||event.isComposing||event.keyCode===229||event.defaultPrevented||!panel.open||
                     event.target?.closest?.('dialog')!==panel)return;
                 event.preventDefault();
                 if(event.repeat)return;

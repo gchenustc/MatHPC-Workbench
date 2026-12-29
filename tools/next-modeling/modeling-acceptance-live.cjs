@@ -91,6 +91,9 @@ module.exports = async function acceptance({fs,path,assert,cdp,click,open,wait,b
     await edit(rec('Format'),'poscar');
     assert.ok(await disabled(zip),'3D conversion requires explicit confirmation');
     await edit(rec('Format'),'extxyz');
+    const checkSave=require('../modeling-save-receipts.cjs');
+    await checkSave(cdp,'.swb-model-recipes','[data-action=save-recipe]');
+    await checkSave(cdp,'.swb-model-recipes','[data-action=export-recipes]');
     const files=await archive(zip);
     const definition=JSON.parse(files.get('recipe.json'));
     const listing=JSON.parse(files.get('manifest.json'));
@@ -140,6 +143,7 @@ module.exports = async function acceptance({fs,path,assert,cdp,click,open,wait,b
     await preview();
     await count(4);
     await seen(report+':enabled');
+    await checkSave(cdp,'.swb-water-layer','[data-action=export-water-layer]','saveStructure');
     const first=await save(()=>click(report));
     const settings=JSON.parse(first.text);
     assert.equal(settings.seed,42);

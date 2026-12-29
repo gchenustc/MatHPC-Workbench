@@ -54,6 +54,8 @@ module.exports=async function compare({assert,cdp,call,seen,click,text,edit,save
     await edit(s('XT4'),-0.25);await edit(s('YT4'),5);
     assert.match(await text(stack+' [data-role=peak-T4]'),/Δ 0\.25°/);
     await wait('four traces in preview','document.querySelector(".swb-xrd-stack img")?.naturalWidth>0');
+    const receipts=require('./analysis-table-receipts.cjs');
+    await receipts({assert,cdp,wait},stack,a('export'),{native:true});
     const normalized=await save(a('export'));
     await narrow(stack);
     assert.match(normalized.name,/powder-xrd-comparison.dat$/);
@@ -79,6 +81,7 @@ module.exports=async function compare({assert,cdp,call,seen,click,text,edit,save
     assert.match(await text(charge+' > summary'),/Charge comparison/);
     await click('[data-action=charge-example]');
     await seen('[data-role=charge-groups]');
+    await receipts({assert,cdp,wait},charge,'[data-action=charge-export]',{native:true,en:true});
     const exported=await save('[data-action=charge-export]');
     await narrow(charge);
     assert.match(exported.text,/Synthetic hand example/);

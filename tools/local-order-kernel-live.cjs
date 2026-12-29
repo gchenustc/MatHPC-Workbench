@@ -59,7 +59,10 @@ module.exports=async({cdp,wait,assert,click})=>{
                     }
                     return request('frame',{index});
                 }},
-            onExportAnalysis:async(k,d)=>{q.dat.push([k,d]);return {path:'memory.dat'};}});
+            onExportAnalysis:async(k,d)=>{
+                if(fixture.tableProbe)return fixture.tableProbe.write(k,d);
+                q.dat.push([k,d]);return {path:'memory.dat'};
+            }});
     });
     try{
         const ready='fixture.locOrder.node("heading").dataset.localKernel==="wasm" && !fixture.locOrder.node("result").inert';
@@ -72,7 +75,10 @@ module.exports=async({cdp,wait,assert,click})=>{
         assert.equal(sites.name,'local-sites-1');assert.equal(sites.rows.length,108);
         assert.ok(sites.rows.every((r,i)=>+r.id===i+1 && +r.type===1 && +r.cn===12 &&
             Math.abs(+r.q4-Math.sqrt(7/192))<1e-7 && Math.abs(+r.q6-.5745242597140697)<1e-7));
-        await tip();await set('mode','scan');assert.ok(await cdp.eval(cleared));
+        await tip();
+        await require('./analysis-table-receipts.cjs')({cdp,assert,wait},'[data-local=result]',
+            ()=>click(key('sites')),{reset:()=>set('mode','scan')});
+        assert.ok(await cdp.eval(cleared));
         await set('radius',1.1);await set('last',3);
         await cdp.eval('fixture.locOrder.hold=true');
         await click(key('run'));await wait('held second frame','!!fixture.locOrder.late');

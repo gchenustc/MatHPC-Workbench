@@ -72,6 +72,12 @@ test('convergence is variant-local, requires every higher check, comparable ener
     assert.ok(data[1].recommended && Math.abs(data[1].worst-0.35)<1e-9);
     assert.match(campaignTable(config,data,1),/recommended/);
     assert.ok(campaignCurves(data).length===2);
+    for(const setting of ['eV','Ry',undefined,'unknown']){
+        const curves=campaignCurves(data,setting);
+        assert.ok(curves.every(c=>c.xUnit===(setting==='unknown'?undefined:setting)&&c.unit==='meV/atom'));
+        assert.deepEqual([...curves[0].x],[300,400,450,500]);
+        assert.ok(Math.abs(curves[0].y[1]-.05)<1e-9);
+    }
     const task=points[1].task;
     const stat={...points[1].output,cutoff:400};
     assert.deepEqual(plannedIssues(task,stat),[]);

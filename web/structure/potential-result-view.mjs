@@ -1,4 +1,5 @@
 import {velocityStart,velocityStartLabel,showVelocityStart} from './potential-start-view.mjs';
+import {fileSaveMessage,requestBlobDownload} from './save-receipt.mjs';
 import {parentInfo,showDiagnostics} from './potential-workflow-view.mjs';
 import {mountReplicas} from './potential-replica-view.mjs';
 import {mountWatch} from './potential-watch-view.mjs';
@@ -25,10 +26,7 @@ import {potentialUnitGuide} from './lammps-input-units.mjs';
 import {saveResult,resultName,resultTables,resultPrediction,resultDat,writeResultFolder} from './potential-results.mjs';
 
 export function downloadText(doc,name,text,type='text/plain'){
-  const blob=new Blob([text],{type:type+';charset=utf-8'}),url=URL.createObjectURL(blob);
-  const link=doc.createElement('a');link.href=url;link.download=name;
-  doc.body.append(link);link.click();link.remove();doc.defaultView.setTimeout(()=>URL.revokeObjectURL(url),30000);
-  return {path:name};
+  return requestBlobDownload(doc.defaultView,name,new Blob([text],{type:type+';charset=utf-8'}));
 }
 export function resultFrame(packet,k){
   const r=resultPrediction(packet,k);
@@ -40,29 +38,33 @@ export function mountPotentialResult(host,p,{signal,useFrame,applyFrame,applyLab
   const base=resultName(p),tables=resultTables(p),opts=chartOptions(ui,p,tables);
   const statusText=value=>statusLabel(value,tr);
   const alert=ref(el('div','pw-message'),'resultMessage');alert.setAttribute('role','status');alert.hidden=true;
-  const notify=(message,error=false)=>setNote(alert,message,error);
+  let feedbackRevision=0;
+  const notify=(message,error=false)=>{feedbackRevision++;setNote(alert,message,error);};
   const action=(label,key,fn,cls='plain')=>btn(label,key,async e=>{
     const b=e.currentTarget;b.disabled=true;
+    notify('');
+    const revision=feedbackRevision;
+    const active=()=>revision===feedbackRevision&&!signal?.aborted;
     try{
-      notify('');
       const message=await fn();
-      if(typeof message==='string')notify(message);
-    }catch(error){if(error.name!=='AbortError')notify(ui.english&&error.english?error.english:error.message,true);}
+      if(active()&&typeof message==='string')notify(message);
+    }catch(error){
+      if(active())error.name==='AbortError'?notify(tr('已取消。','Cancelled.')):notify(ui.english&&error.english?error.english:error.message,true);
+    }
     finally{b.disabled=false;}
   },cls);
-  const primary=action(tr('保存结果包','Save .mhresult'),'saveResult',async()=>{
-    if(await saveResult(p,win))return tr('已交给本机保存。','Sent to local storage.');
-  },'primary');
-  const report=action(tr('离线报告','Offline report'),'report',async()=>{
+  const exportAction=(label,key,fn,cls)=>action(label,key,async()=>fileSaveMessage(await fn(),tr),cls);
+  const primary=exportAction(tr('保存结果包','Save .mhresult'),'saveResult',()=>saveResult(p,win),'primary');
+  const report=exportAction(tr('离线报告','Offline report'),'report',async()=>{
     const {potentialReport}=await import('./potential-report.mjs');
-    downloadText(doc,base+'.html',potentialReport(p,{english:ui.english}),'text/html');
+    return downloadText(doc,base+'.html',potentialReport(p,{english:ui.english}),'text/html');
   });
   const dataKey=select('dataKey',Object.keys(tables).map(k=>[k,k+'.dat']),'thermo');
   dataKey.setAttribute('aria-label',tr('结果表','Data table'));
   const write=(name,text)=>saveText?saveText(name,text):downloadText(doc,name,text);
-  const data=action(tr('导出表格','Export DAT'),'saveDat',()=>write(base+'-'+dataKey.value+'.dat',resultDat(tables[dataKey.value],dataKey.value)));
-  const xyz=action(tr('当前结构','Current geometry'),'savePoint',()=>write(base+'-'+(index+1)+'.xyz',energyXyz(r,r)));
-  const trajectory=action(tr('全部帧','All frames'),'saveAll',()=>write(base+'-trajectory.xyz',p.rows.map(o=>energyXyz(resultPrediction(p,o.index),o)).join('')));
+  const data=exportAction(tr('导出表格','Export DAT'),'saveDat',()=>write(base+'-'+dataKey.value+'.dat',resultDat(tables[dataKey.value],dataKey.value)));
+  const xyz=exportAction(tr('当前结构','Current geometry'),'savePoint',()=>write(base+'-'+(index+1)+'.xyz',energyXyz(r,r)));
+  const trajectory=exportAction(tr('全部帧','All frames'),'saveAll',()=>write(base+'-trajectory.xyz',p.rows.map(o=>energyXyz(resultPrediction(p,o.index),o)).join('')));
   const extra=el('details','pw-fold');
   extra.append(el('summary','',tr('更多导出','More exports')));
   const files=row(dataKey,data,xyz,trajectory);
@@ -97,7 +99,7 @@ export function mountPotentialResult(host,p,{signal,useFrame,applyFrame,applyLab
   });
   const exportChoice=action(tr('自选输出','Export selection'),'exportSelection',()=>{
     pause();
-    showOutputDialog(ui,p,{current:index,tables,write,signal,parent:host.closest('dialog')??doc.body});
+    showOutputDialog(ui,p,{current:index,tables,write,signal,parent:host.closest('dialog')??doc.body,notify});
   });
   const toolbar=row(primary,exportChoice,report);
   if(continueFrom)toolbar.append(btn(tr('下一步','Next step'),'continueFrom',()=>{
@@ -172,7 +174,7 @@ export function mountPotentialResult(host,p,{signal,useFrame,applyFrame,applyLab
   const replicas=mountReplicas(ui,p,k=>{pause();move(k);},followChart);
   const watch=mountWatch(ui,p,focusSite);
   const endpoints=mountEndpoints(ui,p,focusSite,followChart);
-  const review=mountReview(ui,p,focusSite,action,text=>write(base+'-review.xyz',text));
+  const review=mountReview(ui,p,focusSite,exportAction,text=>write(base+'-review.xyz',text));
   const regions=mountRegions(ui,p,k=>{pause();move(k);});
   const shape=p.settings.mode==='wulffShape'?[wulffView(ui,p)]:[];
   host.replaceChildren(control,alert,stats,track,...shape,...(regions?[regions.root]:[]),...(review?[review.root]:[]),...(endpoints?[endpoints.root]:[]),...(watch?[watch.root]:[]),...(replicas?[replicas.root]:[]),results,modes.root,directions,studyTables,...parentInfo(ui,p),extra);

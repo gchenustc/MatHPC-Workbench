@@ -62,7 +62,8 @@ test('compile production installer with a synthetic file and exercise only a rea
     const target=path.join(folder,'mock installation');
     fs.mkdirSync(target);
     const stamp=path.join(target,'.mathpc-install.ini');
-    fs.writeFileSync(stamp,'[Setup]\r\nState=Installed\r\nOwner=c49f8413-8b23-4d79-91c5-d0e0cfc70da9\r\nVersion=1.0.0\r\n');
+    const previousVersion='0.1.0';
+    fs.writeFileSync(stamp,'[Setup]\r\nState=Installed\r\nOwner=c49f8413-8b23-4d79-91c5-d0e0cfc70da9\r\nVersion='+previousVersion+'\r\n');
     fs.writeFileSync(path.join(target,'MatHPC-Workbench.exe'),'synthetic');
     fs.writeFileSync(path.join(target,'Uninstall.exe'),'synthetic');
     fs.writeFileSync(path.join(folder,'plan.json'),'{}');
@@ -79,7 +80,7 @@ test('compile production installer with a synthetic file and exercise only a rea
         +'\n    StrCpy $FinishText "mock"\n    ReadEnvStr $3 "MATHPC_EXPECT_MODE"\n    StrCmpS "$UpdateMode" "$3" done badPath\n    badPath:\n    SetErrorLevel 20\n    Abort\n    failed:\n    SetErrorLevel 23\n    Abort\n    done:\n    SetErrorLevel 0\nSectionEnd\n';
     assert.doesNotMatch(harness,/WriteReg|WriteUninstaller|!insertmacro InstallFiles|CreateShortCut|ReadRegStr/);
     compile(harness);
-    const run=(mode,dir,registered=target,version='1.0.0')=>{
+    const run=(mode,dir,registered=target,version=previousVersion)=>{
         const result=spawnSync(path.join(folder,'read-only-test.exe'),['/S',...(mode==='REPAIR'?[]:['/MATHPC-'+mode]),'/D='+dir],{
             cwd:folder,windowsHide:true,windowsVerbatimArguments:true,timeout:20000,env:{...process.env,MATHPC_FIXTURE:registered,MATHPC_REGISTERED:version,
                 MATHPC_EXPECT_MODE:mode==='REPAIR'?'':'upgrade'}
@@ -103,7 +104,8 @@ test('compile production installer with a synthetic file and exercise only a rea
     for(const [next,cases] of [
         ['2.11.0',[['2.10.0',0],['0.1.0',20],['2.11.0',20]]],
         ['0.1.0',[['2.11.0',20,0],['2.10.0',20],['0.1.1',20],['0.1.0',20]]],
-        ['0.1.1',[['2.11.0',20],['0.1.0',0],['0.1.2',20]]]
+        ['0.1.1',[['2.11.0',20],['1.0.0',20],['0.1.0',0],['0.1.1',20],['0.1.2',20]]],
+        ['0.1.2',[['0.1.1',0],['0.1.2',20],['0.1.3',20]]]
     ]){
         const spec=original.replace(/!define APP_VERSION "[^"]+"/,'!define APP_VERSION "' + next + '"');
         assert.ok(spec.includes('!define APP_VERSION "' + next + '"'));
@@ -188,6 +190,7 @@ test('PowerShell parser plus isolated profile/data rollback with an in-memory re
         "Test-Route '2.11.0' '0.1.0' $false",
         "Test-Route '2.11.0' '0.1.1' $false",
         "Test-Route '0.1.0' '0.1.1' $true",
+        "Test-Route '0.1.1' '0.1.2' $true",
         "Test-Route '0.1.1' '0.1.0' $false",
         "Test-Route '0.1.0' '2.11.0' $false",
         "Test-Route '0.1.0' '0.1.0' $false",

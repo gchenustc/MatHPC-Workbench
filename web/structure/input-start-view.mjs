@@ -1,4 +1,5 @@
 import {outputBudget} from './input-output-budget.mjs';
+import {inputSaveError,inputSaveMessage} from './save-receipt.mjs';
 import {estimateInputOutput} from './input-output-estimate.mjs';
 import {createPreflight} from './engine-preflight-view.mjs';
 import {researchUI} from './research-ui.mjs';
@@ -6,7 +7,8 @@ import {bindTaskPicker} from './calculation-task-picker.mjs';
 import {cp2kTaskSections,cp2kTaskVariants} from './cp2k-input-picker.mjs';
 import {lammpsTaskSections,lammpsTaskVariants} from './lammps-input-picker.mjs';
 import {vaspTaskSections,vaspTaskVariants} from './vasp-input-picker.mjs';
-import {inputEngines,startSettings,inputFields,inputFormat,inputSource,inputFrame,generateInput,fullSettings,lammpsTypeHints} from './input-start.mjs';
+import {inputEngines,startSettings,inputFields,inputFormat,inputSource,inputSourceDetail,inputFrame,inputRequiresStructure,
+    generateInput,fullSettings,lammpsTypeHints} from './input-start.mjs';
 import {lammpsDefaults} from './lammps-project.mjs';
 import {lammpsInputUnits,unitSummary,unitGuide,withUnitEquivalent} from './lammps-input-units.mjs';
 import {inputSections,revealSetting} from './input-settings.mjs';
@@ -186,6 +188,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     sourceError.setAttribute('role','alert');
     sourceError.id='input-source-error';
     const ordinal=input('number','frame',{min:1,step:1,value:1});
+    ordinal.setAttribute('aria-describedby',sourceError.id);
     const frameField=field(tr('帧','Frame'),ordinal);
     frameField.classList.add('is-frame');
     const count=el('small');frameField.append(count);
@@ -255,12 +258,14 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     const badge=el('span','is-badge');
     const checks=createPreflight(doc,signal);
     const preflight=button('check',tr('程序预检','Preflight'),()=>checks.show(engine,files),'plain small');
-    const retry=button('retry',tr('重新选择','Choose again'),()=>choose.click(),'small');
-    const recover=button('recover',tr('移除并恢复控制文件','Remove and restore controls'),()=>clear.click(),'plain small');
-    const recovery=line('is-recover',retry,recover);
+    const retry=button('retry','',()=>choose.click(),'small');
+    const editFrame=button('edit-frame',tr('修改帧号','Edit frame'),()=>{ordinal.focus();ordinal.select();},'small');
+    const recover=button('recover','',()=>source?clear.click():create.click(),'plain small');
+    const recovery=line('is-recover',editFrame,retry,recover);
     recovery.hidden=true;
+    const fileActions=line('is-files',filesMenu,copy,preflight);
     preview.append(line('is-label',el('h3','',tr('文件预览','File preview')),badge),
-        line('is-files',filesMenu,copy,preflight),content,error,recovery,line('is-export',saveOne,saveAll),status,budget.breakdown,guide,warnings);
+        fileActions,content,error,recovery,line('is-export',saveOne,saveAll),status,budget.breakdown,guide,warnings);
     const advanced=button('advanced','',openFull,'primary');
     const foot=el('footer'),tip=el('span');foot.append(legacy,tip,advanced);
     const main=line('is-main',settings,preview);
@@ -288,7 +293,9 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     }
     function syncSource(){
         const multiple=source?.count>1;
-        sourceName.textContent=source?.name||(potentialOnly?tr('试算自己的结构','Use your own structure'):tr('结构可稍后添加','Add a structure when ready'));
+        const required=inputRequiresStructure(engine,draft());
+        sourceName.textContent=source?.name||(potentialOnly?tr('试算自己的结构','Use your own structure'):
+            required?tr('此任务需要结构','Structure required'):tr('结构可稍后添加','Add a structure when ready'));
         sourceName.title=sourceName.textContent;
         sourceInfo.textContent=selected?[selected.frame.atoms.length+tr(' 个原子',' atoms'),
             selected.frame.cell?tr('含晶胞','Cell present'):tr('无晶胞','No cell'),
@@ -296,6 +303,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             reading?tr('正在读取结构，可随时更换或移除。','Reading the structure. You can change or remove it at any time.'):
             source?(multiple?tr('请核对所选帧','Check the selected frame'):tr('结构未载入','Structure not loaded')):
             potentialOnly?tr('选择文件、新建晶胞或从轨迹中指定一帧。','Choose a file, create a cell or select a trajectory frame.'):
+            required?tr('可以先设置参数，添加结构后再导出。','Set parameters now and add a structure before exporting.'):
             tr('先导出控制文件，或选择结构生成配套输入。','Export controls now or add a structure for the full input.');
         frameField.hidden=!multiple;
         ordinal.max=source?.count??1;count.textContent='/ '+(source?.count??1);
@@ -314,7 +322,8 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             tr('高级参数、教学与快照对比','Advanced settings, guides and snapshots');
         destination.hidden=!feature?.capability||feature.inputEngine!==engine;
         destination.textContent=destination.hidden?'':tr(...feature.title)+' · '+tr(...feature.steps);
-        const kind=reading?tr('读取中…','Reading…'):source&&!selected?tr('未载入','Not loaded'):selected?tr('含结构','With structure'):tr('控制文件','Controls only');
+        const kind=reading?tr('读取中…','Reading…'):source&&!selected?tr('未载入','Not loaded'):
+            selected?tr('含结构','With structure'):required?tr('待选结构','Structure required'):tr('控制文件','Controls only');
         badge.textContent=kind;
     }
     function stopReader(){
@@ -349,9 +358,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             if(!current())return;
             if(!keepIndex){stopReader();source.count=0;}
             win.clearTimeout(readTimer);reading=false;
-            let detail=describe(e);
-            if(tr(false,true)&&/[\u3400-\u9fff]/.test(detail))
-                detail='Invalid structure. Check the header, atom count and coordinates.';
+            const detail=inputSourceDetail(describe(e),tr);
             sourceError.textContent=tr('无法载入“','Could not load “')+source.name+tr('”。','”. ')+detail.slice(0,360);
             paint();
             if(file)sourceError.scrollIntoView({block:'nearest'});
@@ -519,7 +526,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     }
     function lock(flag){
         busy=flag;
-        nav.inert=settings.inert=sourceSection.inert=potentialBar.inert=flag;
+        nav.inert=settings.inert=sourceSection.inert=potentialBar.inert=recovery.inert=flag;
         close.disabled=flag&&!reading;
         enables();
     }
@@ -537,7 +544,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         saveAll.textContent=tr('导出 ZIP','Export ZIP')+(files.length?' ('+files.length+')':'');
         saveOne.className=files.length>1?'':'primary';
         saveAll.className=files.length>1?'primary':'';
-        status.textContent='';enables();
+        status.textContent='';status.classList.remove('is-error');enables();
     }
     function cp2kFieldLabel(label){
         return ({'MD 步数':'steps','时间步长':'timestep','温度':'temperature','外压':'pressure','优化步数':'iterations','最大梯度阈值':'maxForce'})[label];
@@ -562,15 +569,25 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         ++version;win.clearTimeout(pending);pending=null;
         files=[];filesMenu.replaceChildren();content.value=error.textContent=status.textContent='';
         warnings.replaceChildren();
-        guide.textContent=source&&!selected?'':guidance(engine,draft().job,selected,tr);
+        const required=inputRequiresStructure(engine,draft());
+        const needsSource=!selected&&(!!source||required);
+        fileActions.hidden=needsSource;
+        guide.textContent=needsSource?'':guidance(engine,draft().job,selected,tr);
         enables();
         recovery.hidden=true;content.hidden=false;
-        if(source&&!selected){
+        if(needsSource){
             previewFile();content.hidden=true;
             if(reading)status.textContent=tr('正在读取结构…','Reading structure…');
             else{
-                error.textContent=tr('预览已暂停。请更换结构、选择有效帧，或移除结构后继续导出控制文件。',
-                    'Preview paused. Change the structure, choose a valid frame or remove the structure to export controls.');
+                editFrame.hidden=!(source?.count>1);
+                retry.textContent=source?tr('重新选择','Choose again'):tr('选择结构','Choose structure');
+                recover.textContent=!source?create.textContent:required?tr('移除文件','Remove file'):
+                    tr('移除并恢复控制文件','Remove and restore controls');
+                if(!source)status.textContent=tr('添加结构后会自动预览。','The preview will appear after you add a structure.');
+                else error.textContent=!editFrame.hidden?
+                    tr('预览已暂停。请修改帧号或更换结构。','Preview paused. Edit the frame number or change the structure.'):
+                    required?tr('预览已暂停。请更换结构，当前参数会保留。','Preview paused. Choose another structure. Your settings will be kept.'):
+                    tr('预览已暂停。请更换结构，或移除文件后导出控制文件。','Preview paused. Change the structure or remove the file to export controls.');
                 recovery.hidden=false;
             }
             return;
@@ -604,7 +621,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     filesMenu.onchange=()=>{filename=filesMenu.value;previewFile();};
     async function guarded(callback){
         if(!stillOpen()||busy)return;
-        lock(true);status.textContent='';
+        lock(true);status.textContent='';status.classList.remove('is-error');
         try{await callback();}catch(e){if(stillOpen())status.textContent=describe(e);}
         finally{if(stillOpen())lock(false);}
     }
@@ -622,10 +639,16 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         const file=files.find(f=>f.name===filename);
         if(!file||source&&!selected||pending)return;
         return guarded(async()=>{
-            const result=all?await archive(engine+(selected?'-input':'-controls')+'.zip',files,engine):
-                await save(file.name,file.text);
-            if(stillOpen())status.textContent=result?.cancelled?tr('已取消保存。','Save cancelled.'):
-                tr('已保存到本机。','Saved locally.');
+            status.textContent=tr('正在保存…','Saving…');
+            try{
+                const result=all?await archive(engine+(selected?'-input':'-controls')+'.zip',files,engine):
+                    await save(file.name,file.text);
+                if(stillOpen())status.textContent=inputSaveMessage(result,tr,{zip:all});
+            }catch(e){
+                if(!stillOpen())return;
+                status.classList.add('is-error');
+                status.textContent=inputSaveError(e,tr);
+            }
         });
     }
     function openFull(){

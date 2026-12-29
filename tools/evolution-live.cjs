@@ -111,8 +111,12 @@ module.exports=async function evolution(ctx){
         await set('cursor',93);await at(94);
         await fold('summary-dat');await tap('summary-dat');await saved('temperature');
         await tap('species-dat');await saved('label\tcount');
-        await tap('plot');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
         await set('channel','log-temperature');
+        await tap('plot');await seen('.rs-studio img');
+        const [temperature]=await require('./check-plot-units.cjs')(ctx,'fs','K',{samples:true});
+        assert.equal(temperature[2][1],5);
+        assert.equal(temperature[3][0],543);
+        await press('close','.rs-studio');await no('.rs-studio');
         await tap('md');await seen('[data-rs=md-summary] strong');
         assert.equal(await exec(()=>document.querySelector('[data-rs=md-channel]').value),'log-temperature');
         await screenshot('equilibration-zh','.ne-study',true);await fit('.ne-study');
@@ -139,6 +143,12 @@ module.exports=async function evolution(ctx){
         }
         await cdp.send('Emulation.clearDeviceMetricsOverride');await settle();
         await lang('zh-CN');await set('stride',3);assert.ok(await exec(()=>document.querySelector('.ne-result').hidden));
+        // Changing the sampled frames invalidates the earlier row-order check.
+        assert.equal(await exec(()=>document.querySelector('[data-net=order]').checked),false);
+        await tap('run');
+        await wait('new range requires row order','document.querySelector("[data-net=status]").innerText.includes("ID")');
+        assert.ok(await exec(()=>document.querySelector('.ne-result').hidden));
+        await set('order',true);
         await done();assert.match(await txt('samples'),/50 帧/);
         await exec(()=>{
             const s=document.querySelector('input[aria-label="轨迹帧序号"]');

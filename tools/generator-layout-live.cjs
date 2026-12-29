@@ -48,8 +48,8 @@ module.exports=async({cdp,wait,assert,screenshot,click})=>{
         '0 0 0','.5 .5 0','0 .5 .5','.5 0 .5','.25 .25 .25','.75 .75 .25','.25 .75 .75','.75 .25 .75',''].join('\n');
     await file(scope+'[data-rs=input-structure]','POSCAR',cell);
     await wait('read structure','document.querySelector(".input-start .is-source-box")?.getAttribute("aria-busy")==="false"');
-    const task=(k,v)=>change(scope+'[data-rs='+k+']',v);
-    await task('run','MD');
+    const task=require('./input-job-driver.cjs')(cdp,wait);
+    await task('cp2k','MD',{quick:true});
     assert.match(await cdp.eval('document.querySelector(".input-start .is-text").value'),/RUN_TYPE MD/);
     await snapshot('01-quick-md','.input-start');
     const full=async sel=>{await click(action('advanced'));await show(sel+' [data-rs=input-energy]');};
@@ -100,7 +100,7 @@ module.exports=async({cdp,wait,assert,screenshot,click})=>{
     await close('.cp2k-builder');
     for(const [engine,job,title] of [['vasp','nvt','04-vasp-md'],['lammps','npt','05-lammps-npt']]){
         const sel='.sc-'+engine;
-        await click(action(engine));await task('job',job);await full(sel);
+        await click(action(engine));await task(engine,job,{quick:true});await full(sel);
         if(engine==='lammps'){
             await click('[data-rs=lg-use-masses]');
             await click('[data-rs=lg-tab-run]');

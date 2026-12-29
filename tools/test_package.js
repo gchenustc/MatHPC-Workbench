@@ -38,6 +38,8 @@ check('portable quick start distinguishes local builds from published guides', !
     })
     : quickStart.includes('public release ' + published) && quickStart.includes('公开版 ' + published) &&
         !quickStart.includes('portable-262-to-')));
+check('published quick start preserves the manual 2.11.0 migration step',
+    pkg.version !== published || ['first run 0.1.0 Setup', '先手动运行 0.1.0 Setup'].every(s => quickStart.includes(s)));
 check('guide delivered separately for portable update compatibility',
     !fs.existsSync(path.join(PKG,'docs','guide.html')) &&
     !fs.existsSync(path.join(PKG,'docs','images','guide-crystal-coast.png')));

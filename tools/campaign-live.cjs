@@ -102,6 +102,7 @@ module.exports=async function campaign(ctx){
     assert.match(checked,/400/);
     await fit(results);await screenshot('batch-results-zh',results,true);
     await press('batch-plot');await seen('.rs-studio [data-rs=preview]');
+    await require('./check-plot-units.cjs')(ctx,'eV','meV/atom');
     await press('close','.rs-studio');await no('.rs-studio');
     await press('batch-case');await seen('.rs-timeline');await press('close','.rs-timeline');await no('.rs-timeline');
     await press('close',results);await no(results);

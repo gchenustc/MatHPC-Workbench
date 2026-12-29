@@ -11,14 +11,16 @@ module.exports=function createInputJobDriver(cdp,wait){
     await wait('visible active task control '+s,'!!'+node(s)+'?.getClientRects().length && !'+node(s)+'.disabled');
     await cdp.eval(node(s)+'.click()');
   };
-  return async(engine,task)=>{
-    const binding={vasp:'[data-rs=vg-job]',lammps:'[data-rs=lg-job]',cp2k:'[data-cp2k-field=run]'}[engine];
+  return async(engine,task,{quick=false}={})=>{
+    const prefix=quick?'start-'+engine:engine;
+    const binding=quick?'.input-start[open] [data-rs='+(engine==='cp2k'?'run':'job')+']':
+      {vasp:'[data-rs=vg-job]',lammps:'[data-rs=lg-job]',cp2k:'[data-cp2k-field=run]'}[engine];
     const dialog='dialog.pw-task-picker[open]';
-    const opener='[data-rs="'+engine+'-chooseTask"]';
+    const opener='[data-rs="'+prefix+'-chooseTask"]';
     await tap(opener);
-    await tap(dialog+' [data-rs="'+engine+'-task-'+taskGroup(engine,task)+'"]');
+    await tap(dialog+' [data-rs="'+prefix+'-task-'+taskGroup(engine,task)+'"]');
     if(await cdp.eval(node(binding)+'.value!=='+q(task))){
-      const detail='[data-rs="'+engine+'-variant"]';
+      const detail='[data-rs="'+prefix+'-variant"]';
       await wait('visible variant '+detail,'!!'+node(detail)+'?.getClientRects().length && !'+node(detail)+'.disabled');
       await cdp.eval('('+((s,v)=>{
         const el=document.querySelector(s);

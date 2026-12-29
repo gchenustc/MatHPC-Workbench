@@ -1,5 +1,7 @@
 'use strict';
 const fx=require('./spectra-fixtures.cjs');
+const checkPlotUnits=require('./check-plot-units.cjs');
+const {fromAnalysis}=checkPlotUnits;
 const {gzipSync}=require('node:zlib');
 module.exports=async function testSpectra(ctx){
     const {fs,path,demo,assert,click,clickText,open,cdp,lang,field,press,seen,settle,exec,screenshot,fit,wait,no,f,sid}=ctx;
@@ -7,6 +9,11 @@ module.exports=async function testSpectra(ctx){
         'POSCAR.wrong':fx.atoms.replace('0.5 0 0','0.4 0 0'),'bad.lobster':'not a spectrum',
         'band.yaml':require('./phonon-fixtures.cjs').data(),'ICOHPLIST.lobster.gz':gzipSync(fx.list)};
     const native=process.env.RDT_FLOWS_ONLY==='materials';
+    if(!native){
+        inputs['TDOS_B.dat']='#Energy DOS-UP DOS-DW\n-4 1 -8\n0 2 -6\n4 3 -4\n';
+        inputs['ITDOS.dat']='#Energy DOS\n-4 0\n0 2\n4 5\n';
+        inputs['TDOS_NARROW.dat']='#Energy main weak signed\n-35.0000001 1 1e-17 -1\n-35.00000005 1 1e-17 0\n-35 1 1e-17 1\n';
+    }
     if(!native)inputs['large-spectrum.dat.gz']=gzipSync(fx.largeCohp());
     if(native){
         const extra=require('./native-fixtures.cjs'),spring=await extra.springs();
@@ -52,12 +59,17 @@ module.exports=async function testSpectra(ctx){
     };
     if(details)return require('./analysis-details-live.cjs')({...ctx,ready,close,inspect,inputs,save,value});
     if(native)return require('./native-compute-live.cjs')({...ctx,ready,close,inspect,compact,inputs,save,value});
+    await require('./spectra-reference-live.cjs')(ctx,{ready,close,save});
     await open('COHPCAR.lobster');await ready();await seen('[data-rs=sp-canvas]');
     await press('co-pin');await press('co-bond-17');
     assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
     await field('co-spin','both');
     await fit(root);await screenshot('cohp-zh',root,true);await compact('cohp-compact');
     await save('cohp-curves',/E relative to EF/);
+    const co=await fromAnalysis(ctx,'eV','',{references:true});
+    assert.deepEqual(co[0][2],{file:'COHPCAR.lobster',axis:'x',mode:'relative',shift:0,headerEF:2.2});
+    await field('co-quantity','integral');await fromAnalysis(ctx,'eV','eV');
+    await field('co-quantity','minus');
     await press('co-batch');await ready('co-group-plot');await fit(root);
     assert.match(await inspect('[data-rs=co-stat]'),/独立周期键 3/);
     await screenshot('cohp-groups-zh',root);await compact('cohp-groups-small');
@@ -134,6 +146,10 @@ module.exports=async function testSpectra(ctx){
     assert.match(await inspect('[data-rs=co-ab-note]'),/共同周期键 1/);
     await field('co-ab-method','independent');await field('co-ab-layer','diff');await field('co-display','raw');
     const diff=await save('cohp-ab-curves',/COHP_A-B/);
+    const coGroups=await fromAnalysis(ctx,'eV','',{references:true});
+    assert.deepEqual(coGroups[0][2],co[0][2]);
+    await field('co-display','integral');await fromAnalysis(ctx,'eV','eV');
+    await field('co-display','raw');
     assert.match(await save('cohp-ab-members',/source_match/),/20\tA\+B\tA\+B/);
     await press('co-ranks');await press('co-rank-20');await seen('[data-rs=co-rank-20][aria-pressed=true]');
     await settings();await press('co-ab-swap');await press('co-run');await ready('co-ranking');await press('co-spectra');
@@ -150,7 +166,12 @@ module.exports=async function testSpectra(ctx){
     await fit(root);await compact('cohp-ab-chart-small');
     await exec(()=>{const c=document.querySelector('[data-rs=co-bin-chart]');c.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));});
     assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
-    await press('sp-studio');await seen('.rs-studio');await press('close','.rs-studio');await no('.rs-studio');
+    await fromAnalysis(ctx,'index','eV');
+    for(const [mode,unit] of [['n','1'],['anti','%']]){
+        await field('co-bin-view',mode);await ready('co-bin-chart');
+        await fromAnalysis(ctx,'index',unit);
+    }
+    await field('co-bin-view','mean');await ready('co-bin-chart');
     await settings();await field('co-overlap','drop');await press('co-run');await ready('co-bin-chart');
     await save('cohp-ab-bins',/A = 1, B = 1/);
     await groups('11','11');await seen('[data-rs=co-stat].rs-problem');
@@ -164,15 +185,21 @@ module.exports=async function testSpectra(ctx){
     await click('.sp-source summary');await field('sp-file-geometry','POSCAR');await field('sp-file-curve','');await press('sp-read');await ready();
     assert.equal(await value('sp-format'),'cohp-bonds');
     await press('sp-studio');await seen('.rs-studio');await settle();
+    await checkPlotUnits(ctx,'Å','eV');
     await screenshot('cohp-scatter', '.rs-studio',true);await press('close','.rs-studio');await no('.rs-studio');
     await press('sp-thermal');await ready('th-plot');
     await field('th-temperature',437);await settle();assert.equal(await value('th-temperature'),'440');
     await field('th-basis','atom');await field('th-ev',true);
+    await fromAnalysis(ctx,'K','eV/atom');
     await save('phonopy-thermal',/T_K/);await fit(root);
     await screenshot('thermal-zh',root,true);await compact('thermal-compact');
     await click('.sp-source summary');await field('sp-file-compare','thermal_properties.yaml-1');await press('sp-read');await ready('th-plot');
-    await field('th-delta',true);await save('phonopy-combined',/T_K/);await close();
-    await open('gibbs-temperature.dat');await ready('th-plot');await save('phonopy-thermal',/G/);await close();
+    assert.equal((await fromAnalysis(ctx,'K','kJ/mol')).length,2);
+    await field('th-delta',true);await save('phonopy-combined',/T_K/);
+    assert.equal((await fromAnalysis(ctx,'K','kJ/mol')).length,1);
+    await field('th-channel','Cv');await fromAnalysis(ctx,'K','J/(mol K)');await close();
+    await open('gibbs-temperature.dat');await ready('th-plot');await save('phonopy-thermal',/G/);
+    await fromAnalysis(ctx,'K','eV/cell');await close();
     await open('band.yaml');await seen('.sc-phonon');await press('ph-thermal');await ready('th-plot');await close();
     await press('close','.sc-phonon');await no('.sc-phonon');
     const illustrateAB=async suffix=>{
@@ -230,12 +257,25 @@ module.exports=async function testSpectra(ctx){
     await field('vk-reference','absolute');assert.match(await inspect('[data-rs=sp-status]'),/Fermi/);
     await field('vk-ef',2.5);await ready('vk-plot');
     await save('vaspkit-bands-1',/E_file - 2\.5/);await save('vaspkit-linked-dos',/E_file - 2\.5/);
+    await field('vk-aux-ref','relative');
+    await save('vaspkit-linked-dos',/Reference: relative \| shift_eV=0/);
+    const linked=await save('vk-integrals',/TDOS\.dat[\s\S]*Reference: relative \| shift_eV=0/);
+    assert.doesNotMatch(linked,/Reference: absolute/);
+    const side=await fromAnalysis(ctx,'eV','',{button:'vk-dos-studio',samples:true,references:true});
+    assert.equal(side[0][2][0],-6);
+    assert.deepEqual(side[0][4],{file:'TDOS.dat',axis:'x',mode:'relative',shift:0});
+    await field('vk-aux-ref','same');
     await field('vk-reference','relative');
     await exec(()=>{const c=document.querySelector('[data-rs=vk-plot]'),r=c.getBoundingClientRect();
         c.dispatchEvent(new MouseEvent('click',{clientX:r.x+r.width*.45,clientY:r.y+r.height*.5}));});
     assert.match(await inspect('[data-rs=vk-picked]'),/eV/);
     await press('sp-studio');await seen('.rs-studio');await settle();
-    await screenshot('vk-studio', '.rs-studio',true);await press('close','.rs-studio');await no('.rs-studio');await close();
+    const bands=await checkPlotUnits(ctx,'Å⁻¹','eV',{references:true});
+    assert.deepEqual(bands[0][2],{file:'PBAND_A2.dat',axis:'y',mode:'relative',shift:0});
+    await screenshot('vk-studio', '.rs-studio',true);await press('close','.rs-studio');await no('.rs-studio');
+    await click('.sp-source summary');await field('sp-file-compare','PBAND_A1.dat');await press('sp-read');await ready('vk-plot');
+    await field('vk-reference','absolute');await field('vk-ef',2.5);await field('vk-aux-ref','relative');
+    await save('vaspkit-bands-2',/Reference: relative \| shift_eV=0/);await close();
     await open('TDOS.dat');await ready('vk-plot');await field('vk-sign','mirror');await save('vaspkit-dos-1',/E_file/);await close();
     for(const [name,key] of [['thermal_properties.yaml','th-plot'],['ICOHPLIST.lobster.gz','co-plot']]){
         await open(name);await ready(key);assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);await close();

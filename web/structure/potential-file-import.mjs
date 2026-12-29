@@ -47,7 +47,9 @@ function readFiles(ui,entries,signal,potential){
 export function createFileImport(ui,commit){
   const {el,tr}=ui;
   const node=el('div','pw-imports');
-  let rows=[];
+  // A selection can span several readers (A and B), trajectory frames,
+  // corrections and retries. Only a new primary import starts another one.
+  let rows=[],selectionKey=Symbol('selection');
   const skip=ui.btn(tr('移除出错项并重试','Remove failed file and retry'),'skipBadStructure',()=>{
     const g=rows[0]?.group;
     if(!g?.failed||!rows.includes(g.failed)||members(g).length<2)return;
@@ -75,6 +77,7 @@ export function createFileImport(ui,commit){
     // Preview a good start while B is corrected. Never present B as A.
     const ready=blocked?(first?.item?[first.item]:[]):rows.map(r=>r.item);
     commit(ready,{blocked,loading,frameChoice,error,
+      selectionKey:rows.length?selectionKey:null,
       incompletePair:blocked&&rows.length===2&&!!first.item,
       message:error||(loading?tr('正在读取结构…','Reading structure…'):
         blocked?tr('请重新读取结构。','Reload the structure to continue.'):'')});
@@ -127,10 +130,11 @@ export function createFileImport(ui,commit){
   }
   return {
     node,changeFrame,
-    adopt(values){change(values.map(item=>({item})));publish();},
+    adopt(values){selectionKey=Symbol('selection');change(values.map(item=>({item})));publish();},
     updateFirst(item){if(rows[0]&&!rows[0].file)rows[0].item=item;},
     select(files){
       if(!files.length)return;
+      selectionKey=Symbol('selection');
       const g=group();
       change(files.map(file=>({file,group:g,ordinal:1})));return reload(g);
     },

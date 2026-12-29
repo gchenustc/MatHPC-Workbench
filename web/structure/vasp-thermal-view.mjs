@@ -1,4 +1,5 @@
 import {researchUI,setNote,prettyNumber} from './research-ui.mjs';
+import {fileSaveMessage,requestBlobDownload} from './save-receipt.mjs';
 import {maxThermalInput,parseVaspFrequencies,gasFromPoscar,vaspThermal,thermalDat} from './vasp-thermal.mjs';
 
 // Deliberately local: only files explicitly selected by the user are read.
@@ -79,8 +80,9 @@ export function showVaspThermal(doc,{save}={}){
     const controls=row(calc,download,status);
     controls.style.flexShrink=output.style.flexShrink='0';
     main.append(grid,controls,output);
-    let modes=[],checks=[],report='',busy=false;
+    let modes=[],checks=[],report='',busy=false,saving=false,revision=0;
     function reset(){
+        revision++;
         report='';output.replaceChildren();output.hidden=true;
         download.disabled=true;setNote(status,'');
     }
@@ -178,18 +180,24 @@ export function showVaspThermal(doc,{save}={}){
             const details=el('details'),raw=el('pre','',report);
             Object.assign(raw.style,{whiteSpace:'pre-wrap',overflowWrap:'anywhere'});
             details.append(el('summary','',tr('展开分项与逐模记录','Contributions and mode audit')),raw);output.append(details);
-            output.hidden=false;download.disabled=false;
+            output.hidden=false;download.disabled=saving;
             output.scrollIntoView({block:'nearest'});
         }catch(err){setNote(status,errors[err.message]||errors.frequency,true);}
     }
     async function exportReport(){
-        if(!report)return;
-        const name='vasp-thermal.dat';
+        if(!report||saving)return;
+        const name='vasp-thermal.dat',version=revision;
+        const current=()=>!signal.aborted&&revision===version;
+        saving=download.disabled=true;
+        setNote(status,tr('正在保存…','Saving…'));
         try{
-            if(save)return await save(name,report);
-            const link=el('a'),url=win.URL.createObjectURL(new win.Blob([report],{type:'text/plain;charset=utf-8'}));
-            link.href=url;link.download=name;link.click();win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
-        }catch{setNote(status,tr('未能导出，请重试。','Could not export. Please retry.'),true);}
+            const reply=save?await save(name,report):requestBlobDownload(win,name,new win.Blob([report],{type:'text/plain;charset=utf-8'}));
+            if(current())setNote(status,fileSaveMessage(reply,tr));
+        }catch(error){
+            if(current())setNote(status,error?.message||tr('未能导出，请重试。','Could not export. Please retry.'),true);
+        }finally{
+            saving=false;download.disabled=!report;
+        }
     }
     clearModes();
     panel.showModal();

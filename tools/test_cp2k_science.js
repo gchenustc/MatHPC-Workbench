@@ -81,6 +81,112 @@ test('Molden displacements link to a unique frequency block and preserve imagina
   assert.throws(()=>joinVibrationData(molden,[...log,...log]),/唯一/);
 });
 
+test('CP2K band labels follow the sampled path in order, and expose unmatched coordinates',async()=>{
+  const [,,,bands]=await modules;
+  const source=['# Set 1: 4 special points, 3 k-points, 2 bands',
+    '# Special point 1 0 0 0 GAMMA','# Special point 2 .40 0 0 Q<&','# Special point 3 .5 0 0 X',
+    '# Special point 4 0 0 0 GAMMA',
+    ...[0,.5,0].flatMap((x,i)=>['# Point '+(i+1)+' Spin 1: '+x+' 0 0 1','1 -1 2','2 1 0'])].join('\r\n');
+  const {groups,dropped}=bands.parseCp2kBands(source);
+  assert.equal(dropped,0);
+  const path=bands.bandPath(groups[0]);
+  assert.deepEqual(path.ticks,[{at:0,label:'Γ'},{at:.5,label:'X'},{at:1,label:'Γ'}]);
+  assert.deepEqual(path.specialPoints.map(n=>n.point),[1,undefined,2,3]);
+  assert.deepEqual(path.specialPoints.map(n=>n.line),[2,3,4,5]);
+  assert.equal(path.paths[0].points.length,3);
+  const model={path,edges:bands.sampledBandEdges(path.paths),source:'a.bs',low:-2,high:2,zero:0,
+    record:2,recordCount:3,spinFilter:0,zeroSource:'manual'};
+  const dat=bands.cp2kBandDat(path,model);
+  assert.match(dat,/# band_record 2 of 3/);
+  assert.match(dat,/# energy_zero_source manual/);
+  assert.match(dat,/# k_special set=1 ordinal=2 line=3 k_frac=0.4,0,0 status=unmatched label=Q<&/);
+  assert.match(dat,/# k_special set=1 ordinal=4 line=5 k_frac=0,0,0 status=matched point=3 point_line=12 .*label=GAMMA/);
+  assert.equal(dat.split('\n').filter(s=>s.startsWith('1\t')).length,6);
+  assert.match(bands.cp2kBandSvg(model).text,/未定位.*1/);
+  const en=bands.cp2kBandSvg({...model,english:true}).text;
+  assert.match(en,/Unmatched.*1/);assert.match(en,/Q&lt;&amp;/);assert.doesNotMatch(en,/Q<&/);
+  assert.doesNotMatch(en,/[\u3400-\u9fff]/);
+});
+
+test('CP2K joint DAT distinguishes shared, custom and raw energy origins with projection evidence',async()=>{
+  const [,,,bands]=await modules;
+  const trace={label:'two\nlines',key:'0',indices:[0],spin:'ALPHA',block:{
+    iteration:12,headerLine:7,fermi:-.25,spin:'BETA',orbitals:['s','p']}};
+  const joint={source:'chain.bs',zero:0,low:-3,high:3,dos:[{ev:0,dos0:1}],labels:[trace.label],
+    projections:[trace],sigma:.125,zeroSource:'pdos_fermi',record:1,recordCount:1,spinFilter:2};
+  const path={paths:[],specialPoints:[]};
+  const dat=bands.cp2kBandDat(path,joint);
+  assert.match(dat,/# spin_filter 2\n/);assert.match(dat,/# energy_zero_source pdos_fermi\n/);
+  assert.match(dat,/# pdos_gaussian_sigma_eV 0.125\n/);
+  assert.match(dat,/# dos0 two lines EF_Ha=-0.25 header_line=7 iteration=12 spin_label=ALPHA filename_spin=BETA columns=1/);
+  assert.doesNotMatch(dat,/^lines/m);
+  assert.match(dat,/pdos_energy_aligned_eV\tdos0_states_per_eV\n0\t1\n$/);
+  const bare=bands.cp2kBandDat(path,{source:'a.bs',zero:0,low:-4,high:5,zeroSource:'unshifted'});
+  assert.match(bare,/# energy_zero_source unshifted\n/);assert.doesNotMatch(bare,/pdos_|dos0/);
+});
+
+test('CP2K native 2026.2 repeated path and matching projections survive a combined export',
+  {skip:!process.env.WB174_BAND_NATIVE},async()=>{
+  const [,,,bands]=await modules;
+  const {parseCp2kPdos,cp2kPdosCurves}=await import('../web/structure/cp2k-pdos.mjs');
+  const {hartreeEv}=await import('../web/structure/cp2k-neb.mjs');
+  const file=name=>fs.readFile(path.join(process.env.WB174_BAND_NATIVE,name),'utf8');
+  const name='chain-k1-1.pdos';
+  const [block]=parseCp2kPdos(await file(name),name);
+  const graph=bands.bandPath(bands.parseCp2kBands(await file('chain.bs')).groups[0]);
+  assert.deepEqual(graph.specialPoints.map(n=>n.point),[1,6,11]);
+  assert.deepEqual(graph.ticks.map(n=>n.label),['G','X','G']);
+  const zero=block.fermi*hartreeEv,sigma=.15;
+  const projections=[{block,label:name,key:'all',indices:[block.orbitals.indexOf('Total')]}];
+  const dos=cp2kPdosCurves(projections,{sigma,reference:'absolute',min:zero-1,max:zero+1}).map(p=>({...p,ev:p.ev-zero}));
+  const data=bands.cp2kBandDat(graph,{source:'chain.bs',zero,low:-1,high:1,dos,sigma,labels:[name],projections,zeroSource:'pdos_fermi'});
+  assert.match(data,/pdos_gaussian_sigma_eV 0.15/);
+  assert.equal(data.split('\n').filter(s=>s.startsWith('1\t')&&s.split('\t').length===11).length,55);
+  assert.equal(data.split('status=matched').length-1,3);
+  assert.ok(Math.abs(dos.reduce((a,b)=>a.dos0>b.dos0?a:b).ev)<1e-6);
+});
+
+test('singleton and repeated k coordinates show actual samples even without edge markers',async()=>{
+  const [,,,bands]=await modules;
+  for (const count of [1,2]) {
+    const path=bands.bandPath(bands.parseCp2kBands(['# Set 1: 1 special points, '+count+' k-points, 3 bands',
+      '# Special point 1 0 0 0 Gamma',...Array.from({length:count},(_,i)=>
+        ['# Point '+(i+1)+' Spin 1: 0 0 0 1','1 -1 1','2 1 0','3 9 0']).flat()].join('\n')).groups[0]);
+    const edges=bands.sampledBandEdges(path.paths);
+    assert.equal(edges.partial,true);
+    const {text}=bands.cp2kBandSvg({path,edges,low:-2,high:2});
+    const points=[...text.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"[^>]+fill="#266bc7"/g)];
+    assert.equal(points.length,count*2);
+    assert.ok(points.every(p=>+p[1]===499.5&&[146.25,372.75].includes(+p[2])));
+    assert.doesNotMatch(text,/NaN|Infinity/);
+    assert.equal(path.length,0);
+  }
+});
+
+test('combined PDOS uses a signed plotting extent, an unambiguous zero and unique series keys',async()=>{
+  const [,,,bands]=await modules;
+  const render=(values,count=1)=>bands.cp2kBandSvg({path:{paths:[],ticks:[],length:0},edges:{},low:-1,high:1,
+    dos:values.map((v,i)=>({ev:i-1,...Object.fromEntries(Array.from({length:count},(_,k)=>['dos'+k,v]))})),
+    labels:Array.from({length:count},(_,k)=>'H'+k),english:true});
+  for (const [weights,fractions] of [[[-2,-1,1],[0,1/3,1]],[[0,1,2],[0,.5,1]],[[-2,-1,0],[0,.5,1]],
+    [[0,0,0],[.5,.5,.5]],[[-1e308,0,1e308],[0,.5,1]]]) {
+    const {text}=render(weights);
+    assert.doesNotMatch(text,/NaN|Infinity/);
+    const [,left,width]=text.match(/<clipPath id="d"><rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/);
+    const curve=text.split('<g clip-path="url(#d)">')[1].split('</g>')[0];
+    const x=[...curve.matchAll(/[ML](-?[\d.]+) /g)].map(p=>(Number(p[1])-Number(left))/Number(width));
+    assert.equal(x.length,3);
+    assert.ok(x.every((xi,i)=>Math.abs(xi-fractions[i])<1e-4),String(x));
+    if (weights.every(v=>v===0)) assert.match(text,/Zero PDOS/);
+  }
+  const {text}=render([-2,0,1],12);
+  const tracks=text.split('<g clip-path="url(#d)">')[1].split('</g>')[0];
+  const keys=[...tracks.matchAll(/<path [^>]*?stroke="(#[a-f0-9]+)"([^>]*)\/>/g)].map(([,ink,rest])=>
+    [ink,rest.match(/stroke-dasharray="([^"]+)"/)?.[1]??''].join('/'));
+  assert.equal(new Set(keys).size,12);
+  assert.doesNotMatch(text,/[\u3400-\u9fff]/);
+});
+
 test('band paths respect sets, occupation evidence and one shared plotting reference',async()=>{
   const [,,,{parseCp2kBands,bandPath,sampledBandEdges,cp2kBandSvg,cp2kBandDat}]=await modules;
   const block=(id,occupation='2')=>'# Set '+id+': 2 special points, 2 k-points, 2 bands\n'+

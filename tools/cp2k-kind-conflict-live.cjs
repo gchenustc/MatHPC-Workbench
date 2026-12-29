@@ -15,6 +15,7 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
             const source=parseStructure(text,'pdb');
             const state=fixture.kind={saves:[],parseStructure};
             state.close=mountWorkbench(host,{path:'kinds.pdb',source,onClose(){},
+                onExportAnalysis:(kind,dat)=>fixture.tableProbe.write(kind,dat),
                 onExport:x=>{state.saves.push(x);return true;}});
         },text);
         await wait('two sites','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
@@ -29,6 +30,16 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
     const check=async()=>{
         await call(()=>document.querySelector('[data-work-tool=preflight]').click());
         await button('开始体检');
+        const report='[data-rs=preflight-status]';
+        const before=await call(q=>document.querySelector(q).textContent,report);
+        await require('./analysis-table-receipts.cjs')({cdp,wait,assert},'[data-rs=preflight-panel]','[data-rs=preflight-save]');
+        assert.equal(await call(q=>document.querySelector(q).textContent,report),before,'retain the count of required fixes');
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        assert.match(await call(q=>document.querySelector(q).textContent,report),/Required \d+/);
+        assert.match(await call(()=>document.querySelector('[data-rs=preflight-panel] .swb-table-save').textContent),/Saved.*late\.dat/);
+        assert.equal(await call(()=>document.querySelector('[data-rs=preflight-run]').textContent),'Run checks');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        assert.equal(await call(q=>document.querySelector(q).textContent,report),before);
         const rows=await call(()=>[...document.querySelectorAll('[data-preflight-code="cp2k-kind"] [data-preflight-atom]')].map(b=>+b.dataset.preflightAtom));
         await call(()=>document.querySelector('[data-work-tool=frame]').click());
         return rows;

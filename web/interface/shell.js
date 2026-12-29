@@ -121,7 +121,7 @@
         'inputs-main':['计算输入','Calculation inputs'],
         'inputs-intro':['查看进阶输入选项；常用的「计算输入」入口保留在上方。','Browse advanced input workflows. The main calculation inputs shortcut stays above.'],
         'results-intro':['查看输出、对比算例或计算热修正。','Review outputs, compare cases or calculate thermal corrections.'],
-        'visuals-intro':['用数据表、图包或反应自由能数据制作图表。','Make figures from data tables, plot packages, or reaction free energies.'],
+        'visuals-intro':['选横坐标、加误差棒，每条曲线可分到左或右 Y 轴。点预览调整样式。','Choose X and add error bars. Assign each curve to the left or right Y axis. Click the preview to edit styles.'],
         'jobs-intro':['浏览作业与远程工具；查看分类不会连接服务器。','Browse job and remote tools. Viewing the category does not connect to a server.'],
         'help-intro':['查找使用说明、离线示例和检查工具。','Find usage guidance, offline examples, and audit tools.'],
         'open-group':['查看此类全部功能','See all tools in this category'],
@@ -137,9 +137,10 @@
         'catalog-views':['筛选视图','Filter views']
     });
     const homeHints=Object.freeze({
+        'potential-main':['选择结构，可扩胞、配对初速度或补选路径终点，再用本机模型计算。','Choose a structure, repeat its cell, attach velocities or add a path endpoint, then run a local model.'],
         'structure-hub':['新建晶胞、打开轨迹、生成 NEB 初始路径，或打开通用势计算工作台；可先进入工作台再选择结构。','Build a cell, open a trajectory, prepare an initial NEB path, or open the ML potential workbench and choose a structure there.'],
         'results-hub':['查看 VASP、CP2K、LAMMPS 输出和通用势结果，核对动力学阶段、温压曲线与 HILLS 自由能。','Review VASP, CP2K, LAMMPS and ML potential results, MD stages, thermal curves and HILLS free energies.'],
-        'plots-hub':['导入数据表、打开图包或绘制反应自由能图。','Import a table, open a plot package, or plot reaction free energies.'],
+        'plots-hub':['可粘贴数据表、撤销或重做。图例可单独起名，图外数据可按轴恢复显示，组图可「检查范围」。刻度报错可单轴调整。路径标签可切换为数字刻度。分析表自动选轴，支持数字列名、双 Y 轴、参考线和区间底色。「读点」可查坐标或测两点差值。「放大 X」查看局部。「拖选区间」选定 X 区间后，可在「区间统计」查看趋势、「峰位与半高宽」或「区间积分」。','Paste data tables, undo or redo. Edit legend labels separately. Fit clipped data by axis. In layouts, use Review limits. Fix tick errors per axis. Switch path labels to numbers. Analysis tables suggest X. Import numeric headers and add dual Y axes, reference lines or shaded bands. Read point shows coordinates and two-point deltas. Zoom X magnifies a region. Select X range opens Interval stats for trends, Peak position & FWHM or Integrate.'],
         'input-workflows':['按任务查看 CP2K、VASP 和 LAMMPS 输入设置，可查「PDOS 输出语法」「默认输出名」「续算文件」「TAUCAR」「阶段草稿」「续算检查」。多段 LAMMPS 请添加结构后选「组合模拟」。','Browse CP2K, VASP and LAMMPS inputs by task. Search for PDOS syntax, default output names, restart files, TAUCAR, stage drafts or resume checks. For multiple LAMMPS stages, add a structure and select Workflow.'],
         favorites:['查看功能收藏，不会打开文件。','View saved features without opening any files.'],
         'catalog-compare':['在功能页对照用途、使用条件与入口，不会打开文件。','Compare purposes, requirements, and entry points without opening files.'],
@@ -183,7 +184,7 @@
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
         const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
-        const potential='<button type="button" id="homePotential" data-start="potential-hub">'+glyph('layers')+overviewText('potential-main')+'</button>';
+        const potential='<button type="button" id="homePotential" data-start="potential-hub" data-home-tip="potential-main" title="'+homeHints['potential-main'][0]+'">'+glyph('layers')+overviewText('potential-main')+'</button>';
         const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="选择 CP2K、VASP 或 LAMMPS，再按任务调整参数。可先导出控制文件，或添加结构打开完整生成器。">'+glyph('fileCode')+overviewText('inputs-main')+'</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
@@ -265,7 +266,7 @@
             node.textContent=(copy ?? homeStrings[id])[+en];
         }
         for(const node of root.querySelectorAll('[data-home-aria]'))node.setAttribute('aria-label',homeStrings[node.dataset.homeAria][+en]);
-        for(const node of root.querySelectorAll('[data-home-tip]'))node.title=homeHints[node.dataset.homeTip][+en];
+        for(const node of root.parentElement.querySelectorAll('[data-home-tip]'))node.title=homeHints[node.dataset.homeTip][+en];
         receiptAvailable();
     }
     window.addEventListener('rdt-language-change',languageLabel);

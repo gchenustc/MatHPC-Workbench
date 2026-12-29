@@ -1,4 +1,5 @@
 import {bondToken} from './cohp-group.mjs';
+import {energyInterval} from './spectral-window.mjs';
 import {toggleSite,compareSelection,comparisonDat,compareValues,contrastCurves} from './cohp-compare.mjs';
 import {atomSpec} from './spectra-core.mjs';
 import {fmt,dataTable} from './spectra-ui.mjs';
@@ -94,7 +95,7 @@ export function comparisonPanel(ctx,{data,items,translated,invalidate,refreshDra
             f.ids?'#'+f.ids:'',f.min||Number.isFinite(f.max)?'['+fmt(f.min)+', '+(Number.isFinite(f.max)?fmt(f.max):'∞')+') Å':''].filter(Boolean).join(' · ');
     }
     function windowLabel(group){
-        return tr('同一能窗 ','Common window ')+'['+fmt(group.low)+', '+fmt(group.high)+'] eV  ·  '+
+        return tr('同一能窗 ','Common window ')+energyInterval(group.low,group.high)+'  ·  '+
             (group.count==='records'?tr('按记录','Per record'):tr('按周期键','Unique bonds'));
     }
     function display(group,mean,key,summary,reported){

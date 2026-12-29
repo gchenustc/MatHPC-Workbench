@@ -213,6 +213,8 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await click(panel+' [data-hkl="2,0,0"] button');
         await seen(panel+' [data-role=xrd-detail]');
         assert.match(await text(panel+' [data-role=xrd-detail]'),/2[,\s]+0[,\s]+0/);
+        const receipts=require('./analysis-table-receipts.cjs');
+        await receipts({assert,cdp,wait},panel+' .swb-xrd-results',action('export-xrd'),{native:true});
         const peaks=(await save(action('export-xrd'))).text.trim().split(/\r?\n/)
             .filter(row=>/^\d+[.\t]/.test(row)).map(row=>row.split('\t').slice(0,7).map(Number));
         assert.equal(peaks.length,3,'FCC 100 and 110 must be absent; 311 is beyond 90 degrees');
@@ -231,6 +233,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         },panel+' [name=xrdExperiment]',data,name);
         await upload('40\t0\n43.5\t250\n50.7\t110\n74.5\t60\n88\t0\n');
         await wait('both diffraction traces','document.querySelectorAll(".swb-powder-xrd svg [data-trace]").length===2');
+        await receipts({assert,cdp,wait},panel+' .swb-xrd-results',action('export-xrd-profile'),{native:true});
         const traceExport=(await save(action('export-xrd-profile'))).text;
         assert.match(traceExport,/frames 1 .*2θ \(°\).*simulated max=100 in range; experimental raw/);
         assert.match(await text(panel+' .swb-xrd-results .swb-analysis-receipt'),/private-cu\.vasp.*λ=1\.5406 Å.*private-experiment\.tsv/);

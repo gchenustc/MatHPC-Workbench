@@ -41,7 +41,7 @@ export function summarize(values) {
     return n ? {n,mean,lo,hi,std:Math.sqrt(sum/n)} : null;
 }
 
-const columnName = (key,unit) => {
+export const outcarColumnName = (key,unit) => {
     const names = {toten:'TOTEN',etotal:'ETOTAL',sigma0:'energy_sigma0',noEntropy:'energy_without_entropy',energyDelta:'delta_TOTEN',
         forceMax:'max_force',forceRms:'rms_force',forceAtom:'max_force_atom',temperature:'temperature',temperatureTarget:'reference_temperature',
         temperatureRescale:'estimated_rescale_target',
@@ -56,7 +56,7 @@ const columnName = (key,unit) => {
 export function outcarDat(rows,axis,curves) {
     const columns = [
         ...(axis.time ? ['time_'+axis.unit] : []),'ionic_step',
-        ...curves.map(curve=>columnName(curve.key,curve.unit))
+        ...curves.map(curve=>outcarColumnName(curve.key,curve.unit))
     ];
     const lines=[columns.join('\t')];
     for (const row of rows) {

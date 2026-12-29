@@ -50,7 +50,10 @@ module.exports=async({cdp,wait,assert,click})=>{
                         if(!dump && q.hold && index===8)return hold();
                         return request('frame',{index});
                     }},
-                onExportAnalysis:async(k,d)=>{q.dat.push([k,d]);return {path:'memory.dat'};}});
+                onExportAnalysis:async(k,d)=>{
+                    if(fixture.tableProbe)return fixture.tableProbe.write(k,d);
+                    q.dat.push([k,d]);return {path:'memory.dat'};
+                }});
         },format);
         try{
             const at=format==='lammps-dump'?6:7;
@@ -97,6 +100,8 @@ module.exports=async({cdp,wait,assert,click})=>{
             assert.deepEqual(lines(out['network-events']).map(r=>[r[0],r[4],r[5],r[7]]),[
                 ['formed','9','1000000000008','11'],['broken','13','1000000000012','15']]);
             if(format==='extxyz'){
+                await require('./analysis-table-receipts.cjs')({cdp,assert,wait},'[data-net=result]',
+                    ()=>click(key('events-dat')),{en:true});
                 assert.deepEqual(await cdp.eval('fixture.netRun.reads.filter(i=>i%2===1)'),[],
                     'a header-indexed scan must not fetch skipped coordinates');
                 const axis=await cdp.eval('[...document.querySelectorAll(".ne-axis span")].map(s=>s.textContent)');

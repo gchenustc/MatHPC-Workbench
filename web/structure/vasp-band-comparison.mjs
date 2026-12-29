@@ -81,28 +81,22 @@ export function bandComparisonDat(compare) {
     return ['# sampled band comparison',...referenceComments(compare.main),...summary,header+columns,...lines].join('\n')+'\n';
 }
 
-export function mountBandComparison({el,button,field,select,saveData,saveChart,doc,notice,update}) {
+export function mountBandComparison({el,button,field,select,dat,saveChart,doc,update}) {
     const panel=el('details','electronic-card electronic-band-compare');
     const path=Object.assign(el('input'),{type:'text',maxLength:4096,placeholder:'另一个算例的 EIGENVAL 路径'});
     const mode=select([['auto','匹配时叠加'],['split','并排']],'auto');
     const picture=el('img','electronic-preview');picture.alt='两组能带对比图';
     const summary=el('div','electronic-comparison-info'), notes=el('p','vout-caption');
     const measurements=el('div','electronic-edge-content electronic-band-difference');
-    const data=button('导出能带对比 DAT',async()=>{
-        if (!exportable || !model) return;
-        try {
-            const result=await saveData('bands-compare',bandComparisonDat(model));
-            notice(result?.cancelled ? '已取消保存。' : '能带对比数据已保存。');
-        } catch(error) {notice(error.message);}
-    });
+    const data=dat.action('导出能带对比 DAT','bands-compare',()=>bandComparisonDat(model),()=>exportable && !!model);
     const exportBox=mountFigureExport(doc,()=>exportable && model && ({kind:'bands-compare',renderSvg:settings=>bandComparisonFigure(markedComparison(model,selected),settings)}),saveChart,{studio:false});
-    panel.append(el('summary','','能带对比'),field('对比能带文件',path),field('对比布局',mode),notes,summary,measurements,picture,data,exportBox);
-    mode.addEventListener('change',update);
+    panel.append(el('summary','','能带对比'),field('对比能带文件',path),field('对比布局',mode),notes,summary,measurements,picture,data,dat.note,exportBox);
+    mode.addEventListener('change',()=>{dat.edited();update();});
     panel.addEventListener('toggle',update);
     let model,url,selected,sourceId,exportable=true;
     function setExportable(enabled) {
         exportable=enabled;
-        data.disabled=!enabled || !model;
+        dat.sync();
         exportBox.hidden=!enabled || !model || !saveChart;
     }
     function drawFigure() {

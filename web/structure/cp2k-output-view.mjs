@@ -202,8 +202,10 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       const frame=await inspector.linkedFrame(row,signal);
       if(frame&&!disposed)return {frame,label:'CP2K · '+(row.step??'#'+(i+1))};
     };
+    const xUnit=axisChoice.value==='ordinal'?'index':axisChoice.value;
     return {boardFrame,title:group?.name,kind:'cp2k',xLabel:activeAxis?.label,yLabel:group?.unit,
-      curves:activeCurves.filter(c=>c.control.checked).map(c=>tabularCurve(projection.visible,plotNumber,c.value,{...c,breakEqual:true}))};
+      curves:activeCurves.filter(c=>c.control.checked).map(c=>tabularCurve(rows,plotNumber,c.value,
+        {label:c.label,color:c.color,unit:c.unit,xUnit,breakEqual:true}))};
   },saveChart);
   exports.append(save,saveAll,visibleDat,image,studio,equil,resetRange,goTrajectory);
   const atomic=el('div','vout-atomic vout-actions');

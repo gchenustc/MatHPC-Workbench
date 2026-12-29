@@ -1,4 +1,5 @@
 import {energyWindow} from './spectral-window.mjs';
+import {plottedReference} from './plot-energy-reference.mjs';
 import {bondGroupPanel} from './cohp-group-view.mjs';
 import {combineCohp,filterCohp,cohpSeries,bondDat,bondSummary,bondLabel,curveDat,checkBondGeometry} from './cohp-data.mjs';
 import {cohpScene,matchBond,sameGeometry} from './spectra-geometry.mjs';
@@ -88,7 +89,9 @@ export async function showCohpResults(ctx){
     const comparison=btn(tr('A/B 比较','A/B comparison'),'co-ab',()=>mode('compare'),'plain');
     tabs.append(single,multiple,comparison);comparison.setAttribute('aria-pressed','false');
     single.setAttribute('aria-pressed','true');multiple.setAttribute('aria-pressed','false');
-    const group=data&&data.x.length>1?bondGroupPanel(linked?ctx:{...ctx,frame:null},{data,items,labelType,translated:!!list&&!list.legacy,
+    const energyReference=data&&(built?plottedReference(built.source,'x',{mode:'absolute',shift:data.fermi}):
+        plottedReference(sources.curve,'x',{mode:'relative',shift:0},data.fermi));
+    const group=data&&data.x.length>1?bondGroupPanel(linked?ctx:{...ctx,frame:null},{data,items,labelType,energyReference,translated:!!list&&!list.legacy,
         selectBond:b=>choose(b,true),reapply:filter,
         stale:draft=>{
             listCard.hidden=identity.hidden=true;
@@ -253,9 +256,9 @@ export async function showCohpResults(ctx){
             if(distance){
                 const valid=visible.filter(b=>Number.isFinite(b.ico));
                 if(!valid.length)fail('noRows');
-                const series=[{items:valid,pointsOnly:true,markers:true,label:'ICOHP',x:valid.map(b=>b.length),y:valid.map(b=>b.ico)}];
+                const series=[{items:valid,pointsOnly:true,markers:true,label:'ICOHP',xUnit:'Å',unit:'eV',x:valid.map(b=>b.length),y:valid.map(b=>b.ico)}];
                 if(Number.isFinite(selected.ico))series.push({items:[selected],label:'#'+selected.id,x:[selected.length],y:[selected.ico],
-                    color:'#e48233',radii:[5],pointsOnly:true,markers:true});
+                    xUnit:'Å',unit:'eV',color:'#e48233',radii:[5],pointsOnly:true,markers:true});
                 model={title:'ICOHP',xLabel:tr('键长 (Å)','Bond length (Å)'),yLabel:'ICOHP(EF) (eV)',curves:series,
                     describe:hit=>bondLabel(hit.c.items[hit.j])+'  ·  '+fmt(hit.x)+' Å  ·  '+fmt(hit.y)+' eV',
                     hint:tr('点击散点定位键，或在下方表格中选择重叠的点。','Pick a point to locate a bond. Use the table for overlapping points.')};
@@ -278,7 +281,7 @@ export async function showCohpResults(ctx){
                 targets.forEach(({index,label},i)=>{
                     const curves=cohpSeries(data,index,{spin:sp,quantity:q});
                     curves.forEach(({name,y},j)=>spectra.push({x:data.x,y,label:label+' '+name,
-                        color:seriesColor(i),dash:j===1,markers:y.length===1}));
+                        xUnit:'eV',unit:q==='integral'?'eV':'',energyReference,color:seriesColor(i),dash:j===1,markers:y.length===1}));
                 });
                 const raw=targets.flatMap(({index,label})=>cohpSeries(data,index,{spin:sp,quantity:'raw'}).map(({y,name})=>({x:data.x,y,label:label+' '+name})));
                 integral.show(raw,notes,exports);

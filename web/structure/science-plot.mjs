@@ -1,16 +1,21 @@
-import {paintCanvas,strokeSeries,plotBounds} from './evolution-chart.mjs';
-import {prettyNumber} from './research-ui.mjs';
+import {paintCanvas,strokeSeries,plotBounds,axisValue} from './evolution-chart.mjs';
 import {groupColor} from './evolution-data.mjs';
 export const seriesColor=groupColor;
 export function ticks(a,b,number=5){
     const step=(b-a)/number;
-    if(!(step>0 && Number.isFinite(step)))return [];
+    if(!(b>a&&Number.isFinite(b-a)&&Number.isFinite(number)&&number>0))return [];
+    const bounds=()=>[a,b].map(value=>({value,label:String(value)}));
+    if(!step||a+step===a||b-step===b)return bounds();
     const base=10**Math.floor(Math.log10(step));
     const size=[1,2,2.5,5,10].find(n=>n*base>=step)*base;
-    const from=Math.ceil(a/size-1e-9);
-    const acc=[];
-    for(let k=0;k<30 && (from+k)*size<=b+size*1e-8;k++)acc.push({value:(from+k)*size,label:prettyNumber((from+k)*size,7)});
-    return acc;
+    const from=Math.ceil(a/size-1e-9),values=[];
+    for(let k=0;k<30;k++){
+        const v=(from+k)*size;
+        if(v>b)break;
+        if(v>=a&&(!values.length||v>values.at(-1)))values.push(v);
+    }
+    if(values.length<2)return bounds();
+    return values.map((value,i)=>({value,label:axisValue(values,i,7)}));
 }
 function expand(series,fraction){
     const [lo,hi]=plotBounds(series),extra=fraction*(hi-lo);
@@ -29,7 +34,10 @@ export function sciencePlot(ui,{onPick,onHover,navigate,key='science-chart',sign
         const {curves,xLabel='',yLabel='',vlines=[],hlines=[],xTicks}=model;
         const [xmin,xmax]=model.xlim||expand(curves.map(c=>c.x),.028);
         const [ymin,ymax]=model.ylim||expand(curves.map(c=>c.y),.075);
-        const l=w>480?74:55,r=w-19,t=24,b=h-42;
+        const r=w-19,t=24,b=h-42;
+        ctx.font='12px "Segoe UI","Microsoft YaHei UI",sans-serif';
+        const yTicks=ticks(ymin,ymax,Math.min(7,Math.max(3,Math.floor((b-t)/45))));
+        const l=Math.min(.4*w,Math.max(w>480?74:55,...yTicks.map(tick=>ctx.measureText(tick.label).width+10)));
         if(!(xmax>xmin && ymax>ymin && r>l && b>t))return;
         const px=x=>l+(x-xmin)/(xmax-xmin)*(r-l),py=y=>b-(y-ymin)/(ymax-ymin)*(b-t);
         const xx=x=>xmin+(x-l)/(r-l)*(xmax-xmin),yy=y=>ymin+(b-y)/(b-t)*(ymax-ymin);
@@ -37,7 +45,6 @@ export function sciencePlot(ui,{onPick,onHover,navigate,key='science-chart',sign
         const step=model.groupedBars?Math.min(32,.78*(r-l)/((xmax-xmin)*curves.length)):0;
         const barWidth=step>=2.5?step:0,offset=i=>barWidth*(i-(curves.length-1)/2);
         geom={l,r,t,b,px,py,xx,yy,xmin,xmax,ymin,ymax,w,h,barWidth,offset};
-        ctx.font='12px "Segoe UI","Microsoft YaHei UI",sans-serif';
         ctx.fillStyle=ink;ctx.fillText(yLabel,6,10,w-12);
         ctx.textAlign='center';ctx.fillText(xLabel,(l+r)/2,h-10,r-l);
         const vert=(x,col,alpha=1,dash=[])=>{
@@ -52,13 +59,13 @@ export function sciencePlot(ui,{onPick,onHover,navigate,key='science-chart',sign
         let last=-100;
         for(const {label,value} of labels)if(value>=xmin && value<=xmax){
             vert(value,ink,xTicks?.25:.13);
-            const width=Math.min(75,ctx.measureText(label).width+3);
-            const x=Math.min(w-width/2-3,px(value));
+            const width=Math.min(xTicks?75:(r-l)*.48,ctx.measureText(label).width+3);
+            const x=Math.max(width/2+3,Math.min(w-width/2-3,px(value)));
             if(x-width/2<last)continue;
             ctx.fillText(label,x,b+14,width);last=x+width/2+3;
         }
         ctx.textAlign='right';
-        for(const {label,value} of ticks(ymin,ymax,Math.min(7,Math.max(3,Math.floor((b-t)/45))))){
+        for(const {label,value} of yTicks){
             horiz(value,ink,.14);ctx.fillText(label,l-7,py(value),l-9);
         }
         ctx.strokeStyle=ink;ctx.beginPath();ctx.moveTo(l,t);ctx.lineTo(l,b);ctx.lineTo(r,b);ctx.globalAlpha=.55;ctx.stroke();ctx.globalAlpha=1;
@@ -127,7 +134,7 @@ export function sciencePlot(ui,{onPick,onHover,navigate,key='science-chart',sign
     }
     function describe(hit){
         if(!model)return;
-        caption.textContent=hit?model.describe?.(hit)??[hit.c.label,prettyNumber(hit.x,8),prettyNumber(hit.y,8)].join(' · '):model.hint||'';
+        caption.textContent=hit?model.describe?.(hit)??[hit.c.label,axisValue(hit.c.x,hit.j,8),axisValue(hit.c.y,hit.j,8)].join(' · '):model.hint||'';
         redraw();
     }
     function choose(hit){

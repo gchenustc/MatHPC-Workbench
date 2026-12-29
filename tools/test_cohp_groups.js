@@ -13,6 +13,29 @@ const fixture=async()=>{
     return {data,rows};
 };
 
+test('per-bond and combined areas retain tiny opposite lobes and the original aggregation order',()=>{
+    for(const magnitude of [1e-210,1e-18,1,1e200]){
+        const members=[1,2].map(id=>({id,index:id,first:id}));
+        const reduce=m.bondReducer({members,spin:'up',low:-.5,high:.5,count:'all'},1,2);
+        for(const [index,x] of [-1,1].entries()){
+            reduce.buffer.set([x*magnitude,0,-x*magnitude,0]);
+            reduce.push(index,x);
+        }
+        const pair=reduce.finish([-1,1]);
+        for(const c of pair.entries){
+            close(c.positive/magnitude,.125);close(c.negative/magnitude,-.125);
+        }
+        close(pair.independent.positive/magnitude,.25);close(pair.independent.negative/magnitude,-.25);
+        assert.equal(pair.total.positive,0);assert.equal(pair.total.negative,0);
+        const single=m.windowIntegral([-1,1],[-magnitude,magnitude],-.5,.5);
+        close(single.positive/magnitude,.125);close(single.negative/magnitude,-.125);
+        close(single.m1/magnitude,1/12);assert.equal(single.center,null);
+    }
+    const narrow=m.windowIntegral([0,1],[1e20,-1],0,1);
+    close(narrow.negative/1e-20,-.5);
+    const reverse=m.windowIntegral([0,1],[-1,1e20],0,1);
+    close(reverse.negative/1e-20,-.5);
+});
 test('Group statistics cover all total columns without including orbitals, the average, or zero-energy tails',async()=>{
     const {data,rows}=await fixture(),a=await m.groupedBonds(data,rows,bounds);
     close(a.total.net,-2.709);close(a.total.positive,0);close(a.total.anti,0);

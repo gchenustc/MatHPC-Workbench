@@ -1,5 +1,6 @@
 import {pathData,selectionKeys} from './particle-analysis.mjs';
 import {researchUI} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {valueColor} from './selection-panel.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
@@ -70,9 +71,12 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
     markers.append(el('strong','rd-key','□ 起点'),el('strong','rd-positive','◇ 终点'),cursor);
     markers.hidden = true;
     const details = el('p','swb-hint'), stale = el('p','swb-result-context');
-    const {tr}=researchUI(doc);
+    const {tr,text}=researchUI(doc);
+    const exportNote=el('p','swb-hint');
+    const tableSave=tableSaveFeedback({tr,text},exportNote);
     const kernel=el('span','swb-path-kernel rd-key');
     function describeKernel(){
+        tableSave.refresh();
         if(result?.mode!=='mic')return;
         const {classified=0,total=0}=result.images ?? {};
         kernel.textContent=classified?'Rust/Wasm':'JS';
@@ -86,7 +90,7 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
     const gradient = el('span','swb-particle-gradient');
     const times = el('span','');
     caption.append(el('span','','轨迹颜色'),gradient,times);
-    form.append(range,prerequisites,actions,advancedControls(el,settings),display,caption,markers,status,coordinateGuide,progress,details,stale);
+    form.append(range,prerequisites,actions,advancedControls(el,settings),display,caption,markers,status,exportNote,coordinateGuide,progress,details,stale);
     panel.append(title,form);
     onSubmit(form,calculate);
     for (const control of [colors,follow]) control.addEventListener('change',()=>{syncLegend();onChange?.();});
@@ -120,6 +124,7 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
         context.update();
     }
     function reset() {
+        tableSave.reset();
         generation++;retry.hidden=true;
         if (running) {void cancel?.().catch(()=>{});pending?.abort();}
         result = undefined; display.hidden = clear.hidden = view.hidden = save.hidden = markers.hidden = true;
@@ -141,6 +146,7 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
         if (!countGroup(group)) { status.textContent = '请从原始轨迹帧创建选择集，或在视图里选中一个原子。'; return; }
         if (countGroup(group) > 128) { status.textContent = '每次可追踪 128 个原子，请缩小选择范围。'; return; }
         if (!form.reportValidity()) return;
+        tableSave.reset();
         const recipe = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,stride:stride.valueAsNumber,
             coordinates:coordinate.value,assumeOrder:assume.checked,items:group.items,explicit:group.explicit};
         const snapshot = context.start(), version = sourceVersion;
@@ -160,6 +166,7 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
             }
             const useSteps = paths.frames.every((row,i,frames)=>Number.isSafeInteger(row.step) && (!i || row.step>frames[i-1].step));
             const sample = paths.frames.map(row => useSteps ? row.step : row.ordinal);
+            tableSave.reset();
             result = {...paths,useSteps,sample,span:sample.at(-1)-sample[0] || 1,sourceVersion:version};
             const options = [['','全部轨迹'],...result.tracks.map((track,i)=>[String(i),track.element+' · ID '+track.id])];
             inspect.replaceChildren(...options.map(([value,label])=>{
@@ -185,11 +192,8 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
         finally { pending=null;running = false; stop.hidden = progress.hidden = true; if (!disposed) update(); }
     }
     async function write() {
-        if (!result || !exportData) return;
-        try {
-            const outcome = await exportData('paths',pathData(result));
-            if (!disposed) status.textContent = outcome?.cancelled ? '已取消导出。' : '轨迹路径已保存为 DAT。';
-        } catch (error) { if (!disposed) status.textContent = error.message; }
+        if (disposed || !result || !exportData) return;
+        return tableSave.write(()=>exportData('paths',pathData(result)));
     }
     const currentResult = () => result && result.sourceVersion === sourceVersion && original();
     const activeTrack = () => inspect.value === '' ? -1 : Number(inspect.value);
@@ -219,11 +223,13 @@ export function mountTrajectoryPanel({doc,el,button,field,input,choices,onSubmit
                     : valueColor((result.sample[j]-result.sample[0])/result.span)};
         },
         sourceChanged(note){
+            tableSave.reset();
             sourceVersion++;retry.hidden=true; context.sourceChanged(note); view.disabled = true;
             if (running) stop.click();
             onChange?.();
         },
         reset,dispose(){
+            tableSave.reset();
             disposed = true; generation++;pending?.abort();
             doc.defaultView.removeEventListener('rdt-language-change',describeKernel);
         }};

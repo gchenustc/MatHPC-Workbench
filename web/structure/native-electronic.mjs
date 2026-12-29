@@ -61,7 +61,7 @@ function dosFromFile(dos,ions,projected,detail){
         const names=detail==='shell'?[...new Set(dos.keys.map(k=>k[0]))]:dos.keys;
         for(const key of [...names,'tot'])add(key,dosChannel(dos,{kind:'projected',ions,orbital:key}));
     }else add('DOS',dos.density);
-    return {type:'dos',x:dos.energy,integral:false,channels,warnings:[],integrated:projected?null:dos.integrated,projected};
+    return {type:'dos',x:dos.energy,integral:false,dosUnit:'states/eV',channels,warnings:[],integrated:projected?null:dos.integrated,projected};
 }
 async function procarBands(read,bands,ions,config){
     if(!read)return [];
@@ -138,7 +138,7 @@ export function electronicDos(bands,path,projections,p,progress=()=>{}){
         channels.push({label:spinLabel(o.name,spin,s),spin:spinName(spin,s),values:c.y});
         integrated.push(c.integral);progress(channels.length/(inputs.length*spin));
     }
-    return {type:'dos',x:Float64Array.from(grid.x,e=>e+fermi),integral:false,projected:!!projections.length,channels,integrated,
+    return {type:'dos',x:Float64Array.from(grid.x,e=>e+fermi),integral:false,dosUnit:'states/eV',projected:!!projections.length,channels,integrated,
         warnings:[],mesh:path.mesh,skipped:weights.filter(x=>!x).length,spinWeight:deg,sigma:grid.width,delta:grid.step,zero:grid.zero};
 }
 export function integralDat(d,ef,notes){

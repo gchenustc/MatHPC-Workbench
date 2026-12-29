@@ -128,8 +128,8 @@ export function showBandMass(doc,{model,incar,picked,locate,saveData,saveChart})
             notes.hidden=!result.warnings.length;
             const x=Array.from({length:151},(_,j)=>rows[0].dk+(rows.at(-1).dk-rows[0].dk)*j/150);
             graph.set({title:tr('方向有效质量','Directional mass'),xLabel:'Δk (Å⁻¹)',yLabel:'E (eV)',
-                curves:[{x,y:x.map(fit.evaluate),color:'#228b76',label:tr('抛物线','Parabola'),ignorePick:true},
-                    {x:rows.map(p=>p.dk),y:rows.map(p=>p.e),color:'#4181db',label:'EIGENVAL',pointsOnly:true}],
+                curves:[{x,y:x.map(fit.evaluate),xUnit:'Å⁻¹',unit:'eV',color:'#228b76',label:tr('抛物线','Parabola'),ignorePick:true},
+                    {x:rows.map(p=>p.dk),y:rows.map(p=>p.e),xUnit:'Å⁻¹',unit:'eV',color:'#4181db',label:'EIGENVAL',pointsOnly:true}],
                 vlines:[{value:0}],hint:tr('点选实测点可移动拟合中心。','Pick a sample to recenter the fit.'),
                 describe:({x,y,j,i})=>'Δk '+fmt(x,6)+' Å⁻¹   ·   '+fmt(y,8)+' eV'+(i===1?'   ·   k #'+rows[j].k+'   ·   ΔE '+fmt(rows[j].residual*1000,4)+' meV':'')});
             save.disabled=studio.disabled=false;

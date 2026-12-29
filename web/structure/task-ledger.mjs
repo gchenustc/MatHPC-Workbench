@@ -1,5 +1,7 @@
 export const jobPrefix = 'rdt.structure.job.';
 export const jobEvent = 'rdt-structure-jobs-changed';
+const states = {running:'进行中',complete:'已完成',cancelled:'已停止',failed:'失败',partial:'部分成功',interrupted:'进程已中断',download:'已请求下载'};
+export const jobStateLabel=status=>states[status]||status;
 
 export function listStructureJobs(win) {
     const now = Date.now();
@@ -43,7 +45,8 @@ export async function trackStructureJob(win,source,kind,run) {
             row.done = done; row.total = total;
             if (Date.now()-row.touched >= 200 || done === total) publish();
         });
-        row.status = result?.cancelled ? 'cancelled' : result?.failed?.length ? 'partial' : 'complete';
+        row.status = result?.cancelled ? 'cancelled' : result?.failed?.length ? 'partial' :
+            result?.downloadRequested ? 'download' : 'complete';
         if (row.status === 'complete' && row.total) row.done = row.total;
         if (result?.failed?.length) row.detail = result.failed.length+' 个文件未写入';
         return result;

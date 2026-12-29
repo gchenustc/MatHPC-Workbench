@@ -148,6 +148,8 @@ module.exports = async function modeling({fs,path,assert,cdp,click,open,wait,but
     await count(8);
     assert.equal(await cdp.eval('fixture.archives.length'),0);
     await screenshot('modeling-adsorption',ads+' [name=candidate]',true);
+    const checkSave=require('./modeling-save-receipts.cjs');
+    await checkSave(cdp,ads,'[data-action=export-adsorption]');
     checkAdsorption(assert,await saveZip(ads+' [data-action=export-adsorption]','adsorption'));
     assert.equal(await cdp.eval('fixture.archives.at(-1).name'),'CO-adsorption.zip');
     await button('应用修改');
@@ -268,6 +270,7 @@ module.exports = async function modeling({fs,path,assert,cdp,click,open,wait,but
     assert.equal(await cdp.eval('document.querySelector(".swb-defects [name=candidate]").length'),1);
     await change(defects,'format','poscar');
     await screenshot('modeling-defects',defects+' [name=candidate]',true);
+    await checkSave(cdp,defects,'[data-action=export-defects]');
     const vacancy = await saveZip(defects+' [data-action=export-defects]','defect');
     const manifest = JSON.parse(vacancy.get('manifest.json'));
     assert.equal(manifest.symmetry.number,221);

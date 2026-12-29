@@ -1,6 +1,6 @@
 // A selection is a derived export. Never prune the calculation, restart state or the .mhresult archive.
 import {batchArchive} from './batch.mjs';
-import {resultDat,resultLimit,resultName,resultPrediction,resultTables,resultUnits} from './potential-results.mjs';
+import {resultDat,resultLimit,resultName,resultPrediction,resultTables,resultUnits,savePotentialArchive} from './potential-results.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
 import {atomicSpeed,completeVelocities} from './potential-velocity.mjs';
 import {writeXyz,writeLammps} from './md.mjs';
@@ -236,13 +236,5 @@ export async function saveOutput(p,options,selection,win=window){
   return saveOutputArchive(name,archive,win);
 }
 export async function saveOutputArchive(name,archive,win=window){
-  if(win.rdtNative?.saveCp2kArchive){
-    const answer=await win.rdtNative.saveCp2kArchive(name,await archive.arrayBuffer(),'potential-output');
-    if(answer?.cancelled||answer?.canceled)return false;
-    if(!answer?.ok&&!answer?.path)fail(answer?.error??'输出保存失败。',answer?.error??'Could not save output.');
-  }else{
-    const url=URL.createObjectURL(archive),link=win.document.createElement('a');
-    link.href=url;link.download=name;link.click();win.setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }
-  return true;
+  return savePotentialArchive(name,archive,'potential-output',win);
 }

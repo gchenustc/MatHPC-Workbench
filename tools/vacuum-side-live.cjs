@@ -36,6 +36,45 @@ module.exports=async({cdp,f,wait,clickText,assert,sid,root,electronicFiles})=>{
         assert.match(rows[1].text,/\t4\.85\t3\.9\t/);
     };
     verified(await read());
+    const blocked=()=>cdp.eval('(()=>{const box='+panel+';return [...box.querySelectorAll("button")].find(b=>b.textContent==="导出真空势 DAT").disabled && box.querySelector(".rdt-figure-export").hidden && !box.querySelector("tbody button:not(:disabled)") && box.querySelector(".swb-table-save").hidden;})()');
+    const input=(name,value)=>cdp.eval('(()=>{const n='+field(name)+';n.value='+q(value)+';n.dispatchEvent(new Event("input",{bubbles:true}));})()');
+    await dat();
+    await wait('confirmed work function receipt',panel+'.querySelector(".swb-table-save")?.textContent.includes("vacuum-potential.dat")');
+    await input('功函数的 OUTCAR',root+'/scf/OUTCAR.alt');
+    assert.ok(await blocked(),'Unread OUTCAR must lock the previous potential, export and alignment');
+    await set('功函数的 OUTCAR','');
+    await button('读取 LOCPOT');
+    await wait('work function after reading current pair',panel+'.innerText.includes("5.25") && '+panel+'.innerText.includes("3.9")');
+    await input('LOCPOT 文件',root+'/scf/LOCPOT.absent');
+    assert.ok(await blocked(),'Editing LOCPOT must invalidate the old pair, even before blur');
+    await button('读取 LOCPOT');
+    const idle='!document.querySelector(".electronic .vout-header .primary").disabled';
+    await wait('missing LOCPOT read completed',idle);
+    assert.ok(await blocked(),'A failed read cannot unlock old results');
+    const next=root+'/scf/LOCPOT.delayed';
+    f.files.set(next,f.files.get(root+'/scf/LOCPOT'));
+    f.deferRead(next);
+    try{
+        await set('LOCPOT 文件',next);
+        await button('读取 LOCPOT');
+        for(let i=0;i<180&&!f.calls.some(x=>x.action==='structureStat'&&x.args.path===next);i++)
+            await new Promise(resolve=>setTimeout(resolve,16));
+        assert.ok(f.calls.some(x=>x.action==='structureStat'&&x.args.path===next),'pending read reached the fixture');
+        await input('功函数的 OUTCAR',root+'/other/OUTCAR');
+        await input('功函数的 OUTCAR','');
+        assert.ok(await blocked());
+    }finally{f.releaseRead();}
+    await wait('superseded request settled',idle);
+    assert.ok(await blocked(),'The old read cannot commit after a change and undo');
+    await set('LOCPOT 文件',root+'/scf/LOCPOT');
+    await button('读取 LOCPOT');
+    await wait('valid pair enables exports after retry',panel+'.querySelector("tbody button:not(:disabled)")');
+    verified(await read());
+    await input('最短平台长度 (Å)','');
+    assert.ok(await blocked(),'Invalid platform settings cannot export the old potential');
+    await input('最短平台长度 (Å)','2');
+    await wait('restored width recalculates the read pair',panel+'.querySelector("tbody button:not(:disabled)")');
+    console.log('PASS LOCPOT and OUTCAR edits, failed and stale reads, DAT, plot and vacuum-zero gating');
     for(const [side,index,lo,hi,mean] of [['plus',0,1,5,4.85],['minus',1,15,19,5.25]]) {
         const rows=await manual(side,lo,hi);
         assert.equal(rows[index].canAlign,false);

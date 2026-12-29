@@ -12,6 +12,26 @@ before(async()=>{
         Object.assign(m,await import('../web/structure/'+name+'.mjs'));
     frame=m.readResultGeometry(atoms,'POSCAR');
 });
+test('integration resets to EF only when the shared grid covers an occupied interval',()=>{
+    for(const [min,max,state,end] of [
+        [-2,1,'fermi',0],[-2,0,'fermi',0],[-2,-1e-20,'below',-1e-20],
+        [0,2,'above',2],[1,2,'above',2],[0,0,'point',null],[-2,-2,'point',null],
+        [3,2,'empty',null],[NaN,3,'empty',null],[-3,Infinity,'empty',null]
+    ])assert.deepEqual(m.integrationDomain(min,max),{state,end});
+    assert.equal(m.energyInterval(-35.0000001,-35),'[-35.0000001, -35] eV');
+});
+test('COHP and DOS resets explain the actual interval after changing energy references',()=>{
+    const btn={},en=(_,english)=>english;
+    assert.equal(m.setupEnergyReset(btn,-2,1,en).end,0);
+    assert.deepEqual(btn,{textContent:'Up to EF',disabled:false,title:'Reset integration limits  [-2, 0] eV'});
+    assert.match(m.setupEnergyReset(btn,0,1,en).hint,/below EF/);
+    assert.deepEqual(btn,{textContent:'Full range',disabled:false,title:'Reset integration limits  [0, 1] eV'});
+    assert.equal(m.setupEnergyReset(btn,1,-1,en).end,null);
+    assert.equal(btn.disabled,true);
+    assert.match(btn.title,/No common/);
+    assert.equal(m.setupEnergyReset(btn,-2,-1,en).end,-1);
+    assert.equal(btn.disabled,false);
+});
 test('Gaussian integral counts the tail below the plot, includes zero and is independent of plot limits',()=>{
     const grid=m.spectralGrid({emin:-1.02,emax:1.28,delta:.03,sigma:.1});
     near(grid.x[grid.zero],0);
@@ -22,6 +42,39 @@ test('Gaussian integral counts the tail below the plot, includes zero and is ind
     const r=m.spectrumMoments([-1,1],[1,1],-1,1);
     near(r.center,0);near(r.width,Math.sqrt(1/3));
     assert.equal(m.spectrumMoments([-1,1],[-1,1],-.5,1).center,null);
+});
+test('changing the energy origin or density scale cannot change a uniform spectrum width',()=>{
+    for(const [left,right] of [[0,1],[1e9,1e9+1],[35,35.0000001],[-30000,-29999.9999]]){
+        const w=right-left;
+        for(const density of [1e-210,1e-17,1,1e100,1e308]){
+            const x=[left,left+w/4,right],r=m.spectrumMoments(x,x.map(()=>density),left,right);
+            near(r.area/(w*density),1,1e-14);
+            near(r.width/w,1/Math.sqrt(12),1e-14);
+            near(r.center,left+w/2,Math.max(1,Math.abs(left))*Number.EPSILON*2);
+        }
+    }
+});
+test('linear triangles, clipped subintervals and gaps preserve the central moments',()=>{
+    for(const base of [-1e9,0,1e9]){
+        const x=[base,base+2,base+4,base+8];
+        for(const scale of [1e-190,1,1e180]){
+            const y=[0,scale,0,0];
+            const rising=m.spectrumMoments(x,y,base,base+1);
+            near(rising.center,base+2/3,1e-7);near(rising.width,1/Math.sqrt(18));
+            const falling=m.spectrumMoments(x,y,base+3,base+4);
+            near(falling.center,base+3+1/3,2e-7);near(falling.width,1/Math.sqrt(18));
+            const full=m.spectrumMoments(x,y,base,base+8);
+            near(full.center,base+2);near(full.width,Math.sqrt(2/3));
+            const two=m.spectrumMoments([base,base+2,base+4,base+6,base+8],[scale,0,0,0,scale],base,base+8);
+            near(two.center,base+4);near(two.width,Math.sqrt(34/3));
+        }
+    }
+});
+test('empty and appreciably signed spectra have no distribution center or width',()=>{
+    for(const values of [[0,0],[-1,-2],[-1e-210,1e-210],[1e-17,-1e-18]]){
+        const r=m.spectrumMoments([0,2],values,0,2);
+        assert.equal(r.center,null);assert.equal(r.width,null);
+    }
 });
 test('Dimer integrates to −2t with two spin-degenerate electrons, one bond and one orbital pair',()=>{
     const h=m.readHamiltonian(dimer);

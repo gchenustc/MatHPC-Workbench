@@ -2,11 +2,11 @@
 
 **简体中文** · [English](README.md)
 
-**[在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)** · [English online guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256) · [更新日志](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+**[在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)** · [English online guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256) · [更新日志](CHANGELOG.md#011--2026-12-29) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[0.1.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**[0.1.1 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.1)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-**首次安装**　直接下载 0.1.0。已有 2.x 的用户请按[安装类型手动切换](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)。本次从 0.1.0 重新编号，旧版的「检查更新」可能仍显示已是最新版。
+**首次安装**　直接下载 0.1.1。已使用 0.1.0 时，在「设置 → 关于 → 检查更新」升级。2.x 用户请按[安装类型手动切换](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)。
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向材料模拟的 Windows 桌面工作台。无需 SSH 即可编辑结构与轨迹、准备 CP2K、VASP 或 LAMMPS 输入，并核对已有计算结果。通过「文件」「终端」「作业」和「传输」管理所选远程服务器上的计算。生成输入不会启动求解器。
 
@@ -22,6 +22,8 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 **首次使用**　在[势函数中心](https://gchenustc.github.io/MatHPC-Workbench/#zh/model-library-guide)按需下载权重或导入匹配的文件。通过版本、校验和能力检查后可在本机运行。不同模型对元素、应力和边界的支持各有不同。[查看实测范围与误差](https://gchenustc.github.io/MatHPC-Workbench/#zh/potential-checks)
 
+需要[扩胞计算](https://gchenustc.github.io/MatHPC-Workbench/#zh/energy-290)时，导入结构后点「超胞」，先核对周期轴和扩胞后的原子数，再选择适用的模型。
+
 ## 先设参数，再选结构
 
 在「概览 → 计算输入」或[「本地」](https://gchenustc.github.io/MatHPC-Workbench/#zh/offline)直接选 CP2K、VASP 或 LAMMPS。手头还没有结构时，可以先预览、复制或导出控制文件。已有轨迹时，也可以从「结构工作台 → 导出 → 计算输入」沿用当前帧。[查看运行前要补齐的文件](https://gchenustc.github.io/MatHPC-Workbench/#zh/control-first)。
@@ -31,7 +33,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 [新建结构](https://gchenustc.github.io/MatHPC-Workbench/#zh/new-structure) · [概览 → 工作台工具](https://gchenustc.github.io/MatHPC-Workbench/#zh/workspace-navigation-282) · [30 项输入工具速查](https://gchenustc.github.io/MatHPC-Workbench/#zh/input-tools-280) · 按 `Ctrl+K` 搜索功能
 
-**[下载离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip.sha256)
+**[下载离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip.sha256)
 
 完整解压后打开 `中文手册.html`，保留同级 `images` 文件夹。按 `/` 搜索，切换语言可留在当前主题。[第一次计算要输出什么？](https://gchenustc.github.io/MatHPC-Workbench/#zh/choose-run-outputs)
 
@@ -41,18 +43,26 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip.sha256) |
 
-**保留现有配置**　保存工作，等传输结束，从托盘完全退出并备份个人数据。2.11.0 安装版运行 Setup，沿用原安装目录。便携版保留旧目录，解压到新的空目录，按[数据迁移步骤](https://gchenustc.github.io/MatHPC-Workbench/#zh/portable-262-to-010)复制并核对。
+**保留现有配置**　保存工作，等传输结束，从托盘完全退出并备份个人数据。2.11.0 安装版需先在原目录手动运行 [0.1.0 Setup](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)，再升至 0.1.1。便携版保留旧目录，解压到新的空目录，按[数据迁移步骤](https://gchenustc.github.io/MatHPC-Workbench/#zh/portable-262-to-011)复制并核对。
 
-[安装与升级](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [更新日志](CHANGELOG.md#010--2026-12-28)
+[安装与升级](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.1) · [更新日志](CHANGELOG.md#011--2026-12-29)
 
 在软件内更新或从官方发布页手动取得附件，请见[软件更新指南](docs/local-update-notes.md)。
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
 两个版本都附带[三组离线练习](docs/examples/README.md)。从程序目录打开 `docs/examples` 下的一个子目录，按手册对照弹性模量、声子分支或跨晶胞的键。
+
+## 不连服务器也能测量曲线
+
+在「本地 → 粘贴数据表」粘贴几列数据，即可在[科研绘图](https://gchenustc.github.io/MatHPC-Workbench/#zh/plot-studio)中把温度和压力分到左右两轴。点击曲线调整线和点的样式或图例，点击画框修改边框和网格。
+
+[沿横轴拖选区间](https://gchenustc.github.io/MatHPC-Workbench/#zh/plot-measure)，可以拟合趋势、查看残差、测量半高宽或选基线积分。数值导出 DAT，标注图保存 SVG，想继续编辑可保留[可复现图包](https://gchenustc.github.io/MatHPC-Workbench/#zh/plot-package)。
+
+![在科研绘图中框选合成谱线的第一个峰](docs/images/manual-011-band-zh.png)
 
 ## 从本机或远程开始
 
@@ -215,7 +225,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -320,7 +330,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 
-在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。从 2.x 切换到 0.1.0，请[手动迁移](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
+在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。从 2.x 切换到 0.1.1，请[手动迁移](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
 
 ## 功能目录与结构准备
 

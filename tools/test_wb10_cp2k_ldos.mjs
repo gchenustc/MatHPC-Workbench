@@ -52,8 +52,20 @@ const {CP2K_WB10_C_BINARY:bin,CP2K_WB10_C_DATA:data,CP2K_WB10_C_EVIDENCE:root,CP
 test('Optional CP2K: small-molecule transition search, excitations, counterpoise and sum of disjoint projections',
   {skip:bin&&data&&root?false:'requires a CP2K executable, stock data and a new isolated directory',timeout:420000},()=>{
     assert.ok(['9.1','2026.2'].includes(target));
-    const exe=resolve(bin);
-    assert.equal(spawnSync(exe,['--version'],{encoding:'utf8',timeout:10000}).stdout.match(/CP2K version (\d+\.\d+)/)?.[1],target);
+    // Opt in explicitly. Windows paths stay with Node, Linux paths go to
+    // CP2K unchanged. Use argv directly, including for paths with spaces.
+    const wsl=process.platform==='win32'&&process.env.CP2K_WB10_C_WSL==='1';
+    if(wsl)assert.ok(bin.startsWith('/')&&data.startsWith('/'),'WSL requires absolute Linux binary and data paths');
+    const execute=(args,cwd,timeout)=>{
+      const opts={encoding:'utf8',cwd,timeout,windowsHide:true};
+      const env={OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',CP2K_DATA_DIR:wsl?data:resolve(data)};
+      if(!wsl)return spawnSync(resolve(bin),args,{...opts,env:{...process.env,...env}});
+      return spawnSync('wsl.exe',['--cd',cwd,'--exec','env',...Object.entries(env).map(([k,v])=>k+'='+v),bin,...args],opts);
+    };
+    const version=execute(['--version'],process.cwd(),10000);
+    assert.ifError(version.error);
+    assert.equal(version.status,0,version.stderr);
+    assert.equal(version.stdout.match(/CP2K version (\d+\.\d+)/)?.[1],target);
     mkdirSync(root);
     const cases={
       tddfpt:make({tddfpt:true,tddfptStates:2}),
@@ -65,8 +77,7 @@ test('Optional CP2K: small-molecule transition search, excitations, counterpoise
       const cwd=join(root,name);
       mkdirSync(cwd);
       writeFileSync(join(cwd,'case.inp'),text,{flag:'wx'});
-      const run=spawnSync(exe,['-i','case.inp','-o','case.out'],{cwd,encoding:'utf8',timeout:150000,
-        env:{...process.env,OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',CP2K_DATA_DIR:resolve(data)}});
+      const run=execute(['-i','case.inp','-o','case.out'],cwd,150000);
       assert.ifError(run.error);
       const log=readFileSync(join(cwd,'case.out'),'utf8');
       assert.equal(run.status,0,log.slice(-1400));

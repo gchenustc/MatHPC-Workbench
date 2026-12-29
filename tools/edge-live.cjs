@@ -31,6 +31,9 @@ module.exports=async ctx=>{
     await press('em-open');await seen('.sc-mass');
     assert.match(await massValue(),/0\.34 /);
     await fit('.sc-mass');await screenshot('effective-mass-zh','.sc-mass',true);
+    await press('em-studio');await seen('.rs-studio img');
+    assert.equal((await require('./check-plot-units.cjs')(ctx,'Å⁻¹','eV')).length,2);
+    await press('close','.rs-studio');await no('.rs-studio');
     await field('em-direction',18);assert.match(await massValue(),/0\.69 /);
     await press('em-vbm');assert.match(await massValue(),/0\.83 /);
     await field('em-last',19);assert.match(await read('em-notice'),/跨越/);

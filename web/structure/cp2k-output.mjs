@@ -499,6 +499,9 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
       enerPrint:{time:tokens[1],potential:tokens[4]},enerRef:{start:at,end,line:lineNumber}
     })}));
   }
+  // Position and force XYZ may omit the time on individual frames. Only
+  // complete frames can advance this clock or begin a new run.
+  let lastXyzTime;
   function xyzLine(line,at,end) {
     if (!xyz && /^\d+$/.test(line)) {
       const count=Number(line);
@@ -523,9 +526,11 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
       xyz.max=Math.max(xyz.max,absolute);xyz.squares+=absolute*absolute;
     }
     if (xyz.atoms!==xyz.count) return;
-    if (!segment || xyz.step<=segment.rows.at(-1)?.step || xyz.time<segment.rows.at(-1)?.time) {
+    if (!segment || xyz.step<=segment.rows.at(-1)?.step || (finite(xyz.time) && xyz.time<lastXyzTime)) {
       segment={rows:[]};runs.push(segment);
+      lastXyzTime=undefined;
     }
+    if (finite(xyz.time)) lastXyzTime=xyz.time;
     const current={step:xyz.step,time:finite(xyz.time) ? xyz.time : undefined,atomCount:xyz.count};
     if (format==='force-xyz') Object.assign(current,{maxForce:xyz.max,rmsForce:Math.sqrt(xyz.squares/xyz.count),trajectoryEnergy:xyz.energy,
       refs:{force:{kind:'force-xyz',start:xyz.start,end,count:xyz.count,unit:forceUnit}}});

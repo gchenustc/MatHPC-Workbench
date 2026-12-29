@@ -3,6 +3,8 @@
 }
 .electronic > .vout-status:empty,.electronic :is(.electronic-summary,.vout-caption):empty { display:none; }
 .electronic .electronic-chart { align-content:start; gap:9px; }
+.electronic .swb-table-save { margin:0; overflow-wrap:anywhere; }
+.electronic .swb-table-save.swb-error { color:var(--rdt-danger,#b33832); font-weight:600; }
 .electronic .electronic-toolbar .vout-field { display:flex; flex-wrap:wrap; align-items:center; }
 .electronic .electronic-toolbar input[type=number] { width:6.2em; }
 .electronic .electronic-plot {

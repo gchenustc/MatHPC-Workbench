@@ -3,13 +3,17 @@ import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {mountCp2kBands} from './cp2k-band-view.mjs';
 import {readCp2kInput} from './cp2k-input.mjs';
 import {cp2kLdosGroup,cp2kLdosOverlap,cp2kPdosOrbitalIndices} from './cp2k-ldos-evidence.mjs';
+import {figureStudioButton} from './analysis-figure.mjs';
+import {tabularCurve} from './plot-data.mjs';
+import {plottedReference} from './plot-energy-reference.mjs';
 
 const num=word=>word==null || word==='' ? NaN : Number(word.replace(/[dD]/,'e'));
 // Native unbroadened columns for 9.1 and 2026.2; no pre-broadened curves.
 const header=/^#\s*Projected DOS for (.+?)\s+at iteration step\s+i\s*=\s*(\d+)(?:\s*,\s*E\(Fermi\)\s*=\s*(\S+)\s+a\.u\.)?\s*$/i;
 const referenceLine=/^#\s*E\((Fermi|HOCO)\)\s*=\s*(\S+)\s+a\.u\.(?:\s*=\s*\S+\s+eV)?\s*$/i;
 export function parseCp2kPdos(text,name='') {
-  const blocks=[],spin=/[-_](ALPHA|BETA)(?:[-_.]|$)/i.exec(name)?.[1].toUpperCase();
+  const basename=String(name).split(/[\\/]/).at(-1);
+  const blocks=[],spin=/(?:^|[-_])(ALPHA|BETA)(?:[-_.]|$)/i.exec(basename)?.[1].toUpperCase();
   let block;
   for (const [index,raw] of text.split(/\r\n|\n|\r/).entries()) {
     const line=raw.trim();
@@ -42,7 +46,8 @@ export function parseCp2kPdos(text,name='') {
       block.rows.push({mo,energy,occupation,weights,line:index+1});
     else block.invalid=true;
   }
-  const valid=blocks.filter(block=>!block.invalid && block.rows.length && Number.isFinite(block.fermi));
+  const valid=blocks.filter(block=>!block.invalid && block.rows.length && Number.isSafeInteger(block.iteration) &&
+    Number.isFinite(block.fermi*hartreeEv));
   if (!valid.length) throw Error('没有读到带轨道列和费米能量的 CP2K PDOS 数据。');
   valid.dropped=blocks.length-valid.length;
   return valid;
@@ -85,6 +90,28 @@ export function cp2kPdosCurves(traces,{sigma=.15,reference='fermi',min,max,step,
     }
   }
   return grid;
+}
+
+// Pass through the sampled grid. The file's EF is evidence, not an extra
+// shift to apply when the graph is saved or opened again.
+export function cp2kPdosFigure(traces,points,{sigma,reference}) {
+  const shifted=reference==='fermi';
+  return {kind:'cp2k',title:'CP2K PDOS',xLabel:shifted?'E − EF (eV)':'E (eV)',yLabel:'PDOS (states/eV)',
+    curves:traces.map(({block,source,key,spin},i)=>{
+      const ef=block.fermi*hartreeEv;
+      const energyReference=plottedReference(source,'x',shifted ? {mode:'absolute',shift:ef} :
+        {mode:'unshifted',shift:0},shifted?undefined:ef);
+      const projection=key==='all'||key.startsWith('shell:')?key:'column:'+(Number(key)+1);
+      const tag=spin||'',fileSpin=block.spin||'';
+      const pdos={sigma,iteration:block.iteration,headerLine:block.headerLine,spin:tag,fileSpin,projection};
+      const orbital=key==='all'?'all':key.startsWith('shell:') ? key.slice(6)+' shell' : block.orbitals[Number(key)];
+      const brief=(value,size)=>Array.from(String(value).split(/[\\/]/).at(-1)).slice(0,size).join('')
+        .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ');
+      const label=[(i+1)+' · '+brief(block.label,38),brief(orbital,20),
+        tag+(tag!==fileSpin?'*':''),'i='+block.iteration].filter(Boolean).join(' · ');
+      return {...tabularCurve(points,r=>r.ev,r=>r['dos'+i],{label,xUnit:'eV',unit:'states/eV',color:plotColors[i%plotColors.length]}),
+        ...(energyReference?{energyReference:{...energyReference,pdos}}:{})};
+    })};
 }
 
 export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initial,initialBand,reviewLdos=false,preferredTarget,displayGroups}) {
@@ -141,6 +168,8 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
   const loadBtn=copy(button('',()=>void load(),'primary'),'读取 PDOS','Load PDOS');
   const addBtn=copy(button('',add),'加入比较','Add projection');
   const exportBtn=copy(button('',()=>void download()),'导出 DAT','Export DAT');
+  const studio=copy(figureStudioButton(doc,()=>cp2kPdosFigure(traces,points,applied),saveChart),'科研绘图','Figure studio');
+  studio.dataset.cp2kPdosStudio='';
   const band=mountCp2kBands({doc,entries,readText:readText ?? (async()=>{throw Error('No directory reader');}),saveDat,saveChart,initial:initialBand,
     getPdos:()=>({traces,sigma:sigma.valueAsNumber}),broaden:cp2kPdosCurves});
   function labelled(zh,en,node){const item=label(zh,node);copy(item.firstElementChild,zh,en);return item;}
@@ -150,7 +179,7 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     ...(reviewLdos ? [labelled('选配：核对组定义的 INP','Optional: INP with group definitions',groupInput)] : []));
   settings.append(labelled('能量参考','Energy reference',reference),labelled('高斯 σ（eV）','Gaussian σ (eV)',sigma),
     labelled('最小能量（eV）','Minimum energy (eV)',lower),labelled('最大能量（eV）','Maximum energy (eV)',upper),
-    copy(button('',compute),'更新绘图','Update plot'),...(saveDat ? [exportBtn] : []));
+    copy(button('',compute),'更新绘图','Update plot'),...(saveDat ? [exportBtn] : []),...(saveChart ? [studio] : []));
   pane.append(controls,settings,status,originals,legend,canvas,overview,...(readText && !reviewLdos ? [band.panel] : []));
   dialog.append(header,pane);parent.append(dialog);
   const observer=new win.ResizeObserver(draw);observer.observe(canvas);
@@ -161,7 +190,8 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     if (!block) {options(orbital,[]);spin.value='';return;}
     const items=[['all',tr('全部轨道','All orbitals')]];
     const total=new Set(block.orbitals.filter(name=>name.length>1).map(name=>name[0]));
-    for (const axis of total) if (block.orbitals.filter(name=>name.startsWith(axis)).length>1) items.push(['shell:'+axis,axis+' 壳层合计']);
+    for (const axis of total) if (/^[a-zA-Z]$/.test(axis)&&block.orbitals.filter(name=>name.startsWith(axis)).length>1)
+      items.push(['shell:'+axis,axis+tr(' 壳层合计',' shell total')]);
     options(orbital,[...items,...block.orbitals.map((name,i)=>[String(i),name])]);
     spin.value=block.spin ?? '';
   }
@@ -201,11 +231,13 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     const key=orbital.value;
     const indices=cp2kPdosOrbitalIndices(block,key);
     if (!indices.length) return;
-    const identity=JSON.stringify([loadedIdentity,section.value,key,spin.value]);
+    const tag=spin.value||block.spin||'';
+    const identity=JSON.stringify([loadedIdentity,section.value,key,tag]);
     if (traces.some(trace=>trace.identity===identity)) return;
-    const filename=loadedPath.split('/').filter(Boolean).slice(-2).join('/');
-    const label=[filename,'块 '+(+section.value+1),block.label,'i='+block.iteration,orbital.selectedOptions[0]?.textContent,spin.value].filter(Boolean).join(' · ');
-    traces.push({block,indices,label,identity,source:loadedPath});compute();
+    const filename=loadedPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+    const label=[filename,'块 '+(+section.value+1),block.label,'i='+block.iteration,orbital.selectedOptions[0]?.textContent,
+      tag&&tag!==block.spin?tag+tr('（手动标记）',' (manual label)'):tag].filter(Boolean).join(' · ');
+    traces.push({block,indices,label,identity,source:loadedPath,key,spin:tag});changedTraces();
   }
   function settingsValues() {
     return {sigma:sigma.valueAsNumber,min:lower.valueAsNumber,max:upper.valueAsNumber,reference:reference.value};
@@ -214,12 +246,15 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     const requested=settingsValues();
     return points.length>0 && applied && Object.keys(requested).every(key=>requested[key]===applied[key]);
   }
+  function changedTraces() {
+    band.refreshPdos({selectionChanged:true});
+    compute();
+  }
   function compute() {
-    if (readText && !reviewLdos) band.refreshPdos();
     legend.replaceChildren(...traces.map((trace,i)=>{
       const node=el('span',trace.label,'vout-curve');
       node.style.color=plotColors[i%plotColors.length];node.title=trace.source;
-      node.append(button('移除',()=>{traces.splice(i,1);compute();}));
+      node.append(button('移除',()=>{traces.splice(i,1);changedTraces();}));
       return node;
     }));
     try {
@@ -275,7 +310,7 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     }));
   }
   function draw() {
-    exportBtn.disabled=!hasCurrentPlot();
+    studio.disabled=exportBtn.disabled=!hasCurrentPlot();
     canvas.hidden=!points.length;
     if (!points.length) return;
     paintOutcarPlot(canvas,{rows:points,axis:{label:applied.reference==='fermi' ? 'E − EF（eV）' : 'E（eV）',value:row=>row.ev},
@@ -285,7 +320,8 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     if (!hasCurrentPlot()) return;
     const safe=text=>text.replace(/[\x00-\x1f]/g,' ');
     const lines=['# CP2K PDOS · energy reference '+applied.reference+' · Gaussian sigma_eV '+applied.sigma,
-      ...traces.map((item,i)=>'# dos'+i+' '+safe(item.label)+' EF_Ha='+item.block.fermi+' source='+safe(item.source)),
+      ...traces.map((item,i)=>'# dos'+i+' '+safe(item.label)+' EF_Ha='+item.block.fermi+
+        ' spin_label='+(item.spin||'unspecified')+' filename_spin='+(item.block.spin||'unspecified')+' source='+safe(item.source)),
       'energy_eV\t'+traces.map((_,i)=>'dos'+i+'_states_per_eV').join('\t'),
       ...points.map(row=>[row.ev,...traces.map((_,i)=>row['dos'+i])].map(value=>value.toPrecision(11)).join('\t')),''];
     try {await saveDat('pdos',lines.join('\n'));}
@@ -295,7 +331,7 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
   reference.addEventListener('change',compute);
   for (const node of [sigma,lower,upper]) node.addEventListener('input',()=>{
     if (node===sigma) band.refreshPdos();
-    exportBtn.disabled=!hasCurrentPlot();
+    studio.disabled=exportBtn.disabled=!hasCurrentPlot();
     if (points.length) status.textContent=exportBtn.disabled ? '绘图参数已修改，请更新绘图后再导出。' : '当前参数与图中的曲线一致。';
   });
   function changeSource() {
@@ -319,7 +355,12 @@ export function openCp2kPdos(parent,{entries=[],readText,saveDat,saveChart,initi
     }
     if (!disposed && groupRevision===revision) drawAudit();
   });
-  function locale(){bilingual.forEach(fn=>fn());drawAudit();}
+  function locale(){
+    bilingual.forEach(fn=>fn());
+    spin.title=tr('标记只用于图例，不会切换自旋数据。切换自旋请读取对应文件。',
+      'Labels do not change the projected weights. Load the corresponding file to change spin data.');
+    drawAudit();
+  }
   win.addEventListener('rdt-language-change',locale);
   dialog.addEventListener('close',()=>{disposed=true;observer.disconnect();win.removeEventListener('rdt-language-change',locale);band.dispose();dialog.remove();},{once:true});
   clearSource();draw();dialog.showModal();locale();

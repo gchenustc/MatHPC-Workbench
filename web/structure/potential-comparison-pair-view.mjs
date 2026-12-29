@@ -1,5 +1,6 @@
 import {relativeEnergies,relativeTable} from './potential-comparison-energy.mjs';
 import {downloadText} from './potential-result-view.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {setNote} from './research-ui.mjs';
 
 export function pairControls(ui,sets,onChange,saveText,initial){
@@ -35,8 +36,7 @@ export function pairControls(ui,sets,onChange,saveText,initial){
     save.disabled=true;
     try{
       const result=await (saveText?saveText(name,text):downloadText(doc,name,text));
-      if(a.value===String(p.a)&&b.value===String(p.b))setNote(status,
-        result?.cancelled||result===false?tr('已取消。','Cancelled.'):tr('已提交保存。','Sent to local storage.'));
+      if(a.value===String(p.a)&&b.value===String(p.b))setNote(status,fileSaveMessage(result,tr));
     }catch(e){setNote(status,ui.english?e.english||e.message:e.message,true);}
     finally{save.disabled=false;}
   },'plain');

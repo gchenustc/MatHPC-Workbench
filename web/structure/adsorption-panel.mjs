@@ -1,6 +1,7 @@
 import {advancedControls,cardStatus} from './panel-controls.mjs';
 import {generateAdsorption,adsorptionFrame,packAdsorptions,needsPoscarReview} from './adsorption.mjs';
 import {researchUI} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 
 const labels={top:'顶位 atop',bridge:'桥位 bridge',hollow:'空位 hollow'};
 const list=field=>field.value.trim().split(/[\s,，;；]+/).map(token=>token ? Number(token) : NaN);
@@ -192,12 +193,16 @@ export function mountAdsorptionPanel({el,button,input,field,choices,onSubmit,hel
         const run=result, controller=operation=new AbortController();
         report.textContent='正在打包…';sync();
         try {
-            const {name,bytes}=await packAdsorptions(run,[...selection].sort((a,b)=>a-b),
+            const indices=[...selection].sort((a,b)=>a-b);
+            const {name,bytes}=await packAdsorptions(run,indices,
                 {format:format.value,constraintBasis:basis(),confirmPeriodic:confirm.checked,signal:controller.signal});
             if (!current() || run!==result || controller.signal.aborted) return;
             stop.hidden=true;
             const saved=await save(name,bytes);
-            if (current() && run===result) report.textContent=saved?.cancelled ? '已取消导出。' : '已保存 '+selection.size+' 个构型的 ZIP。';
+            if (current() && run===result) report.textContent=fileSaveMessage(saved,tr,{
+                cancelled:tr('已取消导出。','Export cancelled.'),
+                reminder:tr('共 '+indices.length+' 个构型。',' Models: '+indices.length+'.')
+            });
         } catch (error) {
             if (current() && run===result) report.textContent=controller.signal.aborted ? '已取消打包。' : error.message;
         } finally {operation=undefined;if (!disposed) sync();}

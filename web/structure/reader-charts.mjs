@@ -1,6 +1,6 @@
 import {observeCanvasResize} from './canvas-resize.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
-import {figureStudioButton} from './analysis-figure.mjs';
+import {figureSaveMessage,figureStudioButton} from './analysis-figure.mjs';
 
 // Keep source rows intact. In particular a missing optional quantity must not
 // become zero, move a point on the other axis, or join two separate runs.
@@ -78,7 +78,9 @@ export function openReaderCharts({sheet,series,headers,info,scope,sampled,name,s
         box.firstElementChild.append(studio);
         return {canvas,caption,studio,box,color:plotColors[i]};
     });
-    let zoom=1,rows=[],selected=-1,x=0,saving=false;
+    let zoom=1,rows=[],selected=-1,x=0,saving=false,closed=false;
+    const active=()=>!closed&&panel.isConnected;
+    const selection=()=>[zoom,...choices.map(n=>n.value)].join('|');
     function paint(model,canvas=model.canvas,paper,alignLeft){
         const {col,color}=model;
         return paintOutcarPlot(canvas,{
@@ -88,7 +90,7 @@ export function openReaderCharts({sheet,series,headers,info,scope,sampled,name,s
         },paper);
     }
     function draw(){
-        if(!panel.isConnected)return;
+        if(!active())return;
         for(const m of models){
             m.layout=m.box.hidden ? null : paint(m);
             if(m.box.hidden)continue;
@@ -106,7 +108,7 @@ export function openReaderCharts({sheet,series,headers,info,scope,sampled,name,s
         values.textContent=data?cols.map(c=>tr(headers[c])+'  '+(Number.isFinite(data[c])?data[c]:'—')).join('   ·   '):'';
         records.textContent=[cols.map(c=>tr(headers[c])).join('\t'),...rows.slice(-10).map(r=>
             cols.map(c=>Number.isFinite(r[c])?r[c]:'—').join('\t'))].join('\n');
-        download.disabled=saving || !models.some(m=>m.layout);
+        download.disabled=saving || !save || !models.some(m=>m.layout);
     }
     function refresh(){
         x=Number(choices[0].value);
@@ -156,7 +158,9 @@ export function openReaderCharts({sheet,series,headers,info,scope,sampled,name,s
         canvas.ontouchcancel=()=>{pinch=0;};
     }
     download.onclick=async()=>{
-        if(saving)return;
+        if(saving||!active()||download.disabled)return;
+        const initial=selection();
+        status.textContent='';
         saving=download.disabled=true;
         try{
             const list=models.filter(m=>m.layout);
@@ -176,14 +180,16 @@ export function openReaderCharts({sheet,series,headers,info,scope,sampled,name,s
             }
             const blob=await new Promise(resolve=>image.toBlob(resolve,'image/png'));
             if(!blob)throw Error(tr('无法创建图片画布。'));
-            if(!panel.isConnected)return;
+            if(!active())return;
             const result=await save({kind:'overview',format:'png',blob});
-            status.textContent=result?.cancelled?'已取消保存。':'已保存图表。';
-        }catch(error){status.textContent=error.message;}
+            if(!active())return;
+            const message=(zh,en)=>(window.rdtLocale?.language||document.documentElement.lang||'').startsWith('en')?en:zh;
+            status.textContent=figureSaveMessage(result,message,{changed:initial!==selection()});
+        }catch(error){if(active())status.textContent=error?.message||String(error);}
         finally{saving=false;draw();}
     };
     const stop=observeCanvasResize(canvases,draw);
     window.addEventListener('rdt-language-change',draw);
-    release=()=>{stop();window.removeEventListener('rdt-language-change',draw);};
+    release=()=>{closed=true;stop();window.removeEventListener('rdt-language-change',draw);};
     refresh();
 }

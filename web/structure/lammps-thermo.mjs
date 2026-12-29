@@ -1,6 +1,7 @@
 // Text thermo, multi-line thermo and LAMMPS' documented compact YAML records.
 // Keep file order and source line numbers. Input commands in a log are metadata only.
 import {appendThermoRow} from './lammps-rows.mjs';
+import {thermoUnitSystems as systems} from './lammps-thermo-units.mjs';
 import {phaseCommand} from './lammps-wb11-stage.mjs';
 const one = 'step temp epair emol etotal press'.split(' ');
 const multi = 'etotal ke temp pe ebond eangle edihed eimp evdwl ecoul elong press'.split(' ');
@@ -16,15 +17,6 @@ const names = new Map(Object.entries({
 }));
 for (const key of [...counts,...energies,...lengths,...pressures,'dt','time','temp','vol','density','cpu','cpuuse','spcpu','tpcpu','timeremain','cpuremain','fmax','fnorm','cellalpha','cellbeta','cellgamma']) names.set(key,key);
 
-// Length, time, energy, pressure, density mass/length basis.
-const systems = {
-    real:['Å','fs','kcal/mol','atm','g/cm'], metal:['Å','ps','eV','bar','g/cm'],
-    si:['m','s','J','Pa','kg/m'], cgs:['cm','s','erg','Ba','g/cm'],
-    electron:['Bohr','fs','Hartree','Pa','u/Bohr'],
-    micro:['µm','µs','pg·µm²/µs²','pg/(µm·µs²)','pg/µm'],
-    nano:['nm','ns','ag·nm²/ns²','ag/(nm·ns²)','ag/nm'],
-    lj:['σ','τ','ε','reduced LJ pressure','reduced LJ density'],
-};
 export function thermoColumnUnit(key, unitStyle, normalization=null, dimension=null) {
     if (counts.has(key)) return key === 'step' || key === 'elapsed' || key === 'elaplong' ? 'step' : 'count';
     if (['cpu','cpuremain','timeremain'].includes(key)) return 's';

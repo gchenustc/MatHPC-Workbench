@@ -151,6 +151,29 @@ module.exports=async({cdp,f,wait,nav,assert,click,clickText,set,field,button,sid
     await wait('matching order again','document.querySelector(".swb-frame-label")?.textContent.includes("2 / 3 帧")');
     check(await current(),true,3);
 
+    // The explicit frame clock must also govern the cell and fixed sites in
+    // the worker. The copied title matches the wrong row for the second frame.
+    const variable=add('变胞.inp',input('坐标.data',false).replace('&MOTION','&MOTION\n&MD\nENSEMBLE NPT_I\n&END MD'));
+    const trajectory=add('采样.xyz',[5,6].map(step=>'2\nProperties=species:S:1:pos:R:3 step='+step+
+        ' time_fs='+(step-3)+' title="i = '+step+', time = 9, E = -1"\nC 1 2 3\nO 2 3 4\n').join(''));
+    const cell=add('采样.cell','# Step Time [fs] Ax [Angstrom] Ay Az Bx By Bz Cx Cy Cz [Angstrom] Volume [Angstrom^3]\n'+
+        '5 2 4 0 0 1 5 0 0 0 6 120\n6 9 8 0 0 0 9 0 0 0 10 720\n');
+    await call((server,path,trajectory,cell)=>openCp2kStructureFromFiles(server,path,{trajectory,cell}),sid,variable,trajectory,cell);
+    await wait('linked variable cell','document.querySelector(".swb-frame-label")?.textContent.includes("1 / 2 帧")');
+    read('structureRead',cell);
+    const matched=await current();
+    assert.equal(matched.step,5);
+    assert.equal(matched.timeFs,2);
+    assert.deepEqual(matched.cell,[[4,0,0],[1,5,0],[0,0,6]]);
+    assert.deepEqual(matched.atoms[1].movable,[false,false,false]);
+    await button('下一帧');
+    await wait('ignore mismatched title time','document.querySelector(".swb-frame-label")?.textContent.includes("2 / 2 帧")');
+    const mismatch=await current();
+    assert.equal(mismatch.timeFs,3);
+    assert.ok(!mismatch.cell);
+    assert.ok(mismatch.warnings.some(w=>w.includes('变晶胞')));
+    assert.ok(mismatch.atoms.every(a=>a.movable===undefined));
+
     await call((server,path)=>openStructureFromFiles(server,path,structureFormat(path)),sid,plain);
     await wait('ordinary XYZ','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
     read('structureRead',plain);
@@ -162,5 +185,5 @@ module.exports=async({cdp,f,wait,nav,assert,click,clickText,set,field,button,sid
     assert.ok(f.assets.has('structure/worker.mjs'));
     assert.deepEqual(cdp.errors,[]);
     assert.deepEqual(f.unexpected,[]);
-    console.log('PASS: CP2K linked XYZ, two projects, comparison frames, KIND and element trajectories, ordinary XYZ.');
+    console.log('PASS: CP2K linked XYZ, comparison frames, KIND and element trajectories, explicit ExtXYZ cell times, ordinary XYZ.');
 };

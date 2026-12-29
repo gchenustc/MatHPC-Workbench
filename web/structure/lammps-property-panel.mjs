@@ -1,4 +1,6 @@
 import {mountAnalysisLayout} from './analysis-layout.mjs';
+import {researchUI} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {figureStudioButton} from './analysis-figure.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 import {lammpsPropertyChoices,lammpsPropertyData} from './lammps-properties.mjs';
@@ -77,8 +79,11 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
     const legend=el('div','swb-msd-selection');
     const contextStatus=el('p','swb-result-context'), chartContext=el('p','swb-result-context');
     const overview=el('p','swb-hint'), coverage=el('p','swb-hint'), detail=el('div','swb-fit-result');
-    const exportStatus=el('p','swb-hint'); exportStatus.setAttribute('role','status');
+    const exportStatus=el('p','swb-hint');
+    const tableSave=tableSaveFeedback(researchUI(doc),exportStatus);
+    legend.addEventListener('change',tableSave.edited);
     const exportButton=button('导出属性 DAT',write); exportButton.hidden=!save;
+    exportButton.dataset.rs='property-dat';
     const studio=figureStudioButton(doc,()=>result && ({
         title:'LAMMPS · '+result.name,kind:'lammps-atom-properties',
         xLabel:local(axes[result.xSource])+(result.xUnit ? ' ('+result.xUnit+')' : ''),
@@ -108,6 +113,7 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
         formerGroup=grouping.value;syncGrouping();
     });
     doc.defaultView.addEventListener('rdt-language-change',repaint);
+    doc.defaultView.addEventListener('rdt-language-change',tableSave.refresh);
     panel.addEventListener('toggle',()=>{if (panel.open && !rangeSet && count) void useRun();});
     plot.addEventListener('click',event=>{
         if (!geometry) return;
@@ -173,6 +179,7 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
         const settings={property:property.value,unit:unit.value,mode:grouping.value,statistic:statistic.value,
             keys:captureKeys(),start:start.valueAsNumber-1,end:end.valueAsNumber-1,stride:stride.valueAsNumber,timeBasis:timeBasis.value};
         rangeSet=true; nextRange++;
+        tableSave.reset();
         const snapshot=context.start();
         running=true; refreshActions(); stop.hidden=stop.disabled=false;
         progress.hidden=false; progress.max=1; progress.value=0;
@@ -182,6 +189,7 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
                 if (!disposed && !stop.disabled) {progress.max=total;progress.value=done;status.textContent=`已统计 ${done} / ${total} 帧`;}
             });
             if (disposed || stop.disabled) {if (!disposed) status.textContent='已取消计算。';return;}
+            tableSave.reset();
             result=values; cursor=undefined; rows=Array.from(result.x.keys()); context.complete(snapshot);
             selected=new Set(result.series.map(curve=>curve.key));
             const label=key=>result.mode==='selection' ? labels.selection : `${labels[result.mode]} ${key}`;
@@ -208,7 +216,7 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
     }
     function openChart() {
         if (!result || dialog.open) return;
-        exportStatus.textContent=''; dialog.showModal(); repaint();
+        dialog.showModal(); repaint();
     }
     function repaint() {
         if (!dialog.open || !result) return;
@@ -228,12 +236,9 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
                 return el('p','',`${curve.key==='selection' ? local(labels.selection) : curve.key} · ${Number.isFinite(value) ? number(value) : local('缺值')} · ${curve.valid[cursor]} / ${curve.members[cursor]}`);
             }));
     }
-    async function write() {
-        if (!result || !selected.size || !save) return;
-        try {
-            const answer=await save('lammps-atom-properties',lammpsPropertyData(result,selected));
-            exportStatus.textContent=answer?.cancelled ? '已取消导出。' : '已保存 DAT。';
-        } catch (error) {exportStatus.textContent=error.message;}
+    function write() {
+        if (disposed || !result || !selected.size || !save) return;
+        return tableSave.write(()=>save('lammps-atom-properties',lammpsPropertyData(result,selected)));
     }
     syncGrouping(); refreshActions();
     return {panel,settingsFields,restore(value) {
@@ -256,6 +261,11 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
         }
         if (panel.open && !rangeSet && count && count!==before) void useRun();
         refreshActions();
-    },sourceChanged(note) {context.sourceChanged(note);if (running && !stop.disabled) stop.click();},
-    dispose() {disposed=true;doc.defaultView.removeEventListener('rdt-language-change',repaint);observer?.disconnect();if (dialog.open) dialog.close();}};
+    },sourceChanged(note) {tableSave.reset();context.sourceChanged(note);if (running && !stop.disabled) stop.click();},
+    dispose() {
+        disposed=true;tableSave.reset();
+        doc.defaultView.removeEventListener('rdt-language-change',tableSave.refresh);
+        doc.defaultView.removeEventListener('rdt-language-change',repaint);
+        observer?.disconnect();if (dialog.open) dialog.close();
+    }};
 }

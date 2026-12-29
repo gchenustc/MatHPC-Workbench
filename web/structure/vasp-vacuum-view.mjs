@@ -8,7 +8,7 @@ const colors=['#267f70','#a05db5'];
 const previewSize={width:950,height:520};
 const validRange=range=>Array.isArray(range) && range.length===2 && range.every(Number.isFinite) && range[0]>=0 && range[1]>range[0];
 
-export function mountVacuumView({el,button,field,select,doc,initialPath,load,apply,saveData,saveChart,notice}) {
+export function mountVacuumView({el,button,field,select,doc,initialPath,load,apply,dat,saveChart,notice}) {
     const panel=el('details','electronic-card electronic-vacuum');
     const path=Object.assign(el('input'),{type:'text',maxLength:4096,value:initialPath || '',placeholder:'LOCPOT 路径'});
     const outcar=Object.assign(el('input'),{type:'text',maxLength:4096,placeholder:'默认用同目录的 OUTCAR'});
@@ -17,6 +17,7 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
     const width=Object.assign(el('input'),{type:'number',min:.5,max:20,step:.5,value:'2'});
     const target=select([],'');
     const status=el('p','vout-caption'), range=el('p','vout-caption');
+    status.setAttribute('role','status');
     const image=el('img','electronic-preview');image.draggable=false;
     image.alt='LOCPOT 平面平均势与真空平台';
     const chart=el('div','electronic-vacuum-chart');
@@ -39,20 +40,18 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
         }));
     const tableArea=el('div','electronic-edge-content');
     const start=button('读取 LOCPOT',()=>void refresh());
-    const save=button('导出真空势 DAT',async()=>{
-        try {
-            const result=await saveData('vacuum-potential',vacuumDat(model));
-            notice(result?.cancelled ? '已取消保存。' : '真空势 DAT 已保存。');
-        } catch (error) {notice(error.message);}
-    });
+    const selection=()=>JSON.stringify([path.value.trim(),outcar.value.trim()]);
+    const current=()=>!!model && !pending && !disposed && loaded===selection();
+    const save=dat.action('导出真空势 DAT','vacuum-potential',()=>vacuumDat(model),current);
     const provenance=el('div','electronic-vacuum-fields');
     provenance.append(field('LOCPOT 文件',path),field('功函数的 OUTCAR',outcar,
         '使用生成此 LOCPOT 的同一次静态计算。没有费米能时仍可查看真空平台。'),
         field('表面法向',direction),field('平台允许峰谷差 (eV)',threshold),field('最短平台长度 (Å)',width),start);
     const alignment=field('应用到算例',target);
-    panel.append(el('summary','','平面平均势与功函数'),provenance,status,range,chart,manual,preview,alignment,tableArea,save,
-        mountFigureExport(doc,()=>model?.figure,saveChart));
-    let source,model,url,groups=[],pending=false,disposed=false,geometry,drag;
+    const figureExport=mountFigureExport(doc,()=>current() && model.figure,saveChart);
+    figureExport.hidden=true;
+    panel.append(el('summary','','平面平均势与功函数'),provenance,status,range,chart,manual,preview,alignment,tableArea,save,dat.note,figureExport);
+    let source,loaded,model,url,groups=[],pending,disposed=false,geometry,drag;
     let manualSelections=new Map();
     const release=()=>{if (url) URL.revokeObjectURL(url);url=undefined;};
     const selectionKey=()=>JSON.stringify([source?.path,Number(direction.value)]);
@@ -116,7 +115,7 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
         target.replaceChildren(...groups.map(group=>Object.assign(el('option','',group.paths[0].split('/').filter(Boolean).slice(-2).join('/')),{value:group.key})));
         if (groups.some(group=>group.key===previous)) target.value=previous;
         else if (groups.some(group=>group.key===preferred)) target.value=preferred;
-        alignment.hidden=!groups.length;
+        alignment.hidden=!groups.length || !current();
         drawTable();
     }
     function drawTable() {
@@ -133,6 +132,7 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
                 line.append(el('td','',value));
             const action=el('td');
             if (Number.isFinite(row.level) && groups.length) action.append(button('用作真空零点',()=>{
+                if (!current() || !model.surfaces.includes(row)) return;
                 try {apply(target.value,model,row);}
                 catch (error) {notice(error.message);}
             }));
@@ -141,8 +141,10 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
         table.append(head,body);tableArea.replaceChildren(table);
     }
     function render() {
-        release();model=geometry=undefined;chart.hidden=manual.hidden=true;save.disabled=true;
-        if (!source) {range.textContent='';drawTable();return;}
+        dat.edited();release();model=geometry=undefined;chart.hidden=manual.hidden=true;dat.sync();
+        figureExport.hidden=alignment.hidden=true;
+        clearBrush();image.removeAttribute('src');preview.textContent='';
+        if (!source || loaded!==selection()) {range.textContent='';drawTable();return;}
         const axisNumber=Number(direction.value),axis=source.data.axes[axisNumber],tolerance=threshold.valueAsNumber,minWidth=width.valueAsNumber;
         if (!Number.isFinite(tolerance) || tolerance<.001 || tolerance>.3 || !Number.isFinite(minWidth) || minWidth<.5 || minWidth>20) {
             range.textContent='请核对平台允许峰谷差和最短长度。';drawTable();return;
@@ -174,20 +176,29 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
         model={...source,axis,axisNumber,tolerance,minWidth,gap:geometryGap,surfaces,figure};
         geometry=figureGeometry(figure,previewSize);
         const svg=figureSvg(figure,previewSize);
-        url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));image.src=url;chart.hidden=manual.hidden=false;save.disabled=false;
+        url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));image.src=url;chart.hidden=manual.hidden=false;dat.sync();
+        figureExport.hidden=!saveChart || !current();
+        alignment.hidden=!groups.length || !current();
         drawTable();
     }
 
+    function clearSource() {
+        source=loaded=undefined;
+        dat.reset();
+        render();
+    }
     async function refresh() {
         if (disposed || pending) return;
+        clearSource();
         if (!path.value.trim()) {status.textContent='请指定 LOCPOT 文件。';return;}
-        pending=true;start.disabled=true;
+        const key=selection(),job=new AbortController();
+        pending=job;start.disabled=true;
         status.textContent='正在读取平面平均势…';
         try {
-            const next=await load(path.value.trim(),outcar.value.trim());
-            if (disposed) return;
+            const next=await load(path.value.trim(),outcar.value.trim(),job);
+            if (disposed || job.signal.aborted || selection()!==key) return;
             if (!next) throw Error('已取消读取 LOCPOT。');
-            source=next;
+            source=next;loaded=key;
             status.textContent=[source.data.grid.join(' × ')+' 网格',source.data.blocks===2 ? '共线自旋势平均' : '单网格局域势',
                 source.potentialKind,Number.isFinite(source.fermi) ? '费米能 '+fmt(source.fermi)+' eV · '+source.fermiSource : source.fermiIssue]
                 .filter(Boolean).join(' · ');
@@ -195,19 +206,38 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
                 direction.value=String(source.idipol-1);
             const matched=groups.find(group=>group.key===calculationKey(source.path));
             if (matched) target.value=matched.key;
-            loadManualInputs();render();
-        } catch (error) {if (!disposed) status.textContent=(source ? '保留上次成功读取的图。' : '')+error.message;}
-        finally {pending=false;start.disabled=false;}
+            loadManualInputs();
+        } catch (error) {
+            if (!disposed && !job.signal.aborted) status.textContent=error.message;
+        } finally {
+            pending=undefined;start.disabled=false;
+            if (!disposed) {
+                if (job.signal.aborted || key!==selection())
+                    status.textContent=key===selection() && !job.signal.reason?.sourceChanged ? '已取消读取 LOCPOT。' : '来源已更改，请重新读取 LOCPOT。';
+                render();
+            }
+        }
     }
-    for (const node of [path,outcar]) node.addEventListener('change',()=>{
-        status.textContent=source ? '文件已修改。当前图来自 '+source.path+'，可重新读取。' : '文件已修改，请重新读取。';
-    });
+    function sourceChanged() {
+        if (loaded===selection()) return;
+        pending?.abort({sourceChanged:true});
+        clearSource();
+        status.textContent='来源已更改，请重新读取 LOCPOT。';
+    }
+    for (const node of [path,outcar]) {
+        node.addEventListener('input',sourceChanged);
+        node.addEventListener('change',sourceChanged);
+    }
     direction.addEventListener('change',()=>{direction.dataset.chosen='1';loadManualInputs();preview.textContent='';render();});
-    for (const node of [threshold,width]) node.addEventListener('change',render);
-    manual.hidden=true;save.disabled=true;alignment.hidden=true;
+    for (const node of [threshold,width]) {
+        node.addEventListener('input',render);
+        node.addEventListener('change',render);
+    }
+    manual.hidden=true;alignment.hidden=true;
     return {panel,path,outcar,direction,threshold,width,setTargets,refresh,
         capture:()=>({open:panel.open,side:side.value,manual:[...manualSelections]}),
         restore(value) {
+            if (loaded!==selection()) clearSource();
             if (value?.open) panel.open=true;
             if (value?.side==='minus') side.value='minus';
             if (Array.isArray(value?.manual)) manualSelections=new Map(value.manual.slice(0,18)
@@ -216,5 +246,5 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
             if (value) direction.dataset.chosen='1';
             loadManualInputs();render();
         },
-        dispose(){disposed=true;release();}};
+        dispose(){disposed=true;pending?.abort();release();}};
 }

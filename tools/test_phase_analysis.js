@@ -29,6 +29,21 @@ test('unstable, sparse, duplicated and nonoverlapping samples fail closed',async
     assert.throws(()=>phaseCurves([row('A',0),row('A',0)]),/equalPressures/);
     assert.throws(()=>phaseCurves([row('A',0),row('A',5),row('B',6),row('B',7)]),/overlap/);
 });
+test('phase Studio units follow the actual per-atom samples, pressure grid and fit',async()=>{
+    const {phaseCurves}=await model,{phaseChart}=await data;
+    const result=phaseCurves([...volumes('A',-4,6,240,4),...volumes('B',-3.91,5,260,4)],{method:'eos',min:0,max:40});
+    const energy=phaseChart(result,'ev');
+    assert.deepEqual(energy.map(c=>c.kind),['fit','measure','fit','measure']);
+    assert.ok(energy.every(c=>c.xUnit==='Å³/atom'&&c.unit==='eV/atom'));
+    close(energy[1].x[3],6);close(energy[1].y[3],-4);
+    const volume=phaseChart(result,'v'),h=phaseChart(result,'h'),delta=phaseChart(result,'delta');
+    for(const [curves,unit] of [[volume,'Å³/atom'],[h,'eV/atom'],[delta,'meV/atom']]){
+        assert.ok(curves.every(c=>c.xUnit==='GPa'&&c.unit===unit));
+        assert.deepEqual(curves[0].x,result.grid.map(r=>r.p));
+    }
+    close(volume[0].y[0],6);close(h[0].y[0],-4);
+    close(delta[1].y[0]-delta[0].y[0],90);
+});
 test('relative enthalpies use the common domain. Crossings behind a lower phase remain explicitly metastable',async()=>{
     const {phaseCurves,pressureFactor}=await model;
     const make=(phase,e,v,ps)=>ps.map(p=>({phase,p,e,v}));

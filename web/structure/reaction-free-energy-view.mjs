@@ -1,4 +1,5 @@
 import {researchUI,setNote,prettyNumber} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {showCustomReactionEnergy} from './custom-reaction-energy-view.mjs';
 import {adsorptionCaseName,adsorptionFormula} from './adsorption-energy.mjs';
 import {reactionLabels,reactionSpecies,calculateReactionFreeEnergy,reactionExample,
@@ -255,7 +256,7 @@ function showCO2RRTemplate(doc,api,parent) {
         saving=true;enable();
         try {
             const action=await api.save('co2rr-free-energy.'+type,type==='svg'?chart:reactionFreeEnergyDat(result));
-            if(!signal.aborted && result===output)setNote(warning,action?.cancelled?tr('已取消保存。','Save cancelled.'):tr('已导出 ','Exported ')+type.toUpperCase());
+            if(!signal.aborted && result===output)setNote(warning,fileSaveMessage(action,tr));
         } catch(error) {if(!signal.aborted && result===output)setNote(warning,text(error.message),true);}
         finally {saving=false;enable();}
     }

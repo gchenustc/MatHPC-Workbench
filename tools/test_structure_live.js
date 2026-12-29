@@ -837,6 +837,9 @@ async function exercise(cdp, f) {
     if (process.env.RDT_RESULT_RESIZE_ONLY==='1') return require('./structure-result-resize-live.cjs')({cdp,wait,assert,click,clickText,button,set,listing,openSource,frame,screenshot});
     if (process.env.RDT_WORKSPACE_TABS_ONLY==='1') return require('./workspace-tabs-live.cjs')({cdp,f,wait,until,nav,assert,click,clickText,button,set,field,sid,root,listing,openSource,frame,cp2kFiles,screenshot,chooseAtom,xyz});
     if (process.env.RDT_INPUT_START_ONLY==='1') return require('./input-start-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText});
+    if (process.env.RDT_INPUT_SAVE_ONLY==='1') return require('./input-save-live.cjs')({cdp,wait,assert,click});
+    if (process.env.RDT_POTENTIAL_SAVE_ONLY==='1') return require('./potential-save-live.cjs')({cdp,wait,assert,click});
+    if (process.env.RDT_ANALYSIS_SAVE_ONLY==='1') return require('./analysis-save-live.cjs')({cdp,wait,assert,click});
     if (process.env.RDT_GENERATOR_LAYOUT_ONLY==='1') return require('./generator-layout-live.cjs')({cdp,wait,assert,screenshot,click});
     if (process.env.RDT_WB08_VASP_ONLY==='1') return (await import('./test_wb08_vasp_live.mjs')).default({cdp,f,wait,nav,assert,click,clickText});
     if (process.env.RDT_CP2K_TASK_PICKER_ONLY==='1') return require('./cp2k-task-picker-live.cjs')({cdp,wait,nav,assert,click,screenshot});
@@ -852,6 +855,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_POTENTIAL_PROPERTIES_ONLY==='1') return require('./potential-properties-live.cjs')({cdp,wait,nav,assert,screenshot,click});
     if (process.env.RDT_POTENTIAL_RESEARCH_ONLY==='1') return require('./potential-research-live.cjs')({cdp,wait,nav,assert,screenshot,click});
     if (process.env.RDT_POTENTIAL_RULES_ONLY==='1') return require('./potential-rules-live.cjs')({cdp,wait,nav,assert,screenshot,click});
+    if (process.env.RDT_POTENTIAL_SUPERCELL_ONLY==='1') return require('./potential-supercell-live.cjs')({cdp,wait,nav,assert,screenshot,click});
     if (process.env.RDT_POTENTIAL_ONLY==='1') return require('./potential-workbench-live.cjs')({cdp,wait,nav,assert,screenshot,click});
     if (process.env.RDT_ENERGY_ONLY==='1') return require('./energy-calculator-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText,listing,openSource,frame,saves});
     if (process.env.RDT_CP2K_LAB_ONLY==='1') return require('./cp2k-lab-live.cjs')({cdp,wait,nav,assert,screenshot});
@@ -3026,6 +3030,7 @@ async function exercise(cdp, f) {
             .map(key=>JSON.parse(localStorage.getItem(key))).some(job=>job.kind==='掺杂方案打包' && job.status==='cancelled')`),
             'the task ledger records cancelled packing even if the worker returns bytes');
         await variants(6);
+        await require('./modeling-save-receipts.cjs')(cdp,panel,'[data-action=export-doping]');
         await clickText(panel+' button','导出方案 ZIP');
         await wait('doping ZIP is saved by the native bridge','window.fixture.archives.length===1');
         const archive=await cdp.eval('window.fixture.archives.at(-1)');

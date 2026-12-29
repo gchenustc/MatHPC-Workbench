@@ -277,8 +277,8 @@ export function mountLocalWorkspace(container,api) {
                 ? '从空白晶胞、模板或 COD 条目开始，预览后送入工作台。':'从空白晶胞或模板开始，预览后送入工作台。'),
             picker('localOpenStructureFiles','files','structure','打开结构','fileAdd','单选结构或轨迹可直接打开，多选后从文件列表中选择。'),
             api.openPotential && tool('localPotentialWorkbench',()=>api.openPotential('home'),'通用势计算工作台','pulse',
-                '可比较 2–16 个模型在同一任务和初态下的结果。',false,
-                ['Open the ML potential workbench','Compare 2–16 models on the same task and initial state.'])
+                '可扩胞、配对速度，也可比较 2–16 个模型在同一任务和初态下的结果。',false,
+                ['Open the ML potential workbench','Build a supercell, attach velocities or compare 2–16 models on the same task and initial state.'])
         ],[
             tool('localTrajectoryStitch',api.stitch,'多段轨迹拼接','layers','预览分段轨迹的接缝，再合并导出。'),
             tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
@@ -323,10 +323,11 @@ export function mountLocalWorkspace(container,api) {
             tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
         ],'直接打开 CP2K、VASP 或 LAMMPS 生成器。添加结构后可比较快照。也可编辑 CP2K 输入和核对算例。');
     if(api.saveChart)task('plots','chart','plot','科研绘图','DAT · CSV · TSV · .mathpc.zip',
-        '打开数值表绘制曲线，或重新编辑已保存的图包。',[
-            picker('localImportTable','files','table','导入数据表','chart','读取 DAT、CSV、TSV 或 TXT 数值表并选择绘图列。'),
-            picker('localOpenPlot','files','package','打开图包','folderOpen','打开 .mathpc.zip，继续编辑曲线、坐标轴和图例。')
+        ['可粘贴数据表、撤销或重做。图例可单独起名，图外数据可按轴恢复显示，组图可「检查范围」。刻度报错可单轴调整。路径标签可切换为数字刻度。分析表自动选轴，支持数字列名、双 Y 轴、参考线和区间底色。「读点」可查坐标或测两点差值。「放大 X」查看局部。「拖选区间」选定 X 区间后，可在「区间统计」查看趋势、「峰位与半高宽」或「区间积分」。','Paste data tables, undo or redo. Edit legend labels separately. Fit clipped data by axis. In layouts, use Review limits. Fix tick errors per axis. Switch path labels to numbers. Analysis tables suggest X. Import numeric headers and add dual Y axes, reference lines or shaded bands. Read point shows coordinates and two-point deltas. Zoom X magnifies a region. Select X range opens Interval stats for trends, Peak position & FWHM or Integrate.'],[
+            picker('localImportTable','files','table','导入数据表','chart','CP2K、VASP 分析 DAT 自动选轴，支持数字列名，宽表可搜索选列。MD 分块均值取分块中心，回扫可选「按行连接」。「读点」可复制坐标或「固定 A」测差值。「放大 X」只改横轴。「拖选区间」进入「区间统计」，可选「峰位与半高宽」或「区间积分」。'),
+            picker('localOpenPlot','files','package','打开图包','folderOpen','打开 .mathpc.zip 继续编辑曲线、误差棒与样式，保留已记录的单位。组图提示截断时，点「检查范围」。')
         ],[
+            tool('localPasteTable',api.pasteTable,'粘贴数据表','chart','从表格复制几列，粘贴后直接绘图。'),
             tool('localReactionFreeEnergy',api.reaction,'自定义反应自由能图','chart','输入反应态与各步自由能变化，绘制反应路径。')
         ]);
 
@@ -524,10 +525,11 @@ export function mountLocalWorkspace(container,api) {
                 return;
             }
             if (kind==='table') {
-                const {showNumericTable}=await import('./figure-studio.mjs');
+                const {openNumericTable}=await import('./figure-studio.mjs');
                 if (!root.isConnected) return;
                 const data=size>12*1024*1024 ? {size} : await rpc('structureRead',{server:room.server,path});
-                if (root.isConnected && state.room===room) showNumericTable(root.ownerDocument,path.split('/').at(-1),data,api.saveChart);
+                const active=()=>root.isConnected&&state.room===room;
+                if(active())await openNumericTable(root.ownerDocument,path.split('/').at(-1),data,api.saveChart,active);
                 return;
             }
             if (kind==='preview' || kind==='detect') {

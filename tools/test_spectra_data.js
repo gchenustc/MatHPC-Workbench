@@ -141,6 +141,23 @@ test('Relative energies never shift twice, and mirrored spin DOS preserves origi
     const out=rows(dosDat(d.x,a,2));assert.equal(out[0][1],'-8');assert.equal(out[0][5],'-'+out[0][4]);
     assert.deepEqual(dosSelection(parseVaspkit('#Energy s py\n-1 1 2\n0 3 4','PDOS_N_UP.dat'),{sum:true})[0].y,Float64Array.of(3,7));
 });
+test('A comparison keeps its own energy convention even when both numerical offsets are zero',async()=>{
+    const {spectrumReference:ref,parseVaspkit,dosSelection,dosDat}=await vk;
+    const main=ref('absolute',0),b=ref('relative',23,main);
+    assert.equal(main.note,'Reference: absolute | shift_eV=0');
+    assert.equal(b.note,'Reference: relative | shift_eV=0');
+    assert.equal(ref('same',NaN,main),main);
+    assert.equal(ref('same',NaN,ref('unknown')).mode,'unknown');
+    assert.throws(()=>ref('relative',0,ref('unknown')),/fermi/);
+    for(const value of [Infinity,NaN,undefined,null])assert.throws(()=>ref('absolute',value,main),/fermi/);
+    assert.throws(()=>ref('same',0),/fermi/);
+    const source=parseVaspkit(f.dos,'TDOS.dat'),negative=ref('absolute',-2.5,main);
+    assert.equal(source.dosUnit,undefined);
+    const dat=dosDat(source.x,dosSelection(source),negative.shift,[negative.note]);
+    assert.match(dat,/Reference: absolute \| shift_eV=-2\.5/);
+    assert.deepEqual(rows(dat)[0].slice(0,2),['-6','-3.5']);
+    assert.equal(source.x[0],-6);
+});
 test('Atomic and elemental filenames map to separate selections, and a sum does not invent atom weights',async()=>{
     const {projectionSites,vaspkitProjection}=await vk;
     const {readResultGeometry}=await geo;
@@ -152,6 +169,30 @@ test('Atomic and elemental filenames map to separate selections, and a sum does 
     assert.throws(()=>projectionSites(frame,{element:'O'}),/siteOrder/);
 });
 
+test('compact bands only when their files and energy references match',async()=>{
+    const {spectraFigure}=await read('spectra-figure');
+    const source={file:'band.dat',axis:'y',mode:'absolute',shift:0};
+    const refs=[source,{...source},{...source,file:'other.dat'},{...source,shift:3},{...source,mode:'relative'},undefined];
+    const curves=refs.map(energyReference=>({label:'up',x:[0,1],y:[-1,2],unit:'eV',band:true,energyReference}));
+    const bands=spectraFigure({curves}).curves;
+    assert.deepEqual(bands.map(c=>c.energyReference),refs.slice(1));
+    assert.deepEqual([...bands[0].gaps],[0,0,1,0]);
+});
+test('band compaction keeps declared axis units and separates incompatible or unknown sources',async()=>{
+    const {spectraFigure}=await read('spectra-figure');
+    const {plotArchive,readPlotArchive}=await read('plot-package');
+    const band=(xUnit,unit)=>({label:'A',band:true,x:[0,1],y:[1,2],xUnit,unit});
+    const input=[band('Å⁻¹','eV'),band('Å⁻¹','eV'),band('Å⁻¹','meV'),band('index','eV'),band(undefined,'eV'),band(),band()];
+    const model=spectraFigure({curves:input});
+    const saved=await readPlotArchive(new Uint8Array(await (await plotArchive(model,{})).arrayBuffer()));
+    for(const {curves} of [model,saved.model]){
+        assert.deepEqual(curves.map(c=>[c.xUnit||'',c.unit||'']),[['Å⁻¹','eV'],['Å⁻¹','meV'],['index','eV'],['','eV'],['','']]);
+        for(const index of [0,4]){
+            assert.deepEqual([...curves[index].gaps],[0,0,1,0]);
+            assert.deepEqual([...curves[index].y],[1,2,1,2]);
+        }
+    }
+});
 test('Plot studio preserves scatter, weighted bands, reciprocal labels and Fermi zero across a package round trip',async()=>{
     const {spectraFigure}=await read('spectra-figure');
     const {publicationSvg}=await read('publication-plot');

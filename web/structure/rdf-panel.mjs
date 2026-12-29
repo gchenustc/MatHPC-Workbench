@@ -1,6 +1,7 @@
 import {paintChart,bindCurveReadout,curveLegend,seriesColor} from './msd-panel.mjs';
 import {rdfThirds,rdfSegmentStats,rdfWindowNotes,withWindowNotes,comparisonTable} from './analysis-windows.mjs';
 import {researchUI} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {rdfRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
@@ -12,7 +13,7 @@ import {lammpsAtomGroup} from './lammps-columns.mjs';
 const modes={bulk:'三维周期 RDF',plane:'二维平面投影 RDF',counts:'每个中心的距离计数'};
 
 export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,sourceName,currentUnit=()=>'',selection,frame,originalLabel,lammps=false}) {
-    const {tr}=researchUI(doc);
+    const ui=researchUI(doc),{tr}=ui;
     const panel = el('details','swb-rdf');
     const title = el('summary','','径向分布与配位统计 (RDF)');
     const badge = cardStatus(title,el);
@@ -201,8 +202,14 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const shellActions = el('div','swb-toolbar');
     shellActions.append(field('峰谷参考曲线',shellCurve),useValley,button('按选定截断重算',compute));
     const dataActions = el('div','swb-toolbar');
-    dataActions.append(button('导出 RDF DAT',() => write(false)),button('导出配位统计 DAT',() => write(true)));
-    const exportStatus = el('p','swb-hint'); exportStatus.setAttribute('role','status');
+    const distribution=button('导出 RDF DAT',() => write(false));
+    const coordination=button('导出配位统计 DAT',() => write(true));
+    distribution.dataset.rs='rdf-dat'; coordination.dataset.rs='coordination-dat';
+    dataActions.append(distribution,coordination);
+    dataActions.hidden=!save;
+    const exportStatus = el('p','swb-hint');
+    const tableSave=tableSaveFeedback(ui,exportStatus);
+    legend.addEventListener('change',tableSave.edited);
     const figure=mountFigureExport(doc,()=>{
         if (!result) return;
         const integral=graph.value==='integral',row=result.series.find(item=>item.label===shellCurve.value);
@@ -228,6 +235,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         restore:value=>{applyFields(settingsFields,{thirds:false,...value.fields});template=value;restoreInputs();refreshRadius();}});
     panel.append(recipes);
     function localizeRecord() {
+        tableSave.refresh();
         showKernel();
         recipes.refreshRecipeLanguage?.();
         thirdsField.firstElementChild.textContent=tr('全程与前、中、后段对照','Compare overall, early, middle and late');
@@ -278,6 +286,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     });
     function repaint() {
         if (!dialog.open || !result) return;
+        distribution.disabled=coordination.disabled=!selected.size;
         const integral = graph.value === 'integral';
         const row = result.series.find(row => row.label === shellCurve.value);
         const shell = row && rdfFirstShell(result,row);
@@ -294,12 +303,12 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     }
     function openChart() {
         if (!result || dialog.open) return;
-        exportStatus.textContent = '';
         dialog.showModal(); repaint();
     }
     async function compute() {
         if (!run || !count || running || !form.reportValidity()) return;
         running = true; calculate.disabled = true; stop.hidden = false; stop.disabled = false;
+        tableSave.reset();
         if (dialog.open) dialog.close();
         retry.hidden=true;
         const snapshot = context.start(), source=sourceName?.();
@@ -329,6 +338,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             });
             if (disposed) return;
             if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 RDF 结果。' : ''); return; }
+            tableSave.reset();
             result = computed; completed = true;
             showKernel();
             comparing=split && result.windows?.length===4;
@@ -359,20 +369,18 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (completed && !disposed && canPresentResult(show)) openChart();
         }
     }
-    async function write(coordination) {
-        if (!result || !save) return;
-        const series = result.series.filter(row => selected.has(row.label));
-        if (!series.length) { exportStatus.textContent = result.basis==='type' ? '请勾选要导出的类型对。' : '请勾选要导出的元素对。'; return; }
-        try {
+    function write(coordination) {
+        if (disposed || !result || !save || !selected.size) return;
+        return tableSave.write(()=>{
+            const series = result.series.filter(row => selected.has(row.label));
             const data=withWindowNotes(rdfData({...result,series},coordination),comparing ? rdfWindowNotes(result,selected) : []);
-            const outcome = await save(coordination ? 'coordination' : 'rdf',withAnalysisNote(data,
+            return save(coordination ? 'coordination' : 'rdf',withAnalysisNote(data,
                 analysisNote(record,coordination ? {normalization:'coordination histogram / center samples · '+result.mode} : {})));
-            exportStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存 DAT。';
-        } catch (error) { exportStatus.textContent = error.message; }
+        });
     }
     function restoreInputs() {manualEnd=end.value!==String(count);syncBasis();requestCaption();}
     return {panel,settingsFields,restore(value){thirds.checked=value===true;restoreInputs();},
-        sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
+        sourceChanged(note){tableSave.reset();context.sourceChanged(note); if (running) stop.click();},update(available) {
         refreshRadius();
         if (count === available) {requestCaption();return;}
         count = available;
@@ -381,5 +389,5 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         context.update();
         calculate.disabled = !count || !run || running;
         requestCaption();
-    },dispose(){disposed = true; win.removeEventListener('rdt-language-change',localizeRecord); win.removeEventListener('rdt-language-change',repaint); observer?.disconnect(); if (dialog.open) dialog.close();}};
+    },dispose(){disposed = true; tableSave.reset(); win.removeEventListener('rdt-language-change',localizeRecord); win.removeEventListener('rdt-language-change',repaint); observer?.disconnect(); if (dialog.open) dialog.close();}};
 }

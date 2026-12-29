@@ -1,12 +1,39 @@
 import {researchUI,setQuantityOptions,prettyNumber as fmt,setNote} from './research-ui.mjs';
-import {paintCanvas,plotBounds,strokeSeries,atPosition} from './evolution-chart.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
+import {paintCanvas,plotBounds,strokeSeries,atPosition,axisValue} from './evolution-chart.mjs';
 import {axisTitle} from './evolution-data.mjs';
 import {runStatistics} from './evolution-runner.mjs';
 import {showFigureStudio} from './figure-studio.mjs';
+import {blockMidpoint} from './plot-data.mjs';
 
 const unitName=c=>c.label+(c.unit?' ('+c.unit+')':'');
-const col=n=>Number.isFinite(n)?String(Number(n.toPrecision(14))):'NaN';
+const col=n=>Number.isFinite(n)?String(n):'NaN';
 const clean=s=>String(s).replace(/[\r\n\t]/g,' ');
+function fittedValue({avg,trend},x){
+    const dx=trend.origin===undefined?x-trend.center:x-trend.origin-trend.offset;
+    return trend.ref===undefined?avg+dx*trend.slope:trend.ref+(trend.shift+dx*trend.slope);
+}
+
+// Use fewer full labels when the usual six digits hide the whole interval.
+// A diagnostic can have just one complete block between discontinuities.
+function samplesBetween(start,end,n){
+    return [...new Set(Array.from({length:n+1},(_,i)=>i===n?end:start+(end-start)*(i/n)))];
+}
+function timeTicks(ctx,start,end,intervals,px){
+    if(start===end)return [{value:start,label:String(start),align:'center'}];
+    for(let n=intervals;n>=1;n--){
+        const values=samplesBetween(start,end,n);
+        const ticks=values.map((value,k)=>({value,label:axisValue(values,k,6),align:k===values.length-1?'right':k?'center':'left'}));
+        let edge=-Infinity;
+        if(n===1||ticks.every(({value,label,align})=>{
+            const width=ctx.measureText(label).width;
+            const left=px(value)-(align==='right'?width:align==='left'?0:width/2);
+            const fits=left>=edge+6;
+            edge=left+width;
+            return fits;
+        }))return ticks;
+    }
+}
 
 function companionCount(series,result){
     const lines=series.oszicarLines;
@@ -25,6 +52,7 @@ export function statisticsDat({result:r,series,axis,source,view}){
         '# recommendation='+(r.candidate?(r.candidate.start+1)+'..'+(r.candidate.stop+1):r.reason||'none')+
         ' (diagnostic only, not proof of equilibrium)'];
     if(series.metadata)lines.push('# '+clean(series.metadata));
+    if(view!=='acf'&&series.unit)lines.push('# value_unit='+clean(series.unit));
     if(axis.dtFs)lines.push('# step_fs='+col(axis.dtFs)+' source='+(axis.basis==='manualStep'?'manual':'POTIM'));
     if(series.oszicarLines)lines.push('# OSZICAR_samples='+companionCount(series,r)+' (positive = verified OSZICAR line, 0 = OUTCAR, NaN = missing)');
     const refs=[['source_frame',series.frames],['source_step',series.steps],['mapped_step',series.mappedSteps],['archive_frame',series.archiveFrames]].filter(([,a])=>a);
@@ -43,7 +71,7 @@ export function statisticsDat({result:r,series,axis,source,view}){
         for(let i=r.start;i<=r.stop;i++){
             const x=axis.x[i],present=i===r.slots[j];
             const row=[i+1,col(x),col(series.y[i]),col(present?r.rolling[j++]:NaN),
-                col(present?r.avg+(x-r.trend.center)*r.trend.slope:NaN)];
+                col(present?fittedValue(r,x):NaN)];
             row.push(+!!series.gaps?.[i]);
             for(const [,a] of refs)row.push(a[i]);
             if(series.oszicarLines)row.push(present?series.oszicarLines[i]:NaN);
@@ -56,12 +84,12 @@ function plotData(s,c,axis,view,tr){
     const p='#3677e4',q='#139479',r='#e08233';
     const x=axis.x;
     if(view==='acf')return [{x:Float64Array.from(s.acf,(_,k)=>k*s.dt),y:s.acf,label:tr('自相关','Autocorrelation'),color:p}];
-    if(view==='blocks')return [{x:Float64Array.from(s.blocks,b=>(x[b.from]+x[b.to])/2),
+    if(view==='blocks')return [{x:Float64Array.from(s.blocks,b=>blockMidpoint(x[b.from],x[b.to])),
         y:Float64Array.from(s.blocks,b=>b.avg),gaps:Uint8Array.from(s.blocks,b=>b.breakBefore),markers:true,label:tr('分块均值','Block means'),color:q}];
     const raw=c.y.slice(s.start,s.stop+1),xs=x.slice(s.start,s.stop+1),gaps=c.gaps?.slice(s.start,s.stop+1);
     const trend=new Float64Array(raw.length).fill(NaN),rolling=trend.slice();
     s.slots.forEach((j,k)=>{
-        rolling[j-s.start]=s.rolling[k];trend[j-s.start]=s.avg+s.trend.slope*(x[j]-s.trend.center);
+        rolling[j-s.start]=s.rolling[k];trend[j-s.start]=fittedValue(s,x[j]);
     });
     return [{x:xs,y:raw,gaps,label:c.label,color:p},{x:xs,y:rolling,gaps,label:tr('滑动平均','Rolling mean'),color:q},
         {x:xs,y:trend,gaps,label:tr('线性漂移','Linear drift'),color:r,dash:true}];
@@ -70,7 +98,6 @@ export function showMdStudy(doc,{source,axis,channels,initial,read,save,saveChar
     const ui=researchUI(doc),{el,ref,btn,field,input,select,dialog,tr,row,win,text}=ui;
     const {panel,main,actions,signal}=dialog('ne-study',tr('MD 平衡性检查','MD equilibration checks'),source,parent);
     if(owner?.aborted){panel.remove();return;}
-    const label=axisTitle(axis,tr);
     let n=axis.x.length;
     const tip=s=>el('p','rs-sub',s);
     const channel=select('md-channel',[]);
@@ -116,15 +143,15 @@ export function showMdStudy(doc,{source,axis,channels,initial,read,save,saveChar
             const key=view.value;
             const suffix=series.fileSuffix?'-'+series.fileSuffix:'';
             const reply=await save('md-'+key+suffix,statisticsDat({series,result,axis,view:key,source}));
-            if(result===saved&&!signal.aborted)setNote(status,reply===false||reply?.cancelled||reply?.canceled?
-                tr('已取消保存。','Save cancelled.'):tr('已提交保存。','Sent to local storage.'));
+            if(result===saved&&!signal.aborted)setNote(status,fileSaveMessage(reply,tr,{cancelled:tr('已取消保存。','Save cancelled.')}));
         }catch(e){if(result===saved&&!signal.aborted&&e.name!=='AbortError')setNote(status,text(e.message),true);}
         finally{if(result===saved)dat.disabled=!result;}
     });
     const studio=btn(tr('科研绘图','Plot studio'),'md-plot',()=>{
-        if(result)showFigureStudio(doc,{title:[series.plotTitle,series.label].filter(Boolean).join(' · '),kind:'md-statistics',curves,xLabel:xName(),yLabel:yName()},saveChart,panel);
+        if(result)showFigureStudio(doc,{title:[series.plotTitle,series.label].filter(Boolean).join(' · '),kind:'md-statistics',
+            curves:curves.map(c=>({...c,xUnit:axis.unit,unit:view.value==='acf'?'':series.unit})),xLabel:xName(),yLabel:yName()},saveChart,panel);
     });
-    function xName(){return view.value==='acf'?tr('滞后','Lag')+' ('+axis.unit+')':label;}
+    function xName(){return view.value==='acf'?tr('滞后','Lag')+' ('+axis.unit+')':axisTitle(axis,tr);}
     function yName(){return view.value==='acf'?tr('自相关','Autocorrelation'):unitName(series);}
     const legend=el('div','ne-legend'),coords=el('div','ne-tooltip'),sheet=el('section','ne-sheet');
     const form=el('section','ne-study-form'),controls=el('div','ne-study-grid');
@@ -170,8 +197,12 @@ export function showMdStudy(doc,{source,axis,channels,initial,read,save,saveChar
         if(!curves || signal.aborted)return;
         paintCanvas(chart,(ctx,w,h,ink)=>{
             const x=curves[0].x,[lo,hi]=plotBounds(curves.map(c=>c.y));
-            const L=w<420?64:86,R=w-14,T=25,B=h-33;
-            const px=v=>L+(R-L)*(v-x[0])/(x.at(-1)-x[0]||1);
+            const ticks=w<440?2:4,ys=samplesBetween(lo,hi,ticks);
+            const labels=ys.map((v,i)=>axisValue(ys,i,8));
+            const needed=10+Math.max(...labels.map(s=>ctx.measureText(s).width));
+            const L=Math.min(w*.4,Math.max(w<420?64:86,needed)),R=w-14,T=25,B=h-33;
+            const span=x.at(-1)-x[0];
+            const px=v=>span?L+(R-L)*((v-x[0])/span):(L+R)/2;
             const py=v=>B-(v-lo)*(B-T)/(hi-lo);
             geometry={left:L,right:R,x};
             ctx.fillStyle=ink;ctx.textAlign='left';ctx.fillText(yName(),6,10,w-12);
@@ -179,14 +210,17 @@ export function showMdStudy(doc,{source,axis,channels,initial,read,save,saveChar
                 const x0=px(axis.x[result.candidate.start]);
                 ctx.fillStyle='rgba(26,168,127,.11)';ctx.fillRect(x0,T,px(axis.x[result.candidate.stop])-x0,B-T);
             }
-            const ticks=w<440?2:4;
-            for(let k=0;k<=ticks;k++){
-                const y=lo+(hi-lo)*k/ticks;
-                const t=x[0]+(x.at(-1)-x[0])*k/ticks;
+            for(let k=0;k<ys.length;k++){
+                const y=ys[k];
                 ctx.fillStyle=ink;ctx.globalAlpha=.14;
-                ctx.fillRect(L,Math.round(py(y)),R-L,1);ctx.fillRect(Math.round(px(t)),T,1,B-T);
-                ctx.globalAlpha=1;ctx.textAlign='right';ctx.fillText(fmt(y,8),L-6,py(y),L-9);
-                ctx.textAlign=k===ticks?'right':k?'center':'left';ctx.fillText(fmt(t,6),px(t),B+11,(R-L)/ticks*.75);
+                ctx.fillRect(L,Math.round(py(y)),R-L,1);
+                ctx.globalAlpha=1;ctx.textAlign='right';ctx.fillText(labels[k],L-6,py(y),Math.max(1,L-9));
+            }
+            for(const tick of timeTicks(ctx,x[0],x.at(-1),ticks,px)){
+                const p=px(tick.value);
+                ctx.globalAlpha=.14;ctx.fillRect(Math.round(p),T,1,B-T);
+                ctx.globalAlpha=1;ctx.textAlign=tick.align;
+                ctx.fillText(tick.label,p,B+11,Math.max(1,(R-L)*.48));
             }
             ctx.textAlign='center';ctx.fillText(xName(),(L+R)/2,h-6,w-10);
             for(const c of curves)strokeSeries(ctx,x,c.y,c.gaps,px,py,c.color,1.65,c.dash?[6,4]:[]);
@@ -205,7 +239,7 @@ export function showMdStudy(doc,{source,axis,channels,initial,read,save,saveChar
         if(!geometry)return;
         const {left,right,x}=geometry;
         const k=atPosition(x,x[0]+(x.at(-1)-x[0])*(e.offsetX-left)/(right-left));
-        coords.textContent=[xName()+' '+fmt(x[k]),...curves.map(c=>c.label+' '+fmt(c.y[k]))].join('  ·  ');
+        coords.textContent=[xName()+' '+axisValue(x,k,6),...curves.map(c=>c.label+' '+axisValue(c.y,k,9))].join('  ·  ');
     };
     function report(){
         const s=result,c=s.candidate;

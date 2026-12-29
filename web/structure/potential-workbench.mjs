@@ -10,6 +10,7 @@ import {calculatorFrame,composition,potentials} from './energy-calculator.mjs';
 import {wulffPreview} from './potential-materials-shape.mjs';
 import {methodExtra,methods,needsPotential} from './potential-research.mjs';
 import {createStudyInput} from './potential-research-input.mjs';
+import {openSupercell,supercellPlan,supercellFrames} from './potential-supercell.mjs';
 import {createFileImport} from './potential-file-import.mjs';
 import {directFrameControls} from './potential-import-controls.mjs';
 import {completeVelocities,velocityFrame,discardVelocities} from './potential-velocity.mjs';
@@ -262,8 +263,37 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
   selection.setAttribute('aria-live','polite');
   const picking=el('div','pw-between pw-picking');
   picking.append(chooseRules,selection);
+  // The importer always owns the original rows, including files and trajectory
+  // selectors. Rebuild from those rows, never from the previous enlargement.
+  let originals=[],repeats=[1,1,1],cellModels=[],imported=[],selectionKey,cellConflict='';
+  function transformed(rows,frames){
+    // Atomic indexing, source editor links and restart packets belong to the
+    // original topology. Only carry over the geometry-independent labels.
+    return rows.map((item,i)=>({
+      name:item.name,ordinal:item.ordinal,count:item.count,frame:frames[i],
+      basis:item.basis??(item.fromCaller?lockBasis:null),velocityWarning:item.velocityWarning
+    }));
+  }
+  const supercell=btn(tr('超胞','Supercell'),'supercell',()=>{
+    if(supercell.disabled||!originals.length)return;
+    const before=originals;
+    openSupercell(ui,panel,before.map(x=>x.frame),repeats,(counts,frames)=>{
+      if(before!==originals||busy)throw Object.assign(Error('结构已更换，请重新选择。'),{en:'Structure changed. Reopen the supercell settings.'});
+      repeats=counts;
+      const expanded=counts.some(n=>n>1);
+      sources=expanded?transformed(before,frames):before;
+      cellConflict='';
+      sourceMessage();
+      // Reset atom-indexed manual rules and imported results. A supercell
+      // cannot write a different number of atoms back to its source editor.
+      studyInput.reset();
+      form.setSource(sources[0].frame,sources[0].selectedIndices??[]);
+      paint();changed();
+    },cellModels,form.hasManualConstraints);
+  },'plain');
+  supercell.dataset.glyph='cube';
   function sourceActions(){
-    sourceBar.replaceChildren(title,quick?row(fit):row(frameChooser,fit,replace,clear));
+    sourceBar.replaceChildren(title,quick?row(fit):row(frameChooser,supercell,fit,replace,clear));
   }
   sourceActions();
   const reading=ref(el('p','pw-message'),'structureStatus');
@@ -302,6 +332,7 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
     if(sources.length!==1||!sources[0].fromCaller)return;
     const previous=sources[0];
     sources=[{...previous,frame:next}];
+    originals=sources;
     intake.updateFirst(sources[0]);
     if(previous.frame!==next)paint();
     changed();
@@ -429,6 +460,9 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
       values.charge=packet.settings.charge??0;values.multiplicity=packet.settings.multiplicity??1;
     }
     const picks=picker.select(values);
+    supercell.disabled=busy||!!inherited?.pending||!originals.length||!!supplement.reading||fromPacket;
+    supercell.title=fromPacket?tr('已计算的结果使用原始结构。','Saved results use their original structure.'):
+      tr('按晶格矢量 a、b、c 重复结构。','Repeat along lattice vectors a, b and c.');
     groupSettings=null;
     picking.hidden=sources.length!==1||!['single','md','relax','search'].includes(values.task);
     chooseRules.title=form.locks.hidden?tr('切换到结构优化并设置约束','Switch to relaxation to define constraints'):tr('按点选顺序建立规则','Create a rule from ordered picks');
@@ -437,13 +471,13 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
     shapePreview.disabled=busy||sources.length!==1;
     secondButton.textContent=twoPhases.has(values.task)?tr('选择第二相','Choose phase B'):tr('选择终点','Choose endpoint');
     endpointBar.hidden=(!paired.has(values.task)&&!incompletePair)||!sources.length;
-    removeEnd.hidden=!incompletePair;
+    removeEnd.hidden=!incompletePair&&sources.length!==2;
     sourceList.hidden=!endpointBar.hidden||sources.length<2;
     secondButton.disabled=loading||!!inherited?.pending;reverse.disabled=busy||sources.length!==2;
     reviewInput={frames:sources.map(s=>s.frame),bases:sources.map(s=>s.basis),packet,data:supplement.data,referenceCheck};
     calculable=null;replacementKey=null;compatible.hidden=true;setNote(hint,'');
     let incompatible=false;
-    if(sources.length&&!busy&&!supplement.reading&&!supplement.error)try{
+    if(sources.length&&!busy&&!cellConflict&&!supplement.reading&&!supplement.error)try{
       if(inherited?.pending)throw Error(tr('请先应用源 POTIM，或选择仅用坐标。','Apply the source POTIM or choose positions only.'));
       outputs.read();
       if(!form.locks.hidden&&form.editor.drafting)throw Error(tr('先加入或取消正在编辑的约束。','Save or cancel the constraint draft first.'));
@@ -481,6 +515,7 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
     if(!incompatible&&warning.parentNode!==bar)bar.prepend(warning);
     const ids=picks.length>1?picks.slice():fromPacket&&(!packet||!needsPotential(values))?[]:
       modelSlots(values).map(key=>key==='model'&&fromPacket?calculable?.model??values.model:values[key]);
+    cellModels=[...new Set(ids)].map(id=>potentials[id]).filter(Boolean);
     if(ids.some(id=>!Object.hasOwn(potentials,id))){
       calculable=null;ids.length=0;
       warning.hidden=false;
@@ -503,6 +538,8 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
   function paint(){
     const f=sources[0]?.frame;
     if(inherited)inherited.node.hidden=quick||sources.length!==1||!sources[0].fromCaller;
+    supercell.hidden=!f||!originals.length||(!cellConflict&&!supercellPlan(originals.map(x=>x.frame),[1,1,1]).axes.some(Boolean));
+    supercell.textContent=tr('超胞','Supercell')+(cellConflict?tr(' · 待调整',' · Review'):repeats.some(n=>n>1)?' '+repeats.join('×'):'');
     sourceBar.hidden=!f&&!frameChoice;caption.hidden=canvas.hidden=!f;empty.hidden=!!f;
     frameChooser.hidden=!frameChoice;
     if(frameChoice){
@@ -540,22 +577,57 @@ export function openPotentialWorkbench({doc=document,page='home',frame,initialTa
     markPreview();
     preview.showCell(!!f.cell);preview.fit();
   }
+  function sourceMessage(){
+    const warning=sources.find(v=>v.velocityWarning);
+    const reason=warning?(sources.length>1?warning.name+' · ':'')+warning.velocityWarning:'';
+    const text=[cellConflict,reason].filter(Boolean).join(' ');
+    setNote(reading,text,!!text);
+  }
   function commitSource(values,state){
     const old=sources[0]?.frame,wasReading=loading;
     ({frameChoice,loading,incompletePair,blocked:busy}=state);
-    sources=[];
+    // A retained import row is immutable. Keep its normalized and tiled
+    // frames by identity so editing B cannot clear rules bound to A.
+    const previous=new Map(imported.map((item,i)=>[item,{
+      base:originals[i],expanded:sources[i]===originals[i]?null:sources[i]
+    }]));
+    cellConflict='';
+    if(!state.selectionKey||state.selectionKey!==selectionKey)repeats=[1,1,1];
+    selectionKey=state.selectionKey;
+    imported=[];originals=[];sources=[];
     try{
       sources=values.map(item=>{
+        const cached=previous.get(item);
+        if(cached)return cached.base;
         let converted=item.frame,velocityWarning=item.velocityWarning;
         try{converted=velocityFrame(item.frame);}
         catch(e){converted=discardVelocities(item.frame);velocityWarning=friendly(ui,e);}
         calculatorFrame(converted);
         return {...item,frame:converted,velocityWarning};
       });
-      setNote(reading,'');
-      const warning=sources.find(v=>v.velocityWarning);
-      if(warning)setNote(reading,(values.length>1?warning.name+' · ':'')+warning.velocityWarning,true);
-      if(values[0])form.setBasis(values[0].basis??(values[0].fromCaller?lockBasis:null)??'cartesian',values.some(v=>v.frame.atoms.some(a=>a.movable?.includes(false))));
+      originals=sources;imported=values;
+      if(originals.length&&repeats.some(n=>n>1)){
+        const tiled=values.map(item=>previous.get(item)?.expanded);
+        const missing=originals.filter((_,i)=>!tiled[i]);
+        try{
+          if(missing.length){
+            const next=transformed(missing,supercellFrames(missing.map(item=>item.frame),repeats));
+            let index=0;
+            sources=tiled.map(item=>item??next[index++]);
+          }else sources=tiled;
+        }catch(e){
+          // Only A is previewed. Keep all valid expansions for recovery,
+          // but never pass a partially expanded set to a calculation.
+          sources=tiled.map((item,i)=>item??originals[i]);
+          const view=tiled[0]?tr('已保留当前超胞预览。','The current supercell preview was kept.'):
+            tr('当前预览为原胞。','Preview shows the original cell.');
+          cellConflict=tr('无法统一应用 '+repeats.join('×')+'。','Cannot apply '+repeats.join('×')+' to all inputs. ')+
+            view+' '+friendly(ui,e);
+        }
+      }
+      sourceMessage();
+      if(values[0])form.setBasis(values[0].basis??(values[0].fromCaller?lockBasis:null)??'cartesian',
+        values.some(v=>v.frame.atoms.some(a=>a.movable?.includes(false))),old===sources[0].frame);
       if(values.length>1&&!multi.has(form.task.value))form.choose('task','batch');
     }catch(e){setNote(reading,friendly(ui,e),true);}
     if(state.message)setNote(reading,state.message,!!state.error);

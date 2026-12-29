@@ -1,6 +1,7 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 
 const kinds=[['vacancy','单空位'],['substitution','单原子替位']];
 const names=new Map(kinds);
@@ -132,12 +133,16 @@ export function mountDefectEnumeration({el,button,input,field,choices,help,onSub
         const data=result, controller=job=new AbortController(), signal=controller.signal;
         sync();report.textContent='正在打包…';
         try {
-            const {name,bytes}=await api.packDefects(data,[...selection].sort((a,b)=>a-b),
+            const indices=[...selection].sort((a,b)=>a-b);
+            const {name,bytes}=await api.packDefects(data,indices,
                 {format:format.value,constraintBasis:basis(),precision:precision?.(),signal});
             if (signal.aborted || !current() || data!==result) return;
             cancel.hidden=true;
             const saved=await save(name,bytes);
-            if (current() && data===result) report.textContent=saved?.cancelled ? '已取消导出。' : '已保存 '+selection.size+' 个构型的 ZIP。';
+            if (current() && data===result) report.textContent=fileSaveMessage(saved,tr,{
+                cancelled:tr('已取消导出。','Export cancelled.'),
+                reminder:tr('共 '+indices.length+' 个构型。',' Models: '+indices.length+'.')
+            });
         } catch (error) {
             if (current() && data===result) report.textContent=signal.aborted ? '已取消打包。' : error.message;
         } finally { job=undefined; if (!disposed) sync(); }

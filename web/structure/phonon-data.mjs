@@ -383,9 +383,10 @@ export function phononSpectrum(data,{unit='THz',scale=1,selected=0,threshold=.1}
     for(const i of data.gaps)gaps[i]=1;
     const minY=-threshold*phononFactor[unit],tx=qs.map(q=>q.x),n=qs[0].modes.length;
     const dotSize=qs.length*n>20000?1.35:2.6;
-    const curves=gamma?[{x:qs[0].modes.map((_,k)=>k+1),y:qs[0].modes.map(m=>m.frequency*r),
+    // Band distances use the file's path coordinate, which has no declared unit.
+    const curves=gamma?[{xUnit:'index',unit,x:qs[0].modes.map((_,k)=>k+1),y:qs[0].modes.map(m=>m.frequency*r),
         pointsOnly:true,label:'Γ',color:'#2782ce'}]:Array.from({length:n},(_,j)=>({
-        x:tx,y:qs.map(q=>q.modes[j].frequency*r),gaps,label:'#'+(j+1),hideLegend:true,
+        x:tx,y:qs.map(q=>q.modes[j].frequency*r),unit,...(!path?{xUnit:'index'}:{}),gaps,label:'#'+(j+1),hideLegend:true,
         pointsOnly:!path||qs.length===1,radii:!path?new Float32Array(qs.length).fill(dotSize):undefined,
         color:j===selected?'#0eaa9a':'#4487cc',width:j===selected?2.7:1.5
     }));

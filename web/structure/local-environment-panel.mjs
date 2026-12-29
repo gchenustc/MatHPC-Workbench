@@ -1,4 +1,5 @@
 import {researchUI,prettyNumber} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {candidates,localSiteTable,localSeriesTable} from './local-environment.mjs';
 import {runEnvironment} from './local-environment-runner.mjs';
 import {environmentChart,propertyInfo,propertyMap,palette} from './local-environment-view.mjs';
@@ -83,6 +84,9 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
     help.add(scanBox.firstElementChild,'热振动、表面和截断值都可能改变匹配结果。请结合 RDF、能量与温度核实相变。');
     result.append(heading,stats,warn,row(field('显示属性',colour,'剪切应变反映局部形状变化。平均正应变为 tr(E)/3，体积变化率为 det(F)−1。D²min 是仿射拟合后邻居残差的平方和，随近邻数变化。'),field('临时着色',paint)),legend,mapNote,restore,
         selectedText,row(saveSites,dismiss),scanBox);
+    const exportNote=el('p','swb-hint');
+    const tableSave=tableSaveFeedback({tr,text},exportNote);
+    result.append(exportNote);
     panel.append(title,setup,row(start,cancel),progress,status,result);
     const badge=group('le-badge',el('span'),action('off','关闭着色',()=>{paint.checked=false;updateMap();}));
     badge.hidden=true;
@@ -108,6 +112,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
         if(detail)syncMap();
     }
     function clear(message=''){
+        tableSave.reset();
         detail=bound=series=config=map=undefined;
         if(heading.hasAttribute('aria-describedby')||jumps.hasAttribute('aria-describedby'))help.hide();
         heading.textContent='';
@@ -139,6 +144,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
     }
     async function run(target){
         if(task || disposed)return;
+        tableSave.reset();
         const job=task=new AbortController();
         const {signal}=job;
         busy(true);notify();stop();
@@ -287,13 +293,14 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
         showFigureStudio(doc,chart,saveChart);
     }
     async function write(kind){
-        if(!detail)return;
-        try{
+        if(disposed || !detail || !save)return;
+        return tableSave.write(()=>{
             const data=kind==='sites'?localSiteTable(config,detail):localSeriesTable(config,detail,series);
-            await save('local-'+(kind==='sites'?'sites-'+detail.stats.frame:'series'),data);
-        }catch(error){notify(text(error.message),true);}
+            return save('local-'+(kind==='sites'?'sites-'+detail.stats.frame:'series'),data);
+        });
     }
     function updateLanguage(){
+        tableSave.refresh();
         if(detail)report(true);
         update();
     }
@@ -317,6 +324,6 @@ export function mountEnvironment({doc,el,field,button,input,choices,help,frame,o
         visual:()=>paint.checked && active()?map?.color:undefined,
         pause:()=>{if(detail && paint.checked){paint.checked=false;syncMap();}},
         pick:()=>{if(detail)syncMap();},
-        dispose(){disposed=true;task?.abort();win.removeEventListener('rdt-language-change',updateLanguage);}
+        dispose(){disposed=true;tableSave.reset();task?.abort();win.removeEventListener('rdt-language-change',updateLanguage);}
     };
 }

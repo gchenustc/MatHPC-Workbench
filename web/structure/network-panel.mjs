@@ -1,9 +1,11 @@
 import {researchUI,prettyNumber as fmt} from './research-ui.mjs';
 import {showFigureStudio} from './figure-studio.mjs';
+import {declaredUnit} from './plot-column-labels.mjs';
 import {inspectFrame,runNetwork,orderRequired} from './evolution-runner.mjs';
 import {linkedChart,axisValue} from './evolution-chart.mjs';
 import {evolutionChannels,seriesFor,axisTitle,networkDat,contactDat,evolutionDat,populationsDat} from './evolution-data.mjs';
 import {networkInspection} from './network-inspection.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {logControls} from './network-log.mjs';
 import {showMdStudy} from './md-study.mjs';
 import {isAngstrom} from './visual/bonds.mjs';
@@ -76,7 +78,7 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     const selectInfo=tag('select-info',tip());
     const chooseTitle=el('summary','','曲线与时间轴');
     choose.append(chooseTitle,row(field('横坐标',clock),dtField),clockText,
-        row(search,act('default','默认曲线',()=>{preferred=null;refreshChart();})),selector,selectInfo);
+        row(search,act('default','默认曲线',()=>{tableSave.edited();preferred=null;refreshChart();})),selector,selectInfo);
     const chart=linkedChart(ui,jump);
     const statsBtn=act('md','MD 平衡性检查',study);
     const plotBtn=act('plot','科研绘图',plot);
@@ -98,18 +100,20 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     badge.hidden=true;
     let task,disposed=false,userLast=false,scan,detail,bound,settings,activeMap,axis,link,channels=[],preferred,chosen=[];
     let rowsByIndex,focused=-1,cursor=0,request=0,seeking=0,recheck,refreshTimer,mdDialog,readAt=-1,attached;
+    const exportNote=tip(),tableSave=tableSaveFeedback(ui,exportNote);
     const inspection=networkInspection(kit,{jump,setMap,selectMany,selected,save:write});
     const log=logControls(kit,api,next=>{
         if(!scan)return;
         const prev=link;link=next;
         try{
-            preferred=undefined;refreshChart();present();
+            preferred=undefined;refreshChart();present();tableSave.edited();
         }catch(e){link=prev;notify(text(e.message),true);throw e;}
     });
     overview.append(samples,alert);
     seriesArea.append(log.group,...(log.mini?[log.mini]:[]),choose,chart.box,row(statsBtn,openEvents),
         row(field('单条曲线',chartChannel),plotBtn));
-    result.append(overview,seriesArea,resume,inspection.detail,table);
+    result.append(overview,seriesArea,resume,inspection.detail,table,exportNote);
+    result.addEventListener('change',tableSave.edited);
     panel.append(title,setup,row(start,cancel,clearBtn),progress,status,recovery,result);
     const alive=()=>!disposed && !!bound && frame()===bound && (!scan || original() && current()===detail?.row.index);
     const modeScan=()=>mode.value==='scan';
@@ -153,6 +157,7 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
         if(!disposed && frame())redraw();
     }
     function clear(message=''){
+        tableSave.reset();
         request++;seeking=0;clearTimeout(refreshTimer);recheck?.abort();recheck=undefined;
         badge.hidden=clearBtn.hidden=result.hidden=resume.hidden=true;
         if(samples.hasAttribute('aria-describedby'))help.hide();
@@ -289,6 +294,7 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
         try{
             const next=await inspectFrame(job.signal,settings,snap,row.index,row.hash);
             if(job.signal.aborted || disposed || snap!==frame() || row!==scan?.rows[cursor])return;
+            tableSave.reset();
             detail=next;bound=snap;present();
         }catch(e){if(!job.signal.aborted && !disposed)detach(text(e.message));}
         finally{if(recheck===job){recheck=null;readAt=-1;}}
@@ -401,7 +407,8 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
         const c=chosen.find(c=>c.id===chartChannel.value);
         if(!scan || !c)return;
         showFigureStudio(doc,{kind:'evolution',title:c.label,xLabel:axisTitle(axis,tr),yLabel:c.label+(c.unit?' ('+c.unit+')':''),
-            curves:[{label:c.label,x:axis.x,y:c.y,color:c.color,gaps:c.gaps}]},saveChart);
+            curves:[{label:c.label,x:axis.x,y:c.y,xUnit:declaredUnit(axis.unit),unit:declaredUnit(c.unit),
+                color:c.color,gaps:c.gaps}]},saveChart);
     }
     function study(){
         if(!scan)return;
@@ -415,7 +422,8 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
                 (axis.unit==='frame'?'':' · '+axisValue(axis.x,k,8)+' '+axis.unit)});
     }
     async function write(kind,pair,type){
-        try{
+        if(disposed || !save || !settings)return;
+        return tableSave.write(()=>{
             const table=kind==='sites'||kind==='bonds';
             if(table && !alive())throw Error('该帧已变化，已暂停着色。请重新扫描。');
             let data;
@@ -424,9 +432,8 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
             else if(kind==='species')data=populationsDat(scan,axis,link);
             else data=evolutionDat(scan,axis,link,kind==='selected'?plotChannels():
                 channels.filter(c=>!c.id.startsWith('species_') && !c.id.startsWith('pair_')));
-            const result=await save('network-'+kind,data);
-            if(!disposed && !result?.cancelled)notify(tr('已保存分析数据。','Analysis data saved.'));
-        }catch(e){notify(text(e.message),true);}
+            return save('network-'+kind,data);
+        });
     }
     function invalidate(){
         rowStart=rangeKey=undefined;stable.checked=false;
@@ -435,6 +442,7 @@ export function mountNetwork({doc,el,field,button,input,choices,help,frame,origi
     }
     function language(){
         if(disposed)return;
+        tableSave.refresh();
         if(samples.hasAttribute('aria-describedby'))help.hide();
         if(failure)showFailure(failure);
         controls();if(!settings)return;

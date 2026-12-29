@@ -1,5 +1,5 @@
 import {datFile,fail} from './spectra-core.mjs';
-import {windowIntegral} from './lattice-math.mjs';
+import {linearAreas,linearSample,windowIntegral} from './lattice-math.mjs';
 
 export function bondToken(b){
     if(!b?.shift)return null;
@@ -36,15 +36,6 @@ export function bondPlan(rows,{low,high,spin='sum',count='unique',membership}){
     return {members,low,high,spin,count,...(membership?{compare:true}:{})};
 }
 const close=(x,y)=>Math.abs(x-y)<=1e-8*Math.max(1,Math.abs(x),Math.abs(y));
-function split(a,b,x,y,negative,positive,i){
-    const w=b-a;
-    if(x*y<0){
-        const at=x/(x-y);
-        if(x<0){negative[i]+=.5*w*x*at;positive[i]+=.5*w*y*(1-at);}
-        else{positive[i]+=.5*w*x*at;negative[i]+=.5*w*y*(1-at);}
-    }else if(x+y<0)negative[i]+=.5*w*(x+y);
-    else positive[i]+=.5*w*(x+y);
-}
 function areas(negative,positive){
     if(!Number.isFinite(negative+positive)||!Number.isFinite(positive-negative))fail('numeric');
     const total=positive-negative;
@@ -66,7 +57,7 @@ export function bondReducer(plan,spins,n){
     }
     const width=2*spins,rows=members.length;
     const buffer=new Float64Array(rows*width),previous=new Float64Array(rows);
-    const negative=new Float64Array(rows),positive=new Float64Array(rows);
+    const negative=new Float64Array(rows),positive=new Float64Array(rows),part={};
     const raw=new Float64Array(n),integral=new Float64Array(n);
     // Both masks use the same energy row and the same verification pass,
     // even for compressed files whose total curves do not fit in memory.
@@ -99,8 +90,9 @@ export function bondReducer(plan,spins,n){
                 if(masks[i]&2){pair[1].raw[row]+=y;pair[1].integral[row]+=w;}
             }
             if(include){
-                const y0=previous[i],delta=y-y0;
-                split(left,right,y0+l*delta,y0+r*delta,negative,positive,i);
+                const y0=previous[i];
+                linearAreas(right-left,linearSample(y0,y,l),linearSample(y0,y,r),part);
+                negative[i]+=part.negative;positive[i]+=part.positive;
             }
             previous[i]=y;
         }

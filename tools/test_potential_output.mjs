@@ -139,6 +139,24 @@ test('ZIP selection uses its own chooser kind, supports cancellation and is read
   assert.ok(Math.abs(geometry.atoms[0].velocity[0]-.004)<1e-12);
   await assert.rejects(()=>openResult(new Uint8Array(seen.b)));
 });
+test('browser exports dispatch the requested archive without claiming a write',async()=>{
+  const requested=[],release=[];
+  const win={document:{createElement(tag){
+    assert.equal(tag,'a');
+    return {click(){requested.push([this.download,this.href]);}};
+  }},setTimeout(fn){release.push(fn);}};
+  try{
+    const reply=await saveOutput(packet,custom,{current:4},win);
+    assert.equal(reply.downloadRequested,true);
+    assert.equal(reply.path,undefined);
+    assert.equal(requested.length,1);
+    assert.match(requested[0][0],/-export\.zip$/);
+    assert.match(requested[0][1],/^blob:/);
+    assert.equal(release.length,1);
+    const data=await (await fetch(requested[0][1])).arrayBuffer();
+    assert.ok(readStoredArchive(new Uint8Array(data)).has('export.json'));
+  }finally{for(const releaseUrl of release)releaseUrl();}
+});
 test('production result archive retains the complete run, full settings and restart data after filtered export',async()=>{
   const run=await runCalculator(f,{model:'nep89',mode:'nve',dt:.2,temperature:300,steps:6,seed:123});
   run.settings.output=outputOptions({...custom,scope:'final',format:'data',units:'real'});

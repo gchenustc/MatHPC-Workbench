@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32} from 'node:zlib';
 import {analysisBasename,analysisNote,msdRecord,rdfRecord,xrdRecord,withAnalysisNote} from '../web/structure/analysis-record.mjs';
-import {annotatePng,figureSvg} from '../web/structure/analysis-figure.mjs';
+import {annotatePng,figureGeometry,figureSvg} from '../web/structure/analysis-figure.mjs';
 import {resultContext} from '../web/structure/panel-controls.mjs';
 
 test('Analysis record: MSD with explicit frames, units and origin averaging survives form edits',()=>{
@@ -48,6 +48,65 @@ test('Analysis record: the full XRD note survives SVG and PNG without disclosing
     assert.equal(bytes.readUInt32BE(8),bytes.length-32);
     assert.equal(bytes.readUInt32BE(bytes.length-16),crc32(bytes.subarray(12,bytes.length-16)));
     assert.equal(bytes.toString('ascii',bytes.length-8,bytes.length-4),'IEND');
+});
+
+test('analysis figures retain the only sample on a large, signed or constant X coordinate',()=>{
+    for(const x of [0,.01,2**52,2**53,-(2**52),-(2**53),1e305,Number.MAX_VALUE,-Number.MAX_VALUE]){
+        for(const pointsOnly of [false,true]){
+            const model={curves:[{x:[NaN,x],y:[0,42],pointsOnly,label:'sample'}],guides:[{x}]};
+            const g=figureGeometry(model);
+            assert.ok(g.xmin<g.xmax&&Number.isFinite(g.xmin)&&Number.isFinite(g.xmax));
+            assert.equal(g.px(x),g.left+g.w/2);
+            const svg=figureSvg(model);
+            assert.doesNotMatch(svg,/NaN|Infinity/);
+            assert.ok(svg.includes('>'+x+'</text>'));
+            const marks=svg.split('clip-path="url(#plot)"')[1];
+            const pt=marks.match(/<circle cx="([^"]+)" cy="([^"]+)"/);
+            assert.ok(pt,'the measured sample must have an actual symbol');
+            assert.ok(Math.abs(Number(pt[1])-g.px(x))<.01&&Math.abs(Number(pt[2])-g.py(42))<.01);
+        }
+    }
+});
+
+test('analysis curves display one fallback marker per coincident run without marking ordinary curves',()=>{
+    const data=curve=>figureSvg({curves:[curve]}).split('clip-path="url(#plot)"')[1];
+    const x=[2,2,2,3,3],y=[1,1,1,5,5],gaps=[false,false,false,true,false];
+    assert.equal(data({x,y,gaps}).match(/<circle /g)?.length,2);
+    assert.doesNotMatch(data({x,y}),/<circle /);
+    assert.equal(data({x,y,gaps,pointsOnly:true}).match(/<circle /g)?.length,5);
+});
+
+test('analysis ticks remain distinct and consistent with the projection for small changes at large offsets',()=>{
+    for(const [lo,hi] of [[1e10,1e10+1],[-1e15,-1e15+1],[2**53,2**53+2],[0,Number.MIN_VALUE]]){
+        const model={curves:[{x:[lo,hi],y:[lo,hi]}]};
+        const {xTicks,yTicks,px,py,left,top,w,h}=figureGeometry(model);
+        assert.ok(new Set(yTicks.filter(Boolean)).size>=2,'Y labels must distinguish the measured range');
+        for(const [labels,project,origin,span] of [[xTicks,px,left,w],[yTicks,py,top,h]]){
+            const shown=labels.filter(Boolean);
+            assert.ok(shown.length>=2);
+            assert.equal(new Set(shown).size,shown.length);
+            labels.forEach((label,i)=>{
+                if(label)assert.ok(Math.abs((project(+label)-origin)/span-i/4)<.002,label);
+            });
+        }
+        assert.doesNotMatch(figureSvg(model),/NaN|Infinity/);
+    }
+});
+
+test('analysis curves, guide and shaded interval project finite very large values without overflow',()=>{
+    const max=Number.MAX_VALUE;
+    for(const [a,b] of [[1e307,1.1e307],[-max,max],[max,max],[-max,-max]]){
+        const m={curves:[{x:[a,b],y:[b,a],pointsOnly:true,hollow:true}],regions:[{lo:-max,hi:max}],guides:[{x:b}]};
+        const g=figureGeometry(m);
+        for(const v of [a,b]){
+            assert.ok(Number.isFinite(g.px(v))&&Number.isFinite(g.py(v)));
+            assert.ok(g.px(v)>=g.left&&g.px(v)<=g.left+g.w);
+            assert.ok(g.py(v)>=g.top&&g.py(v)<=g.top+g.h);
+        }
+        const svg=figureSvg(m);
+        assert.doesNotMatch(svg,/NaN|Infinity/);
+        assert.equal(svg.split('clip-path="url(#plot)"')[1].match(/<circle /g)?.length,2);
+    }
 });
 
 test('Analysis context: editing an in-flight request leaves the old output visibly stale until rerun',()=>{

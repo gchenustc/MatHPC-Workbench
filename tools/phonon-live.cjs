@@ -16,6 +16,11 @@ module.exports=async ctx=>{
     };
     await ready();await seen('[data-rs=ph-canvas]');
     const close=async()=>{await press('close','.sc-phonon');await no('.sc-phonon');};
+    async function checkFigure(xUnit,unit){
+        await press('ph-studio');await seen('.rs-studio');
+        await require('./check-plot-units.cjs')(ctx,xUnit,unit);
+        await press('close','.rs-studio');await no('.rs-studio');
+    }
     const info=key=>exec(k=>document.querySelector('[data-rs=ph-'+k+']').innerText,key);
     assert.match(await info('result'),/超限/);
     const save=async(v,name)=>{await field('ph-export-type',v);await press('ph-save');await wait('save '+name,'window.fixture.saves.at(-1)?.text.includes('+JSON.stringify(name)+')');};
@@ -27,11 +32,12 @@ module.exports=async ctx=>{
     assert.equal(await exec(()=>document.querySelector('[data-rs=ph-export-type]').value),'elements');
     if(!ref)assert.match(await info('pr-value'),/IPR\s*0\.5/);
     await fit('.sc-phonon');await screenshot('participation-zh','.sc-phonon',true);
+    await checkFigure('index','%');
     await save('elements','element\tcount\tweight');await save('sites','IPR_site');
     await field('ph-pr-chart','modes');await field('ph-group','group');
     assert.equal(await exec(()=>document.querySelector('[data-rs=ph-export-type]').value),'pr');
     await field('ph-tol',.0001);await save('pr','N_eff\ttop_site');
-    await press('ph-studio');await seen('.rs-studio');await press('close','.rs-studio');await no('.rs-studio');
+    await checkFigure('index','1');
     await field('ph-tol',-1);assert.match(await info('pr-note'),/频差/);
     await field('ph-group','single');await press('ph-bands');
     await press('ph-play');
@@ -47,7 +53,9 @@ module.exports=async ctx=>{
     await click('.sc-ph-motion summary');await press('ph-density');
     await seen('[data-rs=ph-plot]');await settle();await screenshot('phonon-dos-zh','.sc-phonon',true);
     await save('dos','DOS_1');
+    await checkFigure('meV','1/meV');
     await press('ph-bands');await settle();
+    await checkFigure('','meV');
     await exec(()=>{const c=document.querySelector('[data-rs=ph-plot]'),r=c.getBoundingClientRect();
         c.dispatchEvent(new MouseEvent('click',{clientX:r.x+r.width*.54,clientY:r.y+r.height*.49}));});
     assert.notEqual(await exec(()=>+document.querySelector('[data-rs=ph-q]').value),ref?25:17);
@@ -80,6 +88,7 @@ module.exports=async ctx=>{
     await fit('.sc-phonon');await screenshot('phonon-review-zh','.sc-phonon',true);
     await press('ph-studio');await seen('.rs-studio');
     assert.deepEqual(await exec(()=>[...document.querySelectorAll('.rs-studio [data-rs=series-name]')].map(c=>c.value)),['最佳重叠度','次选重叠度','需核对']);
+    await require('./check-plot-units.cjs')(ctx,'','1');
     await press('close','.rs-studio');await no('.rs-studio');
     await field('ph-track-group','sites');await field('ph-track-sites','3');await press('ph-track-run');
     await seen('[data-rs=ph-track-status]');assert.match(await info('track-status'),/编号/);

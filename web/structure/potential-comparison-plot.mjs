@@ -3,6 +3,7 @@ import {memberTrace,overlayData,overlayTable} from './potential-comparison-trace
 import {traceNavigation} from './potential-trace-navigation.mjs';
 import {timeWindowView} from './potential-window-view.mjs';
 import {downloadText} from './potential-result-view.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {prettyNumber,setNote} from './research-ui.mjs';
 
 export function showOverlay(ui,batch,{segments,reference,fixed,showMember,saveText,saveChart,state={}}){
@@ -55,7 +56,7 @@ export function showOverlay(ui,batch,{segments,reference,fixed,showMember,saveTe
     saving=save.disabled=true;
     try{
       const answer=await write(name,text);
-      if(!signal.aborted&&request===revision)setNote(error,answer?.cancelled||answer===false?tr('已取消。','Cancelled.'):tr('已提交保存。','Sent to local storage.'));
+      if(!signal.aborted&&request===revision)setNote(error,fileSaveMessage(answer,tr));
     }catch(e){if(!signal.aborted&&request===revision)setNote(error,ui.english?e.english||e.message:e.message,true);}
     finally{saving=false;save.disabled=!plot.model();}
   },'plain');

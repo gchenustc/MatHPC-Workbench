@@ -1,8 +1,9 @@
 import {researchUI,prettyNumber} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {compareCharges,chargeData,groupValues,siteValues,headers,handExample,CHARGE_LIMIT} from './charge-comparison.mjs';
 
 export function mountChargeComparison({doc,field,button,input,save}) {
-    const {el,tr,win}=researchUI(doc);
+    const ui=researchUI(doc),{el,tr,win}=ui;
     const panel=el('details','swb-tool-card swb-charge-compare'),labels=[];
     panel.dataset.rdtVerbatim='';
     const bind=(node,zh,en)=>{
@@ -17,8 +18,8 @@ export function mountChargeComparison({doc,field,button,input,save}) {
     const row=(...nodes)=>{const bar=el('div','swb-toolbar');bar.append(...nodes);return bar;};
     const status=el('p','swb-measure'),notice=el('p','swb-hint'),results=el('div','swb-form');
     status.setAttribute('role','status');status.dataset.role='charge-status';
-    notice.setAttribute('role','status');
-    let model,disposed=false,page=0,revision=0,saving=false,reading=0;
+    const tableSave=tableSaveFeedback(ui,notice);
+    let model,disposed=false,page=0,saving=false,reading=0;
     const controls={};
     let sample=false;
     const help=el('details','swb-advanced-controls');
@@ -68,15 +69,10 @@ export function mountChargeComparison({doc,field,button,input,save}) {
     }
     const submit=action('compare',compare,'按位点对齐','Align sites','swb-primary');
     const download=action('export',async()=>{
-        if (!model || saving || !save) return;
-        const version=revision;
-        saving=true;download.disabled=true;notice.textContent='';
-        try {
-            const result=await save('charge-comparison',chargeData(model));
-            if (!disposed && revision===version) notice.textContent=result?.cancelled || result===false ?
-                tr('已取消。','Cancelled.') : tr('已导出全部分组和位点。','All groups and sites exported.');
-        } catch (err) {if (!disposed && version===revision) notice.textContent=err.message;}
-        finally {saving=false;download.disabled=false;}
+        if (disposed || !model || saving || !save) return;
+        saving=true;download.disabled=true;
+        try {await tableSave.write(()=>save('charge-comparison',chargeData(model)));}
+        finally {saving=false;if(!disposed)download.disabled=false;}
     },'导出全部 DAT','Export all DAT');
     download.hidden=!save;
     const mode=el('select'),groups=el('option'),sites=el('option');
@@ -92,7 +88,7 @@ export function mountChargeComparison({doc,field,button,input,save}) {
     results.append(row(selector,download),holder,pages,notice);
     panel.append(submit,status,results);
     function invalidate() {
-        revision++;model=null;results.hidden=true;holder.replaceChildren();notice.textContent='';
+        tableSave.reset();model=null;results.hidden=true;holder.replaceChildren();
         status.textContent=reading ? tr('正在本地读取…','Reading locally…') : '';
         for (const {area,file} of Object.values(controls)) {area.readOnly=!!reading;file.disabled=!!reading;}
         example.disabled=!!reading || Object.values(controls).some(c=>c.area.value.trim());
@@ -147,8 +143,8 @@ export function mountChargeComparison({doc,field,button,input,save}) {
         table.append(head,body);holder.replaceChildren(table);
         pages.hidden=total<=1;prev.disabled=!page;next.disabled=page+1>=total;where.textContent=(page+1)+' / '+total;
     }
-    function translate(){for (const refresh of labels) refresh();if (!model && status.textContent && !reading) compare();else render();}
+    function translate(){tableSave.refresh();for (const refresh of labels) refresh();if (!model && status.textContent && !reading) compare();else render();}
     translate();invalidate();
     win.addEventListener('rdt-language-change',translate);
-    return {panel,dispose(){disposed=true;win.removeEventListener('rdt-language-change',translate);}};
+    return {panel,dispose(){disposed=true;tableSave.reset();win.removeEventListener('rdt-language-change',translate);}};
 }

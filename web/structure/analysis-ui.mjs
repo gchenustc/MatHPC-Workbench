@@ -12,6 +12,7 @@ const glyphs=new Map([
     ['fileCode',['编辑该区块原文','配置 NEB 输入']],
     ['check',['暂存参数改动','暂存原文改动','apply-style']],
     ['history',['撤销上一次暂存','恢复到暂存版本','reset-plot']],
+    ['undo',['plot-undo']],['redo',['plot-redo']],
     ['archive',['保存项目副本 ZIP','复用本机 CP2K 模板']],
     ['upload',['导出到远程…']],
     ['sliders',['open-styles']],

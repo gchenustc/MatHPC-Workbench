@@ -1,5 +1,6 @@
 import {casePoint,recordCase,shortFile} from './case-ledger.mjs';
 import {researchUI} from './research-ui.mjs';
+import {hasSavedPath} from './save-receipt.mjs';
 
 export function createCaseLink({session,storage,engine,open,showError}){
     const name=shortFile(session.path);
@@ -8,7 +9,7 @@ export function createCaseLink({session,storage,engine,open,showError}){
     let selection;
     const current=()=>casePoint(selection?.());
     function save(type,result,point=current()){
-        if(result?.path && !result.cancelled && !result.error)remember({type,artifact:shortFile(result.path),point});
+        if(hasSavedPath(result))remember({type,artifact:shortFile(result.path),point});
         return result;
     }
     function controls(doc,getPoint){

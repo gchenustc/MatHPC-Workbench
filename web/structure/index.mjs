@@ -20,7 +20,7 @@ export function parseStructure(text, format, options) {
         case 'cif': return parseCif(text);
         case 'pdb': return parsePdb(text);
         case 'cp2k-input': return cp2kInitialSource(options?.reference?.cp2k?.model ?? readCp2kInput(text,{allowBare:true}),options);
-        case 'xyz': case 'extxyz': return md.parseXyz(text,{kinds:xyzKindMap(options?.reference)});
+        case 'xyz': case 'extxyz': return md.parseXyz(text,{kinds:xyzKindMap(options?.reference),onHeader:options?.onXyzHeader});
         case 'lammps-data': case 'lammps-dump': return md.parseLammps(text, format, options);
         default: throw Error('不支持该文本结构格式');
     }

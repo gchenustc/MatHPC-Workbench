@@ -2,6 +2,7 @@
 // calculator. One observed frame is the join key for every table and view.
 // A file may be opened offline, without a weight, adapter, or source path.
 import {hasFrameVelocities,velocityFrame,needVelocities} from './potential-velocity.mjs';
+import {requestBlobDownload,saveReceipt} from './save-receipt.mjs';
 import {batchArchive,readStoredArchive} from './batch.mjs';
 import {calculatorFrame,composition,energyXyz,potentials,pressureFactor} from './energy-calculator.mjs';
 import {checkEvolutionFrame,targetAt} from './energy-evolution.mjs';
@@ -527,15 +528,16 @@ export function resultName(p){
 }
 export async function saveResult(p,win=window){
   const name=resultName(p)+'.mhresult',blob=await resultArchive(p);
-  if(win.rdtNative?.saveCp2kArchive){
-    const v=await win.rdtNative.saveCp2kArchive(name,await blob.arrayBuffer(),'potential-result');
-    if(v?.cancelled||v?.canceled)return false;
-    if(!v?.path&&!v?.ok)throw Object.assign(Error(v?.error||'保存失败。'),{english:v?.error||'Save failed.'});
-  }else{
-    const url=URL.createObjectURL(blob),a=win.document.createElement('a');
-    a.download=name;a.href=url;a.click();win.setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }
-  return true;
+  return savePotentialArchive(name,blob,'potential-result',win);
+}
+export async function savePotentialArchive(name,blob,kind,win){
+  if(!win.rdtNative?.saveCp2kArchive)return requestBlobDownload(win,name,blob);
+  const reply=await win.rdtNative.saveCp2kArchive(name,await blob.arrayBuffer(),kind);
+  const receipt=saveReceipt(reply,(zh,en)=>(win.rdtLocale?.language||win.document?.documentElement?.lang||'').startsWith('en')?en:zh);
+  if(receipt==='cancelled')return false;
+  if(receipt==='requested')throw Object.assign(Error('未确认写入，请检查保存位置。'),{english:'File write not confirmed. Check the destination.'});
+  // Preserve the boolean contract of older bridges that acknowledge without a path.
+  return receipt==='saved'&&!reply?.path?true:reply;
 }
 export async function writeResultFolder(p,parent){
   const name=resultName(p);

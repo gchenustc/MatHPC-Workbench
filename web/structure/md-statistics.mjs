@@ -1,32 +1,42 @@
 import {makeLagAccumulator} from './msd-fft.mjs';
+import {clockInterval} from './trajectory-clock.mjs';
 
 const fail=msg=>{throw Error(msg);};
-const mean=a=>a.reduce((m,v,i)=>m+(v-m)/(i+1),0);
-function deviation(values,avg){
-    return Math.sqrt(values.reduce((s,v)=>s+(v-avg)**2,0)/(values.length-1));
+const mean=(a,ref=0)=>a.reduce((m,v,i)=>m+((v-ref)-m)/(i+1),0);
+// Retain the part of the mean that would disappear on adding a large
+// baseline. This matters for sample SD, regression and block uncertainty.
+function moments(values){
+    const ref=mean(values),shift=mean(values,ref);
+    const squares=values.reduce((s,v)=>s+(v-ref-shift)**2,0);
+    return {ref,shift,avg:ref+shift,sd:Math.sqrt(squares/(values.length-1))};
 }
 function regular(x){
-    const n=x.length,dt=(x[n-1]-x[0])/(n-1);
+    const n=x.length,dt=clockInterval(x[0],x[n-1])/(n-1);
     if(!(dt>0 && Number.isFinite(dt)))return;
     for(let i=1;i<n;i++){
         const delta=x[i]-x[i-1];
-        if(!(delta>0) || Math.abs(delta-dt)>Math.max(1e-5*dt,32*Number.EPSILON*Math.abs(x[i])))return;
+        // Only undo decimal round-off if both source times round-trip.
+        // An absolute clock offset cannot justify skipping entire samples.
+        if(!(delta>0) || Math.abs(delta-dt)>1e-5*dt &&
+            Math.abs(clockInterval(x[i-1],x[i])-dt)>1e-5*dt)return;
     }
     return dt;
 }
-function fit(x,y,avg){
-    const center=mean(x);
+function fit(x,y,{ref,shift}){
+    // The mean can sit between two representable absolute timestamps. Keep
+    // the subtraction local in both the regression and the fitted series.
+    const origin=x[0],offset=mean(x,origin);
     let xx=0,xy=0;
     for(let i=0;i<y.length;i++){
-        const a=x[i]-center;
-        xx+=a*a;xy+=a*(y[i]-avg);
+        const a=x[i]-origin-offset;
+        xx+=a*a;xy+=a*(y[i]-ref-shift);
     }
-    return {center,slope:xy/xx};
+    return {center:origin+offset,origin,offset,ref,shift,slope:xy/xx};
 }
 // A missing sample or an explicit break ends both windows. Keep the global
 // mean and fit, but never turn separated records into a contiguous block.
-function windowed(y,slots,gaps,width,length){
-    const rolling=new Float64Array(y.length).fill(NaN),blocks=[];
+function windowed(y,slots,gaps,width,length,baseline){
+    const rolling=new Float64Array(y.length).fill(NaN),blocks=[],means=[];
     let sum=0,first=0,blockStart=0,interruptions=0;
     for(let i=0;i<y.length;i++){
         if(i && (slots[i]!==slots[i-1]+1 || gaps?.[slots[i]])){
@@ -39,12 +49,13 @@ function windowed(y,slots,gaps,width,length){
         if(i-blockStart+1===length){
             const from=slots[blockStart],to=slots[i];
             const breakBefore=blocks.length>0 && (from!==blocks.at(-1).to+1 || !!gaps?.[from]);
-            blocks.push({from,to,avg:mean(y.subarray(blockStart,i+1)),breakBefore});
+            const firstValue=y[blockStart],delta=mean(y.subarray(blockStart,i+1),firstValue);
+            means.push(firstValue-baseline+delta);
+            blocks.push({from,to,avg:firstValue+delta,breakBefore});
             blockStart=i+1;
         }
     }
-    const means=blocks.map(r=>r.avg);
-    const sem=means.length>=2?deviation(means,mean(means))/Math.sqrt(means.length):undefined;
+    const sem=means.length>=2?moments(means).sd/Math.sqrt(means.length):undefined;
     return {rolling,blocks,sem,interruptions,remainder:y.length-blocks.length*length};
 }
 // Integrate the initial positive part of the normalized autocorrelation.
@@ -75,10 +86,10 @@ export function mdStatistics(input,{start=0,stop=input.x.length-1,window=0,block
     const width=window||Math.max(2,Math.round(Math.sqrt(n)));
     const length=block||Math.max(1,Math.floor(Math.sqrt(n)));
     if(width>n || length*2>n)fail('滑动窗口不能超过有效点数，分块至少需要两个完整块。');
-    const avg=mean(b),sd=deviation(b,avg),dt=regular(a),trend=fit(a,b,avg);
+    const fullMoments=moments(b),{avg,sd}=fullMoments,dt=regular(a),trend=fit(a,b,fullMoments);
     if(![avg,sd,trend.slope].every(Number.isFinite))fail('数值范围过大，请先核对单位。');
     const result={n,start,stop,slots,width,length,avg,sd,trend,dt,
-        ...windowed(b,slots,input.gaps,width,length),missing:stop-start+1-n,
+        ...windowed(b,slots,input.gaps,width,length,avg),missing:stop-start+1-n,
         change:trend.slope*(a[n-1]-a[0])};
     // Running integrals and driven trajectories have no stationary-window
     // interpretation. Keep the trace, trend and raw block means.
@@ -88,7 +99,7 @@ export function mdStatistics(input,{start=0,stop=input.x.length-1,window=0,block
     // Keep observed statistics for irregular samples, but do not interpret
     // lag numbers as physical time or optimize a start on an uneven grid.
     if(!dt || n<8 || result.missing || result.interruptions){
-        result.reason=!dt?'irregular':result.missing || result.interruptions?'gap':'short';return result;
+        result.reason=result.missing || result.interruptions?'gap':!dt?'irregular':'short';return result;
     }
     const full=correlation(b);
     Object.assign(result,full);
@@ -109,8 +120,8 @@ export function mdStatistics(input,{start=0,stop=input.x.length-1,window=0,block
         progress?.(k/(trials+1));
         const tail=b.subarray(i),cx=a.subarray(i),stats=i?correlation(tail):full;
         if(!stats.effective || stats.effective<12)continue;
-        const m=mean(tail),sigma=deviation(tail,m),half=tail.length>>1;
-        const diff=Math.abs(mean(tail.subarray(0,half))-mean(tail.subarray(half)));
+        const m=i?moments(tail):fullMoments,sigma=m.sd,half=tail.length>>1;
+        const diff=Math.abs(mean(tail.subarray(0,half),m.avg)-mean(tail.subarray(half),m.avg));
         const drift=fit(cx,tail,m).slope*(cx.at(-1)-cx[0]);
         const se=sigma/Math.sqrt(stats.effective);
         if(!(sigma>0) || Math.abs(drift)>Math.sqrt(12)*2.5*se || diff>5*se)continue;

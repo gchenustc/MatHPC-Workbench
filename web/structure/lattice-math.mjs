@@ -121,29 +121,54 @@ export function cumulative(x,y,initial=0){
     for(let i=1;i<x.length;i++)out[i]=out[i-1]+.5*(x[i]-x[i-1])*(y[i]+y[i-1]);
     return out;
 }
-// Integrate linear segments exactly at both boundaries, split at changes
-// of sign, and report signed area and the first two raw moments.
-export function windowIntegral(x,y,lo,hi){
-    if(!Number.isFinite(lo+hi)||lo>=hi||x.length<2||x.length!==y.length||lo<x[0]-1e-9||hi>x.at(-1)+1e-9)fail('limits');
-    let positive=0,negative=0,m1=0,m2=0;
-    function interval(a,b,l,r){
-        const w=b-a,area=.5*(l+r)*w;
-        if(area>=0)positive+=area;else negative+=area;
-        const local=w*w*(l+2*r)/6;
-        m1+=a*area+local;
-        m2+=a*a*area+2*a*local+w*w*w*(l+3*r)/12;
+// The end samples must survive clipping even if one is many orders smaller.
+export function linearSample(p,q,t){
+    if(t===0||p===q)return p;
+    if(t===1)return q;
+    return (1-t)*p+t*q;
+}
+
+// Shared by streamed bonds and complete curves. Reuse the result object in
+// the inner loop. Compute both spans directly so the smaller lobe survives.
+export function linearAreas(w,p,q,out){
+    if(p>=0&&q>=0||p<=0&&q<=0){
+        const area=w*(p+(q-p)*.5);
+        out.negative=Math.min(0,area);
+        out.positive=Math.max(0,area);
+        out.positiveSpan=area>0?w:0;
+        return;
     }
+    const plus=Math.max(p,q),minus=-Math.min(p,q),scale=Math.max(plus,minus);
+    const left=plus/scale,right=minus/scale;
+    const span=w*(left/(left+right));
+    out.positiveSpan=span;
+    out.positive=.5*span*plus;
+    out.negative=-.5*w*(right/(left+right))*minus;
+}
+
+// Integrate clipped linear segments. The optional callback receives only
+// positive trapezoids (triangles at zero crossings), in increasing X order.
+export function windowIntegral(x,y,lo,hi,positiveSegment){
+    if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo>=hi||x.length<2||x.length!==y.length||lo<x[0]-1e-9||hi>x.at(-1)+1e-9)fail('limits');
+    let positive=0,negative=0,m1=0,m2=0;
+    const part={};
     for(let i=1;i<x.length;i++){
         const a=x[i-1],b=x[i];
         if(b<=lo||a>=hi)continue;
         const l=Math.max(lo,a),r=Math.min(hi,b),p=y[i-1],q=y[i];
-        if(!(r>l)||!Number.isFinite(p+q))fail('numeric',i);
-        const left=p+(q-p)*(l-a)/(b-a),right=p+(q-p)*(r-a)/(b-a);
-        if(left*right<0){
-            const m=l+(r-l)*left/(left-right);
-            interval(l,m,left,0);interval(m,r,0,right);
-        }else interval(l,r,left,right);
+        if(!(r>l)||!Number.isFinite(b-a)||!Number.isFinite(p)||!Number.isFinite(q))fail('numeric',i);
+        const w=r-l,left=linearSample(p,q,(l-a)/(b-a)),right=linearSample(p,q,(r-a)/(b-a));
+        linearAreas(w,left,right,part);
+        positive+=part.positive;negative+=part.negative;
+        if(positiveSegment&&part.positive>0){
+            positiveSegment(left<0?r-part.positiveSpan:l,part.positiveSpan,Math.max(0,left),Math.max(0,right),part.positive);
+        }
+        const area=part.positive+part.negative;
+        const local=w*(w*(left/6+right/3));
+        m1+=l*area+local;
+        m2+=l*(l*area+2*local)+w*(w*(w*(left/12+right/4)));
     }
+    if(!Number.isFinite(positive)||!Number.isFinite(negative))fail('numeric');
     const area=positive+negative;
-    return {area,negative,positive,m1,m2,center:Math.abs(area)>1e-13?m1/area:null};
+    return {area,negative,positive,m1,m2,center:Math.abs(area)>1e-13*Math.max(positive,-negative)?m1/area:null};
 }

@@ -118,7 +118,8 @@ export async function showThermalResults(ctx){
             inspect.replaceChildren(el('h3','',t+' K · '+unitName),valuesTable(ui,values));
             ctx.onTemperature?.(i);
             const model={title:description+' · '+c.id,xLabel:tr('温度 (K)','Temperature (K)'),yLabel:(useDelta?'Δ ':'')+titles[c.id]+' ('+c.unit+')',
-                note:isQha?sources.file:unitName+' · '+sources.file,curves,vlines:[{value:t}],
+                note:isQha?sources.file:unitName+' · '+sources.file,vlines:[{value:t}],
+                curves:curves.map(line=>({...line,xUnit:'K',unit:c.unit})),
                 hint:tr('点击曲线或拖动温度条，查看最近的实际采样点。','Click the curve or move the slider to inspect the nearest measured sample.')};
             plot.set(model);
             const exports=[{label:tr('主文件全部列','All primary columns'),filename:'phonopy-thermal',make:()=>thermalDat(sets.slice(0,1))}];

@@ -4,6 +4,56 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 0.1.1 · 2026-12-29
+
+### English
+
+#### New features
+
+1. Make a figure from a table or a calculation
+   - Paste a table, fix a highlighted cell or open a CP2K, VASP or LAMMPS analysis table. Choose columns, split temperature and pressure across two Y axes and adjust the frame, grid, markers and legend directly on the preview.
+2. Measure a range of a curve
+   - Read individual samples, compare two points or drag over an X interval. Inspect a linear fit and its residuals, measure a peak or valley at half height, or integrate against a chosen baseline. Export the selected analysis as DAT or SVG.
+3. Reuse plots and check their sources
+   - Undo changes, reopen an editable plot package and review clipped samples and error bars in a figure layout. Send CP2K projected densities and LAMMPS pressure checks to Plot studio with their units.
+4. Expand periodic structures in the ML potential workbench
+   - Choose repeats along a, b and c. Review the atom count and cell lengths before applying the same repeats to all input frames. Imported velocities and fixed flags follow their atoms.
+
+#### Fixes
+
+1. Keep separate runs and energy references distinct
+   - Time resets in CP2K trajectories now start a new segment even across a missing time. Changes to band records, projections or vacuum potential sources invalidate stale results. Narrow spectral windows and signed areas retain small contributions.
+2. Keep figures faithful to the data
+   - Returning sweeps, isolated points, repeated column names and missing values remain distinguishable. A change of X column no longer discards temporarily hidden Y selections. Plot units and original sample links survive more editing and export paths.
+3. Report what was actually saved
+   - Export feedback distinguishes a download request from a confirmed write, cancellation or failure. A delayed response cannot mark a newer draft as saved.
+4. Clarify the 2.x migration steps
+   - On 0.1.0, open Settings → About → Check for updates. Installed 2.11.0 users must first run the 0.1.0 installer manually. For portable 2.x, keep the old directory and extract the new ZIP into an empty folder. Back up your data and quit before switching.
+
+### 简体中文
+
+#### 新增功能
+
+1. 从数据表或计算结果绘制科研图
+   - 可粘贴表格、定位并修正错误单元格，也可直接打开 CP2K、VASP 或 LAMMPS 分析表。选择数据列后，可把温度和压力分别放在左右 Y 轴，点击预览图调整画框、网格、数据点和图例。
+2. 在曲线上选区测量
+   - 可读取原始采样点、比较两点差值，或沿 X 轴拖选区间。查看线性趋势与残差，测量峰或谷的半高宽，选择基线进行积分，并将当前分析导出为 DAT 或 SVG。
+3. 复用图表并核对来源
+   - 支持撤销、重做、重开可编辑图包，以及在科研组图中检查被裁掉的点和误差棒。CP2K 投影态密度与 LAMMPS 压力核对结果可带单位进入科研绘图。
+4. 在通用势工作台设置结构超胞
+   - 沿 a、b、c 轴设置重复倍数，确认原子数和晶胞边长后统一应用到所有输入帧。导入的速度与固定标记随原子复制。
+
+#### 问题修复
+
+1. 区分不同运行段和能量参考
+   - CP2K 轨迹即使中间缺少时间，也能识别后续时间回退。更改能带记录、投影或真空势来源会使旧结果失效。改进窄能窗和正负面积的数值计算，保留微弱贡献。
+2. 保留图中的数据关系
+   - 区分回扫、孤立点、重名列和缺测值。更换 X 列后保留暂时隐藏的 Y 列选择，修复部分编辑与导出操作中丢失单位或原始采样点关联的问题。
+3. 准确反馈导出结果
+   - 分别提示已请求下载、已确认写入、取消或失败。较早操作的迟到回执不会把新修改的草稿标为已保存。
+4. 澄清 2.x 旧版的迁移步骤
+   - 0.1.0 用户可在「设置 → 关于 → 检查更新」升级。2.11.0 安装版需先手动运行 0.1.0 安装程序。2.x 便携版保留原目录，将新版 ZIP 解压到新的空目录。切换前请备份数据并完全退出。
+
 ## 0.1.0 · 2026-12-28
 
 ### English

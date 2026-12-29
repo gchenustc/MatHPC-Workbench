@@ -5,7 +5,7 @@ import {fail} from './spectra-core.mjs';
 export function spectraFigure(model){
     const groups=new Map();
     for(const c of model.curves){
-        const key=c.band?JSON.stringify([c.origin,c.label,c.color,c.dash,!!c.radii]):c;
+        const key=c.band?JSON.stringify([c.origin,c.label,c.color,c.dash,!!c.radii,c.xUnit||'',c.unit||'',c.energyReference]):c;
         if(!groups.has(key))groups.set(key,[]);
         groups.get(key).push(c);
     }
@@ -24,7 +24,9 @@ export function spectraFigure(model){
             if(radii)radii.set(c.radii,i);
             i+=c.x.length;
         }
-        return {label:first.label,color:first.color,markers:first.markers,dash:first.dash,x,y,gaps,radii};
+        return {label:first.label,color:first.color,markers:first.markers,dash:first.dash,x,y,gaps,radii,
+            ...(first.energyReference?{energyReference:first.energyReference}:{}),
+            ...(first.xUnit?{xUnit:first.xUnit}:{}),...(first.unit?{unit:first.unit}:{})};
     });
     const {xLabel,yLabel,title,note,xTicks,vlines,hlines,xlim,ylim}=model;
     return {kind:'materials',xLabel,yLabel,title,note,curves,axisAnnotations:{xTicks,vlines,hlines},

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inputEngines,inputSource,inputFrame,startSettings,generateInput,inputFields,fullSettings,
-    lammpsTypeHints} from '../web/structure/input-start.mjs';
+    inputRequiresStructure,inputSourceDetail,lammpsTypeHints} from '../web/structure/input-start.mjs';
 import {buildLammpsControls} from '../web/structure/lammps-project.mjs';
 import {buildVaspControls,buildVaspProject} from '../web/structure/vasp-project.mjs';
 import {buildCp2kControls} from '../web/structure/cp2k-builder.mjs';
@@ -14,6 +14,35 @@ const Si=inputFrame(inputSource('POSCAR',cells+'Direct\n'+one),1);
 const build=(engine,settings,selected)=>generateInput(engine,{...startSettings(engine),...settings},selected);
 const files=result=>Object.fromEntries(result.files.map(f=>[f.name,f.text]));
 const zh=(a,b)=>a,en=(a,b)=>b;
+test('the quick preview and control-only generation agree on structure requirements',()=>{
+    for(const [engine,option,required] of [
+        ['cp2k',{run:'MD'},true],['cp2k',{run:'GEO_OPT'},true],['cp2k',{run:'CELL_OPT'},true],
+        ['cp2k',{run:'ENERGY'},false],['cp2k',{run:'ENERGY_FORCE'},false],
+        ['vasp',{job:'nvt'},false],['lammps',{job:'npt',masses:'28.085'},false]
+    ]){
+        const values={...startSettings(engine),...option};
+        assert.equal(inputRequiresStructure(engine,values),required);
+        if(required)assert.throws(()=>generateInput(engine,values,null),e=>/选择结构/.test(e.zh)&&/Select a structure/.test(e.en));
+        else assert.ok(generateInput(engine,values,null).files.length);
+        assert.ok(generateInput(engine,values,Si).files.length);
+    }
+});
+test('structure recovery explains bad files in both languages and keeps the parser location',()=>{
+    for(const [name,body,cn,us] of [
+        ['bad.xyz','not xyz',/第 1 行的原子数/,/atom count at line 1/],
+        ['bad.xyz','1\ncomment\nSi n 0 1\n',/第 3 行的原子坐标/,/coordinates at line 3/],
+        ['bad.xyz','2\ncomment\nSi 0 0 1\n',/第 1 行.*2 行原子坐标/,/line 1.*2 rows/],
+        ['bad.cif','hello',/数据块/,/data_ block/],['bad.pdb','hello',/坐标记录/,/coordinate records/],
+        ['POSCAR',cells+'Direct\n0 0 0\n',/第 2 个原子/,/atom position 2 of 2/]
+    ]){
+        assert.throws(()=>inputFrame(inputSource(name,body),1),e=>{
+            assert.match(inputSourceDetail(e.message,zh),cn);
+            assert.match(inputSourceDetail(e.message,en),us);
+            return true;
+        },name);
+    }
+    assert.equal(inputSourceDetail('Specific failure',zh),'Specific failure');
+});
 test('CP2K quick motion tasks expose relevant controls and preserve explicit values',()=>{
     const draft={...startSettings('cp2k'),run:'MD'};
     assert.throws(()=>build('cp2k',draft),e=>/选择结构/.test(e.zh));

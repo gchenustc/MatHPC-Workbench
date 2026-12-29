@@ -196,7 +196,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         if (!scfRows.length) return;
         const keys=scfMetric.value==='changes' ? [['delta','电子能量变化'],['eigenDelta','本征值能量变化']] : [['energy','电子能量']];
         return {kind:'vasp-scf-'+active.step,title:'第 '+active.step+' 步电子迭代',xLabel:'SCF 迭代',yLabel:'eV',
-            curves:keys.map(([key,label],i)=>({label,color:plotColors[i],x:scfRows.map(row=>row.iteration),y:scfRows.map(row=>row[key])}))};
+            curves:keys.map(([key,label],i)=>({label,color:plotColors[i],xUnit:'iteration',unit:'eV',
+                x:scfRows.map(row=>row.iteration),y:scfRows.map(row=>row[key])}))};
     },saveChart);
     const previous=button('上一页',()=>void populateAtoms(detailPage-1));
     const next=button('下一页',()=>void populateAtoms(detailPage+1));
@@ -396,6 +397,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         return {boardFrame,title:Groups[group][0],kind:'vasp-'+group,xLabel:axis.label,yLabel:curves[0].unit,
             note:'运行段 '+activeRun+' · '+path.split('/').at(-1)+(axis.time ? ' · POTIM '+axis.dt+' fs/step' : ''),
             curves:curves.map(curve=>({label:curve.label,color:curve.color,x,gaps,y:visibleRows.map(curve.value),
+                xUnit:axis.time?axis.unit:'step',unit:curve.unit,
                 ...(curve.pointsOnly ? {pointsOnly:true,hollow:true} : {})}))};
     }
     function snapshot(includePosition=true) {

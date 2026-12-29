@@ -5,6 +5,7 @@ import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
 import {analysisBasename,xrdRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
 import {researchUI} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {isAngstrom} from './periodic-distance.mjs';
 
 const hkl=indices=>'('+indices.join(' ')+')';
@@ -72,7 +73,7 @@ function graph(doc,node,result,overlay,selected,tr) {
 }
 
 export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveChart,sourceName,frameInfo}) {
-    const {tr,win}=researchUI(doc);
+    const ui=researchUI(doc),{tr,win}=ui;
     const panel=el('details','swb-powder-xrd');
     panel.dataset.rdtVerbatim='';
     const titleText=()=>tr('粉末 XRD 对比','Powder XRD comparison');
@@ -94,6 +95,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     const clear=local(button('',()=>{if (result) previous=null;resetExperiment();render();}),'移除实验谱','Remove trace');
     clear.dataset.action='remove-xrd';
     const status=el('p','swb-measure'),note=el('p','swb-hint'),assumptions=el('details','swb-advanced-controls');
+    const tableSave=tableSaveFeedback(ui,note);
     status.setAttribute('role','status');status.dataset.role='xrd-status';
     const example=el('pre','swb-hint','2theta [deg],intensity\n43.32,250\n50.45,110');
     example.dataset.role='xrd-example';
@@ -145,8 +147,8 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     const prev=local(button('',()=>{page--;renderTable();}),'上一页','Prev');
     const next=local(button('',()=>{page++;renderTable();}),'下一页','Next');
     const pageText=el('span','swb-hint'),pages=bar(prev,pageText,next);
-    const exportPeaks=local(button('',()=>write('peaks')),'导出峰表 TSV','Export peaks TSV');
-    const exportProfile=local(button('',()=>write('profile')),'导出曲线 TSV','Export traces TSV');
+    const exportPeaks=local(button('',()=>write('peaks')),'导出峰表 DAT','Export peaks DAT');
+    const exportProfile=local(button('',()=>write('profile')),'导出曲线 DAT','Export traces DAT');
     exportPeaks.dataset.action='export-xrd';exportProfile.dataset.action='export-xrd-profile';
     const actions=bar(run,exportPeaks,exportProfile);
     actions.classList.add('swb-analysis-commands');
@@ -170,8 +172,8 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     const recipes=mountAnalysisPresets(doc,'xrd',{currentUnit:()=>isAngstrom(frame()) ? 'angstrom' : '',
         capture:()=>({fields:captureFields(fields),lengthUnit:'angstrom'}),
         restore:value=>{applyFields(fields,value.fields);reset();}});
-    const comparison=hint('蓝色为模拟谱，橙色为实验谱。图中两条曲线各自归一到 100，不代表物相含量。曲线 TSV 保留实验谱原始角度和强度，不重采样。',
-        'Blue: simulated. Orange: measured. Each plotted trace peaks at 100. Compare relative intensities, not phase fractions. The trace TSV keeps raw experimental angles and intensities without resampling.');
+    const comparison=hint('蓝色为模拟谱，橙色为实验谱。图中两条曲线各自归一到 100，不代表物相含量。曲线 DAT 保留实验谱原始角度和强度，不重采样。',
+        'Blue: simulated. Orange: measured. Each plotted trace peaks at 100. Compare relative intensities, not phase fractions. The trace DAT keeps raw experimental angles and intensities without resampling.');
     comparison.dataset.role='xrd-comparison';
     results.append(receipt,plot,comparison,figure,local(el('strong','swb-xrd-heading'),'衍射峰与晶面指数','Peaks and Miller indices'),
         detail,holder,pages,note);
@@ -194,7 +196,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     const available=active=>isAngstrom(active) && active.cell && active.atoms?.length &&
         [0,1,2].every(i=>active.pbc?.[i]===true && (!active.pbcKnown ? !active.lammps : active.pbcKnown[i]===true));
     function resetExperiment() {
-        token++;reading=false;experimentName='';experiment=[];overlay=[];file.value='';fileIssue='';note.textContent='';
+        token++;reading=false;experimentName='';experiment=[];overlay=[];file.value='';fileIssue='';tableSave.reset();
     }
     function renderTable() {
         const {peaks}=result;
@@ -279,7 +281,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     }
     function reset() {
         remember();
-        result=record=undefined;selected=page=0;issue='';note.textContent='';
+        result=record=undefined;selected=page=0;issue='';tableSave.reset();
         plot.replaceChildren();body.replaceChildren();detail.textContent='';render();
     }
     function update() {
@@ -304,7 +306,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     async function load() {
         const chosen=file.files?.[0], id=++token;
         if (chosen && overlay.length) remember();
-        experimentName='';experiment=[];overlay=[];fileIssue='';note.textContent='';reading=!!chosen;render();
+        experimentName='';experiment=[];overlay=[];fileIssue='';tableSave.reset();reading=!!chosen;render();
         if (!chosen) return;
         try {
             if (chosen.size>XRD_FILE_LIMIT) throw Error(tr('实验谱文件超过 2 MiB。','File exceeds 2 MiB.'));
@@ -318,18 +320,17 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
         } finally {if (!disposed && token===id) {reading=false;render();}}
     }
     async function write(kind) {
-        const model=result, version=token;
+        const model=result;
         if (!model || disposed || !save || saving || source!==frame()) return;
         saving=true;render();
         try {
-            const info=kind==='peaks' ? {normalization:'integrated peak weights, max=100'} :
-                {normalization:'simulated max=100 in range; experimental raw, original grid'};
-            const bytes=new TextEncoder().encode(withAnalysisNote(xrdData(model,kind,experiment),analysisNote(record,info)));
-            const saved=await save('powder-xrd-'+kind+'.tsv',bytes);
-            if (!disposed && model===result && token===version) note.textContent=saved?.cancelled || saved===false ?
-                tr('已取消保存。','Export cancelled.') : tr('已导出 TSV。','TSV saved.');
-        } catch (err) {if (!disposed && model===result && token===version) note.textContent=err.message;}
-        finally {saving=false;if (!disposed) render();}
+            await tableSave.write(()=>{
+                const info=kind==='peaks' ? {normalization:'integrated peak weights, max=100'} :
+                    {normalization:'simulated max=100 in range; experimental raw, original grid'};
+                const bytes=new TextEncoder().encode(withAnalysisNote(xrdData(model,kind,experiment),analysisNote(record,info)));
+                return save('powder-xrd-'+kind+'.tsv',bytes);
+            });
+        } finally {saving=false;if (!disposed) render();}
     }
     plot.addEventListener('click',event=>{
         if (!result?.peaks.length) return;
@@ -339,6 +340,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
         select(result.peaks.reduce((best,p,i)=>Math.abs(p.twoTheta-angle)<Math.abs(result.peaks[best].twoTheta-angle)?i:best,0));
     });
     function translate() {
+        tableSave.refresh();
         for (const refresh of labels) refresh();
         recipes.refreshRecipeLanguage?.();
         figure.refreshFigureLanguage?.();
@@ -350,5 +352,5 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     panel.addEventListener('toggle',update);
     win.addEventListener('rdt-language-change',translate);
     results.hidden=true;clear.disabled=true;
-    return {panel,update,dispose(){disposed=true;token++;stack.dispose();win.removeEventListener('rdt-language-change',translate);}};
+    return {panel,update,dispose(){disposed=true;token++;tableSave.reset();stack.dispose();win.removeEventListener('rdt-language-change',translate);}};
 }

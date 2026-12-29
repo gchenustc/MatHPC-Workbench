@@ -347,7 +347,8 @@ export function showPhonons(doc,api,initial,direct){
         if(onlyDos){
             const r=unitScale*phononFactor[u];
             const curves=dos.curves.flatMap((y,i)=>columns.value==='all'||Number(columns.value)===i?
-                [{x:dos.x.map(x=>x*r),y:y.map(v=>v/r),label:dos.curves.length===1?'DOS':dos.labels?.[i]||'#'+(i+1),color:seriesColor(i)}]:[]);
+                [{x:dos.x.map(x=>x*r),y:y.map(v=>v/r),xUnit:u,unit:'1/'+u,
+                    label:dos.curves.length===1?'DOS':dos.labels?.[i]||'#'+(i+1),color:seriesColor(i)}]:[]);
             const vlines=[{value:0}];
             if(data)vlines.push({value:data.qs[qi].modes[mi].frequency*scale*phononFactor[u],color:'#dd553c'});
             plot.set({title:dosName,xLabel:tr('频率','Frequency')+' ('+u+')',yLabel:'DOS (1/'+u+')',curves,vlines,

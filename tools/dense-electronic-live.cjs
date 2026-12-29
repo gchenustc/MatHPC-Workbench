@@ -86,4 +86,33 @@ module.exports=async({cdp,f,wait,clickText,assert,sid,root,electronicFiles})=>{
  assert.match(await exported(),/energy_reference_eV=-1\.25; source=\/fixture\/scf\/OUTCAR · 第 6 行/);
  assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
  console.log('PASS: damaged final OUTCAR Fermi record blocks alignment; raw, manual and repaired DAT provenance verified');
+
+ // Change language with an active DOSCAR and an unsaved integration interval.
+ // Check the actual SVG as well as labels, without initiating a second read.
+ await clickText('.electronic summary','DOS 区间积分');
+ await eset('积分区间名称','A · 窗口');await eset('积分起点 (eV)',0);await eset('积分终点 (eV)',.002);
+ const switchLanguage=async lang=>{
+  const before=await cdp.eval(preview);
+  await cdp.eval('rdtLocale.setLanguage('+q(lang)+')');
+  await wait('localized SVG '+lang,preview+'!=='+q(before)+' && document.querySelector(".electronic-preview").naturalWidth>0');
+ };
+ const svgText=()=>cdp.eval('plots.get('+preview+').text()');
+ const reads=()=>f.calls.filter(c=>c.action==='structureChunk').length,initialReads=reads();
+ await switchLanguage('en');
+ assert.equal(await cdp.eval(efield('Integration start (eV)')+'?.value'),'0');
+ assert.equal(await cdp.eval(efield('Integration end (eV)')+'?.value'),'0.002');
+ assert.equal(await cdp.eval(efield('Integration range name')+'?.value'),'A · 窗口');
+ assert.equal(await cdp.eval(efield('DOS type')+'?.querySelector("option[value=integral]").textContent'),'Integrated DOS');
+ assert.match(await svgText(),/States \/ eV \/ cell/);
+ await eset('DOS type','integral');
+ await wait('integrated curve heading','document.querySelector(".electronic-dos-curve summary").innerText.includes("Integrated DOS")');
+ assert.match(await svgText(),/>Integrated DOS</);
+ assert.match(await svgText(),/States \/ cell/);
+ await switchLanguage('zh-CN');
+ assert.equal(await cdp.eval(efield('DOS 类型')+'.value'),'integral');
+ assert.equal(await cdp.eval(efield('积分区间名称')+'.value'),'A · 窗口');
+ assert.match(await svgText(),/>积分 DOS</);
+ assert.equal(reads(),initialReads);
+ assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+ console.log('PASS localized DOS and integrated DOS in controls and SVG, preserved interval and source');
 };

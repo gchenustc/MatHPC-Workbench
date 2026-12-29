@@ -69,18 +69,20 @@ function stamp(f){
 function attachSidecar(frame,text,unit){
   if(hasFrameVelocities(frame))fail('结构本身已带速度，请勿重复指定。','This structure already contains velocities.');
   if(!Number.isFinite(velocityScale(unit)))fail('请声明配对速度文件的单位。','Specify the companion velocity unit.');
-  const src=parseStructure(text,'xyz'),[step,time]=stamp(frame);
-  let matches=0,vel;
+  // Title can override the raw ExtXYZ header. Remember the schema of each
+  // frame, including when plain XYZ and ExtXYZ occur in the same trajectory.
+  const schemas=[];
+  const src=parseStructure(text,'xyz',{onXyzHeader:attrs=>schemas.push(attrs.has('properties'))});
+  const [step,time]=stamp(frame);
+  let matches=0,vel,selected;
   for(let k=0;k<src.count;k++){
     const candidate=src.getFrame(k),[i,t]=stamp(candidate);
     if(step!==i||time!==t||step==null&&time==null&&src.count!==1)continue;
-    vel=candidate;matches++;
+    vel=candidate;selected=k;matches++;
   }
   if(matches!==1)fail('速度文件中找不到唯一对应的步号和时间。','A unique matching step and time are required in the velocity file.');
   if(vel.atoms.length!==frame.atoms.length||vel.atoms.some((a,i)=>a.element!==frame.atoms[i].element))
     fail('速度和结构的原子数或元素顺序不一致。','Atom count or element order differs in the velocity file.');
-  if(frame.explicitIds&&vel.explicitIds&&vel.atoms.some((a,i)=>a.id!==frame.atoms[i].id))
-    fail('速度和结构的原子 ID 顺序不一致。','Velocity and structure atom IDs are in different orders.');
   if(vel.unreadVelocity)
     fail('配对文件的速度列或单位未能读取。','Could not read the companion velocity columns or their units.');
   // A plain velocity XYZ stores vectors in x y z. A labelled ExtXYZ
@@ -88,10 +90,23 @@ function attachSidecar(frame,text,unit){
   const columns=hasFrameVelocities(vel);
   if(!columns&&vel.atoms.some(a=>a.force!=null))
     fail('配对文件含力列但没有速度列。','The companion has forces but no velocity column.');
+  if(!columns&&schemas[selected])
+    fail('扩展 XYZ 的坐标列不能当作速度。请提供 velocity:R:3 和 velocity_units，或仅使用坐标。',
+      'ExtXYZ positions cannot be used as velocities. Supply velocity:R:3 and velocity_units or use positions only.');
   const declarations=[...String(vel.title??'').matchAll(/(?:^|[\s,])(?:velocity[_ ]?)?units?\s*[:=]\s*["']?([^"'\s,]*)/ig)];
   if(columns&&velocityScale(vel.velocityUnit)!==velocityScale(unit)||
       declarations.some(m=>(!columns||/velocity/i.test(m[0]))&&velocityScale(m[1])!==velocityScale(unit)))
     fail('配对速度单位与文件声明冲突。','The declared velocity unit disagrees with the selected unit.');
+  if(frame.explicitIds&&vel.explicitIds){
+    if(vel.atoms.some((a,i)=>a.id!==frame.atoms[i].id))
+      fail('速度和结构的原子 ID 顺序不一致。','Velocity and structure atom IDs are in different orders.');
+  }else if(frame.explicitIds||vel.explicitIds){
+    // Without IDs, the other file can only identify atoms by 1-based row.
+    const identified=frame.explicitIds?frame:vel;
+    if(identified.atoms.some((a,i)=>a.id!==i+1))
+      fail('只有一份文件带原子 ID，编号需按行从 1 连续排列。请为两份文件提供相同顺序的 ID，或仅使用坐标。',
+        'Only one file has atom IDs. These must follow row numbers from 1. Supply matching IDs in both files or use positions only.');
+  }
   return {...frame,velocityUnit:unit,velocityUnitSource:'companion',velocitySource:'XYZ · '+unit,
     atoms:frame.atoms.map((a,i)=>({...a,velocity:columns?vel.atoms[i].velocity:vel.atoms[i].position}))};
 }

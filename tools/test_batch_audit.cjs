@@ -60,7 +60,12 @@ test('native picker and real preload: sender-bound read-only auditing, one query
         }}});
     const electron={contextBridge:{exposeInMainWorld:(_,obj)=>{api=obj;}},
         ipcRenderer:{invoke:(name,...args)=>handlers.get(name)({sender},...args)}};
-    vm.runInNewContext(source('preload.js'),{require:key=>{assert.equal(key,'electron');return electron;}});
+    const preload=protocol=>vm.runInNewContext(source('preload.js'),{location:{protocol},require:key=>{
+        assert.equal(key,'electron');return electron;
+    }});
+    preload('about:');
+    assert.equal(api,undefined,'blank windows have no desktop bridge');
+    preload('http:');
     assert.equal((await api.auditStructureBatchFile(record)).status,'unverified');
     assert.equal((await api.beginStructureBatch([name],{audit:true})).directory,dir);
     assert.ok((await api.writeStructureBatchFile({name,text:'unexpected'})).error);

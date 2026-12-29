@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {posix as path} from 'node:path';
-import {batchArchive} from '../web/structure/batch.mjs';
+import {batchArchive,streamBatch} from '../web/structure/batch.mjs';
+import {hasSavedPath,saveReceipt} from '../web/structure/save-receipt.mjs';
+import {trackStructureJob,listStructureJobs} from '../web/structure/task-ledger.mjs';
 import {buildLammpsProject} from '../web/structure/lammps-project.mjs';
 import {buildVaspProject,potcarInfo} from '../web/structure/vasp-project.mjs';
 import {readScienceFile} from '../web/structure/science-file.mjs';
@@ -47,6 +49,49 @@ function deferred(){
     const promise=new Promise(resolve=>{release=resolve;});
     return {promise,release};
 }
+
+test('batch requests keep packed names separate from disk receipts and task completion',async()=>{
+    const native={},outcomes=[],session={server:'local:demo',path:'scan.xyz'};
+    const context={structureSession:session,window:{rdtNative:native},TextEncoder,
+        load:async url=>{
+            if(url==='/structure/batch.mjs')return {batchArchive,streamBatch};
+            if(url==='/structure/save-receipt.mjs')return {saveReceipt};
+            throw Error(url);
+        },
+        downloadStructureBlob:(path,blob)=>{assert.ok(blob.size>0);return {path,downloadRequested:true};}};
+    const run=runInNewContext(block('async function saveStructureBatch(','function trackStructureTask(')
+        .replace(/\bimport\(/g,'load(')+'\nsaveStructureBatch',context);
+    const entries=[{name:'one.xyz'},{name:'two.xyz'}],names=entries.map(e=>e.name);
+    const batch=()=>run(session,{entries,destination:'local',stem:'scan',read:async()=> '1\n\nHe 0 0 0\n',
+        signal:new AbortController().signal,onOutcome:item=>outcomes.push(item)});
+    const rows=new Map(),win={crypto,setInterval,clearInterval,dispatchEvent(){},localStorage:{
+        get length(){return rows.size;},key:i=>[...rows.keys()][i],getItem:k=>rows.get(k),setItem:(k,v)=>rows.set(k,v)}};
+    const request=await trackStructureJob(win,session,'batch',batch);
+    assert.equal(request.downloadRequested,true);
+    assert.deepEqual(Array.from(request.written),[]);
+    assert.deepEqual(Array.from(request.packed),names);
+    assert.equal(listStructureJobs(win)[0].status,'download');
+    assert.deepEqual(outcomes,[]);
+    native.saveStructureBatch=async()=>null;
+    await assert.rejects(batch(),/未确认写入/);
+    native.saveStructureBatch=async()=>({canceled:true,path:'obsolete'});
+    assert.equal((await batch()).cancelled,true);
+    native.saveStructureBatch=async()=>({path:'folder',count:1});
+    await assert.rejects(batch(),/未确认写入/);
+    assert.deepEqual(outcomes,[]);
+    native.saveStructureBatch=async()=>({path:'folder',count:2});
+    assert.deepEqual(Array.from((await batch()).written),names);
+    assert.deepEqual(outcomes.map(item=>item.status),['written','written']);
+    outcomes.length=0;
+    native.beginStructureBatch=async()=>({directory:'folder',conflicts:[]});
+    native.writeStructureBatchFile=async({name})=>name===names[0]?null:{path:'folder',count:1};
+    native.endStructureBatch=async()=>{};
+    const written=await batch();
+    assert.deepEqual(written.written,[names[1]]);
+    assert.deepEqual(written.failed.map(item=>item.name),[names[0]]);
+    assert.deepEqual(outcomes.map(item=>item.status),['failed','written']);
+});
+
 function fixture(){
     const rpcCalls=[],saves=[],structureSaves=[],nebEditors=[];
     const app={replaceChildren(...nodes){this.nodes=nodes;}};
@@ -68,6 +113,7 @@ function fixture(){
                 }};
             }
             if(url==='/structure/workbench.mjs')return {mountWorkbench:mockMount};
+            if(url==='/structure/save-receipt.mjs')return {hasSavedPath};
             if(url==='/structure/vasp-neb-builder-view.mjs')return {showVaspNeb:(_,options)=>nebEditors.push(options)};
             throw Error('Unexpected module: '+url);
         },
@@ -128,6 +174,26 @@ test('a new structure only accepts an explicitly picked file as a comparison sou
     f.context.structureSession.abort.abort();
     await assert.rejects(source.openComparisonFile(new File([''], 'test.xyz')),{name:'AbortError'});
     assert.deepEqual(f.rpcCalls,[]);
+});
+
+test('generated structures keep the unsaved warning until the current frame has a confirmed file',async()=>{
+    const f=fixture();assert.equal(await f.open(),true);
+    const session=f.context.structureSession,frame=session.unmount.currentFrame();
+    const save=geometry=>f.mounted.onExport({destination:'local',text:'frame',extension:'.vasp'},geometry);
+    const path='fixture.vasp';
+    for(const reply of [{path,downloadRequested:true},{path,ok:false},{path,canceled:true},{path,cancelled:true},
+        {path,saved:false},{path,error:'denied'},{path:' '},null,false,{ok:true}]){
+        f.context.saveStructureFile=async()=>reply;
+        assert.equal(await save(frame),reply);
+        assert.equal(f.renderer.hasUnsavedGeneratedStructure(),true,JSON.stringify(reply));
+        assert.equal(f.renderer.confirmGeneratedStructureExit(),false);
+    }
+    f.context.saveStructureFile=async()=>({path});
+    await save(structuredClone(frame));
+    assert.equal(f.renderer.hasUnsavedGeneratedStructure(),true,'a different revision does not count');
+    await save(frame);
+    assert.equal(f.renderer.hasUnsavedGeneratedStructure(),false);
+    assert.equal(f.renderer.confirmGeneratedStructureExit(),true);
 });
 
 test('new editor exposes only guarded project ZIP writers; saving ZIP leaves the same unsaved draft',async()=>{

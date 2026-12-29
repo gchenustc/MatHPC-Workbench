@@ -1159,6 +1159,9 @@ export function cp2kInitialSource(model,{readVelocities=false}={}) {
   }};
 }
 function cp2kTime(frame) {
+  // A preserved title can refer to an earlier calculation. Use the same
+  // explicit frame clock as trajectoryClock before consulting CP2K metadata.
+  if (Number.isFinite(frame.timeFs)) return frame.timeFs;
   if (Number.isFinite(frame.time)) return frame.time;
   const match=/^\s*i\s*=\s*\d+\s*,\s*time\s*=\s*([^,]+)/i.exec(frame.title ?? '');
   return num(match?.[1].trim());

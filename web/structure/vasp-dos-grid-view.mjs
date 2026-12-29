@@ -87,7 +87,7 @@ export function windowReportDat(rows) {
     return lines.join('\n')+'\n';
 }
 
-export function mountDosGrid({el,button,tr,saveData,notice}) {
+export function mountDosGrid({el,button,tr,dat}) {
     const panel=el('details','electronic-card electronic-dos-grid');
     panel.hidden=true;panel.open=true;
     const title=el('summary'),body=el('div','output-check-panel');
@@ -105,26 +105,17 @@ export function mountDosGrid({el,button,tr,saveData,notice}) {
     ];
     const help=panel.ownerDocument.defaultView.rdtReading?.details('',()=>tr('DOS 覆盖与积分','DOS coverage and integration'),method);
     const note=help?null:el('p','output-check-note');
-    let rows=[],pending=false,saving=false;
-    function exportButton(name,format,saved) {
-        const control=button('',async()=>{
-            if (control.disabled) return;
-            saving=true;updateSave();
-            try {
-                const result=await saveData(name,format(rows));
-                notice(result?.cancelled ? tr('已取消保存。','Save cancelled.') : saved());
-            } catch (error) {notice(error.message);}
-            finally {saving=false;updateSave();}
-        });
+    let rows=[],pending=false;
+    function exportButton(name,format) {
+        const control=dat.action('',name,()=>format(rows),()=>!pending && rows.some(row=>row.report));
         control.dataset.rs=name+'-save';
         return control;
     }
-    const save=exportButton('dos-grid',reportDat,()=>tr('DOS 网格报告已保存。','DOS grid report saved.'));
-    const saveWindow=exportButton('dos-window',windowReportDat,()=>tr('DOS 积分对照已保存。','DOS comparison saved.'));
-    function updateSave(){save.disabled=saveWindow.disabled=saving || pending || !rows.some(row=>row.report);}
+    const save=exportButton('dos-grid',reportDat);
+    const saveWindow=exportButton('dos-window',windowReportDat);
     header.append(caption);
     if(help)header.append(help);
-    header.append(save,saveWindow);body.append(header,cards);
+    header.append(save,saveWindow);body.append(header,dat.note,cards);
     if(note)body.append(note);
     panel.append(title,body);
 
@@ -260,7 +251,7 @@ export function mountDosGrid({el,button,tr,saveData,notice}) {
     }
 
     function invalidate() {
-        rows=[];cards.replaceChildren();panel.hidden=true;updateSave();
+        rows=[];cards.replaceChildren();panel.hidden=true;dat.sync();
     }
     function render(state) {
         if (!state.selectionCurrent) {invalidate();return;}
@@ -287,8 +278,8 @@ export function mountDosGrid({el,button,tr,saveData,notice}) {
             }
             return article;
         }));
-        panel.hidden=false;updateSave();
+        panel.hidden=false;dat.sync();
         focus?.focus({preventScroll:true});
     }
-    return {panel,render,invalidate,setPending(value){pending=value;updateSave();}};
+    return {panel,render,invalidate,setPending(value){pending=value;dat.sync();}};
 }

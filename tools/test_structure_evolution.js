@@ -169,6 +169,39 @@ test('MD correlation agrees with direct sums. Moving and block means use observe
     assert.equal(linear.candidate,undefined);assert.equal(linear.trend.slope,4);
     assert.equal(mdStatistics({x,y:x.map(()=>1)}).reason,'constant');
 });
+test('diagnostic curves keep finite nonconstant ranges and distinct tick labels near a large offset',async()=>{
+    const {plotBounds}=await import('../web/structure/evolution-chart.mjs');
+    const {ticks}=await import('../web/structure/science-plot.mjs');
+    for(const [low,high] of [[1e12,1e12+1/8192],[-1e12,-1e12+7/8192],[0,1e-14],[800,800+1e-10]]){
+        assert.deepEqual(plotBounds([[NaN,low],[high]]),[low,high]);
+        const axis=ticks(low,high);
+        assert.ok(axis.length>=2);
+        assert.equal(new Set(axis.map(t=>t.label)).size,axis.length);
+        assert.ok(axis.every((t,i)=>t.value>=low&&t.value<=high&&(!i||t.value>axis[i-1].value)));
+    }
+    for(const n of [0,1e12,-1e12]){
+        const [a,b]=plotBounds([[n,n]]);
+        assert.ok(a<n&&b>n);
+    }
+    assert.deepEqual(plotBounds([[NaN]]),[0,1]);
+    assert.deepEqual(ticks(-2,2,4).map(t=>t.label),['-2','-1','0','1','2']);
+});
+test('large observable baselines preserve sample SD, block SEM, fitted values and correlation',async()=>{
+    const {mdStatistics}=await stats;
+    const {statisticsDat}=await import('../web/structure/md-study.mjs');
+    const x=Array.from({length:8},(_,i)=>i),d=1/8192;
+    for(const origin of [1e12,-1e12,1e12+d]){
+        const r=mdStatistics({x,y:x.map(i=>origin+i%2*d)},{block:1});
+        assert.ok(Math.abs(r.sd/d-Math.sqrt(2/7))<1e-12);
+        assert.ok(Math.abs(r.sem/d-Math.sqrt(1/28))<1e-12);
+        assert.ok(Math.abs(r.acf[1]+.875)<1e-12);
+        const blocks=mdStatistics({x,y:[0,1,0,0,1,0,1,1].map(i=>origin+i*d)},{block:2});
+        assert.ok(Math.abs(blocks.sem/d-Math.sqrt(1/24))<1e-12);
+        const y=x.map(i=>origin+i*d),linear=mdStatistics({x,y});
+        const dat=statisticsDat({series:{label:'E',y},axis:{basis:'file',unit:'fs',x},result:linear,view:'raw',source:'fixture'});
+        assert.deepEqual(dat.trim().split('\n').filter(line=>!line.startsWith('#')).map(line=>Number(line.split('\t')[4])),y);
+    }
+});
 test('equilibration suggestions reject drift and guard short, uneven and discontinuous intervals',async()=>{
     const {mdStatistics}=await stats;
     const x=Array.from({length:720},(_,i)=>i*2);
@@ -182,10 +215,28 @@ test('equilibration suggestions reject drift and guard short, uneven and discont
     assert.throws(()=>mdStatistics({x,y},{block:361}),/分块/);
     y[478]=NaN;
     const missing=mdStatistics({x,y});
-    assert.equal(missing.missing,1);assert.equal(missing.reason,'irregular');assert.equal(missing.acf,undefined);
+    assert.equal(missing.missing,1);assert.equal(missing.reason,'gap');assert.equal(missing.acf,undefined);
+    assert.equal(missing.dt,undefined);assert.equal(missing.interruptions,1);
     const sparse=mdStatistics({x,y:y.map((v,i)=>i%2?v:NaN)});
     assert.equal(sparse.dt,4);assert.equal(sparse.missing,360);
     x[23]=x[22];assert.throws(()=>mdStatistics({x,y}),/回退/);
+});
+test('a large clock origin cannot flatten an exact linear trend or hide irregular sampling',async()=>{
+    const {mdStatistics}=await stats;
+    for(const origin of [0,-1e12,1e12]){
+        const x=Array.from({length:10},(_,i)=>origin+i/8192);
+        const y=x.map(t=>1+2*(t-origin));
+        const r=mdStatistics({x,y});
+        assert.equal(r.trend.slope,2);
+        assert.equal(r.change,y.at(-1)-y[0]);
+        assert.equal(r.dt,1/8192);
+        const uneven=[0,1,2,3,10,11,12,13,14,15].map(i=>origin+i/2048);
+        const skipped=mdStatistics({x:uneven,y});
+        assert.equal(skipped.reason,'irregular');assert.equal(skipped.dt,undefined);
+        assert.equal(skipped.acf,undefined);assert.equal(skipped.candidate,undefined);
+    }
+    const x=Array.from({length:10},(_,i)=>1e12+i/10);
+    assert.ok(Math.abs(mdStatistics({x,y:x.map((_,i)=>i%3)}).dt-.1)<1e-12);
 });
 
 const thermo=import('../web/structure/evolution-thermo.mjs');

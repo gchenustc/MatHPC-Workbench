@@ -61,8 +61,12 @@ module.exports=async ctx=>{
         await press('phase-run');await seen('.sc-fit');
         assert.match(await exec(()=>document.querySelector('.sc-fit').innerText),/260 GPa/);
         await fit('.sc-phase');await settle();await screenshot('phase-eos-zh','.sc-phase',true);
-        await field('phase-view','ev');await settle();
-        await press('phase-studio');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
+        for(const [mode,xUnit,unit] of [['h','GPa','eV/atom'],['v','GPa','Å³/atom'],['delta','GPa','meV/atom'],['ev','Å³/atom','eV/atom']]){
+            await field('phase-view',mode);await settle();
+            await press('phase-studio');await seen('.rs-studio img');
+            await require('./check-plot-units.cjs')(ctx,xUnit,unit);
+            await press('close','.rs-studio');await no('.rs-studio');
+        }
         await press('close','.sc-phase');await no('.sc-phase');await press('close','.rs-cases');await no('.rs-cases');
         await lang('en');await click('.local-controls .case-summary-open');await seen('.rs-cases[open]');await press('phases');
         await seen('[data-rs=phase-text]');await field('phase-text','B 10 24 -12 4');await press('phase-use');

@@ -1,4 +1,5 @@
 import {inputEnergy} from './input-energy.mjs';
+import {inputSaveError,inputSaveMessage} from './save-receipt.mjs';
 import {revealSetting} from './input-settings.mjs';
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {vaspDefaults,vaspJobs,vaspVersions,vaspFeatureJobs,vaspMeshShiftJobs,vaspNativeMeshJobs,vaspWeightedJobs,vaspFixedSpinJobs,vaspNativeMeshFrame,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
@@ -1083,10 +1084,11 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         if(!project || busy || saving || typeof api?.archive!=='function')return;
         const current=project;
         saving=save.disabled=form.inert=true;
+        setNote(status,tr('正在保存…','Saving…'));
         try{
             const reply=await api.archive((baseName||'structure')+'-vasp-'+(current.workflow?.kind||job.value)+'.zip',current.files,'vasp');
-            if(!signal.aborted)setNote(status,reply?.cancelled?tr('已取消。','Cancelled.'):tr('已保存本机 ZIP。运行前请补齐所需文件。','Local ZIP saved. Supply the required files before running.'));
-        }catch(e){if(!signal.aborted)setNote(status,text(e.message),true);}
+            if(!signal.aborted&&project)setNote(status,inputSaveMessage(reply,tr,{zip:true,vasp:true,changed:current!==project}));
+        }catch(e){if(!signal.aborted&&project)setNote(status,text(inputSaveError(e,tr)),true);}
         finally{saving=form.inert=false;save.disabled=!project||busy;}
     }
     for(const node of [...Object.values(nodes),...mesh,...mag,path,add])

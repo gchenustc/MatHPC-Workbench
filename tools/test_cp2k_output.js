@@ -71,6 +71,30 @@ const pdbFrame=(step,time,value,cell=5,lineEnd='\n')=>[
     pdbAtom,'END',''
 ].join(lineEnd);
 
+test('CP2K XYZ positions and forces retain the last observed clock across untimed samples',async()=>{
+    const [{parseCp2k,createCp2kIndexer,readCp2kAtoms}]=await modules;
+    const frame=([step,time])=>'1\r\ni = '+step+', '+(time==null?'':'time = '+time+', ')+'E = -1\r\nH '+step+' 2 3\r\n';
+    const samples=[[5,2.5],[10],[15],[20,1],[25,2],[1],[2,.5],[3,.5],[4,0],[5],[6,0]];
+    const text=samples.map(frame).join('');
+    for(const format of ['trajectory','force-xyz']){
+        const source=input(text);
+        const full=await parseCp2k({...source,format});
+        assert.deepEqual(full.runs.map(r=>r.rows.map(v=>v.step)),[[5,10,15],[20,25],[1,2,3],[4,5,6]]);
+        const rows=full.runs.flatMap(r=>r.rows);
+        assert.deepEqual(rows.map(v=>v.time),samples.map(s=>s[1]));
+        const index=createCp2kIndexer({format});
+        const boundary=text.indexOf('H 20');
+        const partial=await index.scan(input(text.slice(0,boundary)));
+        assert.deepEqual(partial.runs.map(r=>r.rows.length),[3]);
+        assert.deepEqual(await index.scan(source),full);
+        for(const [i,row] of rows.entries()){
+            if(format==='trajectory')assert.equal(row.trajectoryIndex,i);
+            const ref=row.trajectoryRef??row.refs.force;
+            assert.deepEqual((await readCp2kAtoms(source.read,ref,1))[0].vector,[samples[i][0],2,3]);
+        }
+    }
+});
+
 test('CP2K PDB matches sparse real step, time and energy without treating model number as an MD step',async()=>{
     const [{parseCp2k,readCp2kGeometry},{cp2kView}]=await modules;
     const pdb=input(pdbFrame(1,'.500',-3)+pdbFrame(3,'1.500',-2,7));

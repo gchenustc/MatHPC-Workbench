@@ -1,5 +1,6 @@
 'use strict';
-module.exports=async({assert,cdp,exec,wait,field,press,fit,lang,no})=>{
+module.exports=async ctx=>{
+    const {assert,cdp,exec,wait,field,press,fit,lang,no}=ctx;
     await lang('en');
     // Hand-checkable synthetic peaks. Colors follow source position, not species.
     await cdp.eval(`(async()=>{
@@ -82,7 +83,19 @@ module.exports=async({assert,cdp,exec,wait,field,press,fit,lang,no})=>{
     assert.deepEqual(weighted.ticks,['G','K','X']);assert.deepEqual(weighted.radii,[1.333,6.667]);
     assert.deepEqual(weighted.lines,['#443322','#331122']);
     await closeStudio(false);
-    await exec(()=>restoreBoardUrls());
+    await exec(async()=>{
+        const {showFigureStudio}=await import('/structure/figure-studio.mjs');
+        showFigureStudio(document,{title:'Partial sampling',curves:[
+            {label:'Signal',x:[0,1,2,3],y:[1,2,3,4]},
+            {label:'Events',x:[0,1,2,3],y:[NaN,1,NaN,2],lineStyle:'none',pointStride:2}
+        ]},async()=>{throw Error('No export intended');});
+    });
+    await press('board','.rs-studio');await ready();
+    await wait('board warns when stride hides one series','document.querySelector("[data-rs=board-preflight]")?.textContent.includes("skip all in-range points in 1 scatter series")');
+    await closeStudio(false);
+    console.log('PASS board preflight identifies scatter rows missed by the selected marker interval');
+    try{await require('./board-ranges-live.cjs')(ctx);}
+    finally{await exec(()=>restoreBoardUrls());}
     console.log('PASS Plot studio to layout, three-panel peak/swatch identity, SVG reopen and scatter annotation fidelity');
 
     await cdp.eval(`(async()=>{
@@ -92,7 +105,11 @@ module.exports=async({assert,cdp,exec,wait,field,press,fit,lang,no})=>{
         const open=(labels,title)=>openBoard(document,document.body,{
             data:{title,xLabel:'Time (ps)',yLabel:'Signal (a.u.)',curves:labels.map((n,i)=>series(n,i?'#674011':'#116622'))},
             config:{xmax:1.5}
-        },async data=>{window.boardSaved.push(data);return {};});
+        },async data=>{
+            window.boardSaved.push(data);
+            if(window.deferBoard)return new Promise(done=>{window.finishBoard=done;});
+            return {path:'synthetic.svg'};
+        });
         window.openBoardFixture=open;
         open(['A trace','B trace'],'First panel');
     })()`);
@@ -104,8 +121,9 @@ module.exports=async({assert,cdp,exec,wait,field,press,fit,lang,no})=>{
     await exec(()=>openBoardFixture(['B trace','A trace'],'Second panel'));
     await wait('two panels','!!document.querySelector(".sc-board [data-rs=board-panel-1]")');
     await field('board-legend-order','shared','.sc-board');
+    await ready();
     await fit('.sc-board',[[1360,850,1],[390,640,2]]);
-    await exec(()=>{window.confirm=message=>{window.boardAnswers.push(message);return false;};});
+    await exec(()=>{window.beforeBoardConfirm=window.confirm;window.confirm=message=>{window.boardAnswers.push(message);return false;};});
     await press('board-export','.sc-board');
     assert.equal(await cdp.eval('window.boardSaved.length'),0);
     assert.match(await cdp.eval('window.boardAnswers[0]'),/outside the displayed limits/);
@@ -115,5 +133,31 @@ module.exports=async({assert,cdp,exec,wait,field,press,fit,lang,no})=>{
     const sections=await cdp.eval(`(()=>window.boardSaved[0].text.split(/<svg xmlns=/).slice(2)
         .map(p=>[...p.matchAll(/>([AB] trace)<\\/text>/g)].map(x=>x[1])))()`);
     assert.deepEqual(sections,[['A trace','B trace'],['A trace','B trace']]);
+    const readStatus=()=>exec(()=>document.querySelector('[data-rs=board-status]').textContent);
+    assert.match(await readStatus(),/exported/);
+    await exec(()=>{window.confirm=()=>false;});
+    await press('board-export','.sc-board');
+    assert.equal(await cdp.eval('window.boardSaved.length'),1);
+    assert.match(await readStatus(),/cancelled/);
+    await exec(()=>{window.confirm=()=>true;window.deferBoard=true;});
+    for(const [receipt,pattern] of [[false,/cancelled/],[{downloadRequested:true,path:'layout.svg'},/browser/],[{error:'test write failed'},/write failed/]]){
+        await press('board-export','.sc-board');
+        await wait('pending board export','!!window.finishBoard');
+        assert.ok(await exec(()=>['board-format','board-save','board-export'].every(id=>document.querySelector('[data-rs='+id+']').disabled)));
+        assert.equal(await readStatus(),'');
+        await exec(receipt=>{window.finishBoard(receipt);delete window.finishBoard;},receipt);
+        await ready();assert.match(await readStatus(),pattern);
+    }
+    await press('board-export','.sc-board');
+    await wait('pending board close','!!window.finishBoard');
+    await exec(()=>{window.oldBoardNote=document.querySelector('[data-rs=board-status]');window.confirm=window.beforeBoardConfirm;});
+    await press('close','.sc-board');await no('.sc-board');
+    assert.equal(await exec(async()=>{
+        window.finishBoard({path:'old.svg'});await new Promise(done=>setTimeout(done,0));
+        const note=window.oldBoardNote.textContent;
+        delete window.finishBoard;delete window.deferBoard;delete window.oldBoardNote;delete window.beforeBoardConfirm;
+        return note;
+    }),'');
+    console.log('PASS figure layout declined confirmation, delayed success, error, cancellation, download and close');
     console.log('PASS figure board shared ordering, local draft, narrow preview, visible clipping and explicit export');
 };

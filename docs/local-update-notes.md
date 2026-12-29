@@ -4,9 +4,9 @@
 
 ## 先看改动，再决定是否安装
 
-**首次安装**　直接下载 0.1.0。已有 2.x 的用户请按[安装类型手动切换](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)。本次从 0.1.0 重新编号，旧版的「检查更新」可能仍显示已是最新版。
+**首次安装**　直接下载 0.1.1。已使用 0.1.0 时，在「设置 → 关于 → 检查更新」升级。2.x 用户请按[安装类型手动切换](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)。
 
-安装版 2.11.0 可手动运行 0.1.0 Setup，使用原安装位置。便携版保留原目录并[手动迁移](https://gchenustc.github.io/MatHPC-Workbench/#zh/portable-262-to-010)。切换前请先备份并完全退出程序。下列步骤适用于后续的 0.x 更新。
+安装版 2.11.0 需先手动运行 [0.1.0 Setup](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)，沿用原安装位置，再升级到 0.1.1。便携版保留原目录并[手动迁移](https://gchenustc.github.io/MatHPC-Workbench/#zh/portable-262-to-011)。切换前请先备份并完全退出程序。下列步骤适用于后续的 0.x 更新。
 
 1. 在 Windows 桌面版打开「设置 → 关于 → 软件更新」，检查当前版本，点「检查更新」。也可开启启动时检查，每天最多一次。检查只获取发布信息，不下载程序包，也不会替你安装。检查过久时可点「取消等待」；这只停止等待本次结果，不保证网络请求已结束。
 2. 有新版时，阅读「更新内容」下方对应标签的说明。这里显示发布者撰写的原文，不自动翻译，正文中的网址和命令不能点击执行。说明缺失或末尾显示省略号时，点「查看发布页」核对完整内容。打开发布页不等于同意更新。
@@ -67,9 +67,9 @@
 
 ### Read the changes before installing
 
-**New installation?** Download 0.1.0 directly. If you use 2.x, [switch manually by edition](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade). Version numbering restarts at 0.1.0, so an older app may report that it is up to date.
+**New installation?** Download 0.1.1 directly. On 0.1.0, use **Settings → About → Check for updates**. If you use 2.x, [switch manually by edition](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade).
 
-For an installed 2.11.0 copy, run 0.1.0 Setup in the same location. For a portable copy, keep the original folder and [migrate manually](https://gchenustc.github.io/MatHPC-Workbench/#en/portable-262-to-010). Back up your data and quit first. The steps below apply to subsequent 0.x updates.
+For an installed 2.11.0 copy, manually run [0.1.0 Setup](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) in the same location first. Then update to 0.1.1. For a portable copy, keep the original folder and [migrate manually](https://gchenustc.github.io/MatHPC-Workbench/#en/portable-262-to-011). Back up your data and quit first. The steps below apply to subsequent 0.x updates.
 
 1. In the Windows desktop app, open **Settings → About → Software updates**, check your current version and select **Check for updates**. Optional startup checks run at most once per day. A check fetches release information only. It does not download or install a package. **Stop waiting** dismisses a slow check without guaranteeing that the network request has ended.
 2. If a newer version is available, read **Release notes** for that tag. The app shows the original text without translating it. URLs and commands in the notes are not interactive. If notes are missing or end in an ellipsis, select **View release** for the full page. Opening it does not authorize an update.

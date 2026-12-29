@@ -1,7 +1,10 @@
 import {researchUI,setNote,prettyNumber as fmt} from './research-ui.mjs';
-import {blankBoard,draftBoard,plotPanel,composeBoard,gridCount,boardGrids,nearestSample,suggestInset} from './figure-board.mjs';
-import {plotFonts} from './publication-plot.mjs';
-import {makeFigure} from './analysis-figure.mjs';
+import {blankBoard,draftBoard,plotPanel,composeBoard,gridCount,boardGrids,nearestSample,suggestInset,boardRangeEdits,panelMarker} from './figure-board.mjs';
+import {clippingButton} from './plot-clipping.mjs';
+import {reviewSeriesUnits} from './plot-ordinate-controls.mjs';
+import {compactColumn} from './plot-column-labels.mjs';
+import {plotFonts,withinPlot} from './publication-plot.mjs';
+import {figureSaveReceipt,makeFigure} from './analysis-figure.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {findBonds} from './visual/bonds.mjs';
 
@@ -27,7 +30,8 @@ function frameShot(doc,host,{frame,label,angstrom=true}){
     }finally{view?.dispose();canvas.remove();}
 }
 export function openBoard(doc,parent,source,save){
-    const {win,el,ref,btn,select,input,field,row,tr,text,dialog}=researchUI(doc);
+    const ui=researchUI(doc);
+    const {win,el,ref,btn,select,input,field,row,tr,text,dialog}=ui;
     const {panel,actions,main,signal}=dialog('sc-board',tr('科研组图','Figure layout'),
         {label:tr('组图操作','Layout tips'),sections:[
             {label:tr('取点和定位','Samples and insets'),text:tr('单击曲线选点，拖动插图调整位置。','Click a curve to pick a sample. Drag insets to reposition them.')},
@@ -43,8 +47,21 @@ export function openBoard(doc,parent,source,save){
         markerSize:tr('散点大小与数据行数不一致。','Marker sizes must match the number of samples.'),
         space:tr('子图过小，请增加尺寸或缩小字号。','Enlarge the panel or reduce the type size.'),
         ticks:tr('刻度重叠，请增大宽度或调整原图刻度。','Ticks overlap. Widen panels or change tick spacing in Plot Studio.'),
-        xLabel:tr('共享 X 范围需要相同且非空的轴标题和单位。','Shared X limits require identical, nonempty labels and units.'),
-        yLabel:tr('共享 Y 范围需要相同且非空的轴标题和单位。','Shared Y limits require identical, nonempty labels and units.'),
+        pathTicks:tr('X 轴标签重叠。请加宽子图、减小字号，或在原图「X 轴比例与格式」中改用数字刻度。','X labels overlap. Widen panels, reduce the font or choose Use numbers under X scale and format in Plot Studio.'),
+        xLabel:tr('共用 X 需要相同且非空的横轴标题。','Share X requires matching, nonempty X titles.'),
+        xUnit:tr('共用 X 轴时，各子图的横坐标单位需一致。','Match X units before sharing the horizontal axis.'),
+        yLabel:tr('共用 Y 需要相同且非空的左轴标题。','Share Y requires matching, nonempty left Y titles.'),
+        ySides:tr('共用 Y 要求各子图都启用相同的左轴和右轴。','Share Y requires the same active left and right axes in every panel.'),
+        yUnit:tr('共用 Y 的同一侧不能混用不同单位。','A shared Y side cannot mix different units.'),
+        rLabel:tr('共用右轴需要相同且非空的右轴标题。','Shared right axes require matching, nonempty right Y titles.'),
+        rUnit:tr('共用右轴不能混用不同单位。','A shared right axis cannot mix different units.'),
+        rScale:tr('请先统一各图的右轴比例和方向，或关闭共用 Y。','Match right-axis scales and directions or turn off Share Y.'),
+        xScale:tr('请先统一各图的 X 轴比例和方向，或关闭共用 X。','Match X scales and directions or turn off Share X.'),
+        yScale:tr('请先统一各图的 Y 轴比例和方向，或关闭共用 Y。','Match Y scales and directions or turn off Share Y.'),
+        xPrecision:tr('请在原图增加 X 轴小数位数，或改用自动格式。','Increase X decimals or switch to Auto in Plot Studio.'),
+        yPrecision:tr('请在原图增加 Y 轴小数位数，或改用自动格式。','Increase Y decimals or switch to Auto in Plot Studio.'),
+        rPrecision:tr('请在原图增加右 Y 轴小数位数，或改用自动格式。','Increase right Y decimals or switch to Auto in Plot Studio.'),
+        logNoTicks:tr('对数范围内没有指定的主刻度，请在原图改用自动间隔。','No major ticks in the log range. Set the interval to Auto in Plot Studio.'),
         capacity:tr('子图数超出网格。请扩大网格或移除子图。','Choose a larger grid or remove a panel.'),
         dimensions:tr('单图边长至少 400 px，整图边长最多 5000 px，最多 1600 万像素。','Panel edges must be at least 400 px. The sheet is limited to 5000 px per side and 16 MP.'),
         sizes:tr('字号范围为 8 至 80。','Choose a type size from 8 to 80.'),
@@ -56,9 +73,14 @@ export function openBoard(doc,parent,source,save){
         point:tr('此点缺失或在轴范围外，请选择其他数据点。','Sample is missing or outside the axes. Pick another point.'),
         image:tr('结构缩略图无效或过大。','Invalid or oversized structure thumbnail.'),
         anchor:tr('位置需在 0–100%，大小需在 12–65%。','Use 0–100% for position and 12–65% for size.')
-    }[e?.message]||text(e?.message||''));
+    }[e?.reason==='pathTicks'?e.reason:e?.message]||text(e?.message||''))+
+        (Array.isArray(e?.units)&&e.units.length>1?' '+compactColumn(e.units.join(' / '),72):'');
+    const active=()=>panel.open&&panel.isConnected&&!signal.aborted;
+    status.setAttribute('role','status');
     const alert=e=>setNote(status,describe(e),true);
     const format=select('board-format',[['svg','SVG'],...(win.rdtNative?.saveAnalysisPdf?[['pdf','PDF']]:[]),['png','PNG']]);
+    format.setAttribute('aria-label',tr('组图导出格式','Layout export format'));
+    format.onchange=()=>setNote(status,'');
     const exportBtn=btn(tr('导出组图','Export figure'),'board-export',exportBoard);
     const store=btn(tr('保存本机草稿','Save local draft'),'board-save',()=>write(false),'plain');
     const erase=btn(tr('清除本机草稿','Erase local draft'),'board-erase',()=>write(true),'plain');
@@ -67,8 +89,12 @@ export function openBoard(doc,parent,source,save){
     const img=ref(el('img'),'board-image');img.alt=tr('组合图预览','Layout preview');img.draggable=false;
     const meta=note(''),tabs=el('div','fb-tabs');
     const checks=ref(el('div','rs-note'),'board-preflight');checks.setAttribute('role','status');checks.hidden=true;
-    view.append(img);stage.append(tabs,view,problem,checks,meta,status);main.append(stage,rail);
+    const undoFit=btn(tr('撤销范围调整','Undo fit'),'board-fit-undo',()=>changeRange(()=>ranges.undo()),'plain');
+    undoFit.hidden=true;
+    const footer=row(meta,undoFit);footer.classList.add('fb-meta');
+    view.append(img);stage.append(tabs,view,problem,checks,footer,status);main.append(stage,rail);
     let board=blankBoard(),index=0,revision,rendered,url,frozen=true,pending,arm=false,timer,version=0;
+    const ranges=boardRangeEdits(board);
     const readers=new WeakMap();
     const capture=()=>{
         if(source.view)return {panel:{kind:'structure',shot:snapshot(doc,source.view,source.label||'')}};
@@ -112,8 +138,8 @@ export function openBoard(doc,parent,source,save){
         row(field(tr('单图宽 px','Panel width'),controls.width),field(tr('单图高 px','Panel height'),controls.height)),
         row(field(tr('字体','Font'),controls.font),field(tr('字号','Size'),controls.size)),
         row(field(tr('图例','Legends'),controls.legend),field(tr('网格','Grid'),controls.grid),field(tr('注释','Notes'),controls.notes)),
-        field(tr('图例顺序','Legend order'),controls.legendOrder,tr('图例按相同名称排序，不改变曲线、颜色或数据。','Match legend order by name. Curves, colors and data stay unchanged.')),
-        note(tr('共享坐标需同轴名、同单位。','Shared axes need matching labels and units.')),
+        field(tr('图例顺序','Legend order'),controls.legendOrder,tr('按完整曲线名匹配顺序，图例短名不参与匹配。','Match by full series name. Legend aliases do not affect the order.')),
+        note(tr('共用轴须同名、同单位。未声明时请自行核对。','Shared axes need matching titles and units. Check undeclared units manually.')),
         row(field(tr('共用 X','Share X'),controls.shareX),field(tr('共用 Y','Share Y'),controls.shareY),field(tr('透明','Transparent'),controls.transparent)));
     const choose=select('board-curve',[]),point=num('point',1,1,1),values=ref(note(''),'board-values');
     const auto=btn(tr('读取对应结构','Read linked structure'),'board-auto',loadFrame);
@@ -130,43 +156,104 @@ export function openBoard(doc,parent,source,save){
     rail.append(slots,inset,grid,card(tr('本机草稿','Local draft'),note(tr('保存时写入数据、标签和快照。','Saves data, labels and snapshots.')),erase));
     function busy(on){
         frozen=on;rail.inert=on;tabs.inert=on;store.disabled=on||revision===undefined;erase.disabled=store.disabled;
+        checks.inert=on;undoFit.disabled=on||!rendered;
+        format.disabled=on;
         exportBtn.disabled=on||!save||!rendered;
+    }
+    function changeRange(edit){
+        if(frozen||!rendered||!active())return;
+        try{
+            const preview=edit();
+            if(!preview)return;
+            setNote(status,'');draw(preview);
+            (undoFit.hidden?tabs.querySelector('[aria-pressed=true]'):undoFit)?.focus({preventScroll:true});
+        }catch(e){alert(e);}
     }
     function showPreflight(items=[]) {
         checks.replaceChildren();
         checks.hidden=!items.length;
         if(!items.length)return;
-        const groups=new Map();
-        for(const {panel:idx,code,count} of items) {
+        const groups=new Map(),unitChecks=new Set();
+        for(const {panel:idx,code,count,axis,unit} of items) {
             const row=groups.get(idx)??[];
             groups.set(idx,row);
+            if(code==='unitMissing'||code==='xUnitMixed')unitChecks.add(idx);
             const help={
-                samples:()=>tr(count+' 个样本超出坐标范围',count+' samples outside the displayed limits'),
-                bars:()=>tr(count+' 个误差棒超出坐标范围',count+' error bars outside the displayed limits'),
+                unitMissing:()=>{
+                    const side=axis==='x'?'X':axis==='r'?tr('右 Y','right Y'):tr('左 Y','left Y');
+                    const known=compactColumn(unit,20);
+                    return tr('共用 '+side+' · '+count+' 条未声明单位，请核对 '+known,
+                        'Shared '+side+' · '+count+' series without units. Check against '+known);
+                },
+                xUnitMixed:()=>tr('X 轴混用 '+count+' 种单位，未换算',count+' X units on one scale without conversion'),
+                skippedMarkers:()=>tr(count+' 组散点的取点间隔跳过了范围内全部有效点',
+                    'Marker intervals skip all in-range points in '+count+' scatter series'),
+                samples:()=>tr(count+' 个样本超出坐标范围',count+(count===1?' sample':' samples')+' outside the displayed limits'),
+                bars:()=>tr(count+' 组误差棒超出坐标范围',count+(count===1?' clipped error set':' clipped error sets')),
+                referenceOutside:()=>tr(count+' 项参考标记在图外',count+(count===1?' reference':' references')+' outside the plot'),
+                referenceCut:()=>tr(count+' 个区间仅部分可见',count+(count===1?' band':' bands')+' partially visible'),
+                referenceShort:()=>tr(count+' 条参考标签缩略',count+(count===1?' reference label':' reference labels')+' shortened'),
+                referenceHidden:()=>tr(count+' 条参考标签空间不足',count+(count===1?' reference label':' reference labels')+' hidden for lack of space'),
                 title:()=>tr('标题缩略','title shortened'),
                 xLabel:()=>tr('X 轴标签缩略','X-axis label shortened'),
                 yLabel:()=>tr('Y 轴标签缩略','Y-axis label shortened'),
-                legend:()=>tr(count+' 条图例文字缩略',count+' legend entries shortened'),
+                rLabel:()=>tr('右 Y 轴标签缩略','Right Y label shortened'),
+                legendTitle:()=>tr('图例标题缩略','legend title shortened'),
+                legendDuplicate:()=>tr(count+' 条图例显示名称重复',count+' legend entries look identical'),
+                legend:()=>tr(count+' 条图例文字缩略',count+(count===1?' legend entry':' legend entries')+' shortened'),
                 note:()=>tr('注释缩略','note shortened')
             };
             if(help[code]) row.push(help[code]());
         }
         checks.append(el('strong','',tr('导出前检查','Export preflight')));
         const list=el('ul');
-        for(const [idx,row] of groups) list.append(el('li','',tr('子图 ','Panel ')+(idx+1)+': '+row.join('; ')));
+        const sheet=rendered;
+        for(const [idx,row] of groups){
+            const name=tr('子图 ','Panel ')+(panelMarker(settings.labels,idx)||idx+1);
+            const item=el('li');
+            const p=board.panels[idx],label=p.model?.title||p.shot?.label;
+            const heading=el('strong','',name+(label?' · '+label:''));
+            heading.title=heading.textContent;
+            item.append(heading,el('span','',row.join(tr('，',', '))));
+            if(unitChecks.has(idx)){
+                const trigger=btn(tr('核对单位','Review units'),'board-units-'+idx,()=>{
+                    if(!active()||frozen||rendered!==sheet)return;
+                    reviewSeriesUnits(ui,panel,trigger,{curves:p.model.curves,
+                        title:name+tr(' · 曲线单位',' · Series units'),
+                        hint:tr('只显示曲线声明的单位。请回原数据核对，或关闭对应轴的共用。数值未换算。',
+                            'Only declared units are shown. Check the source or uncheck the shared axis. Values are unchanged.')});
+                },'plain');
+                trigger.setAttribute('aria-haspopup','dialog');
+                trigger.setAttribute('aria-label',name+' · '+trigger.textContent);
+                item.append(trigger);
+            }
+            const summary=sheet.positions[idx].plot?.clipping;
+            if(summary){
+                const trigger=clippingButton(ui,panel,summary,axes=>changeRange(()=>ranges.fit(idx,axes)),{
+                    panelLabel:name,shared:ranges.sharedAxes(summary.axes),
+                    isCurrent:()=>active()&&!frozen&&rendered===sheet
+                });
+                trigger.dataset.rs='board-review-'+idx;
+                item.append(trigger);
+            }
+            list.append(item);
+        }
         checks.append(list);
     }
     function schedule(){
         win.clearTimeout(timer);rendered=undefined;exportBtn.disabled=true;
+        checks.inert=true;undoFit.disabled=true;
         setNote(status,'');timer=win.setTimeout(draw,100);
     }
-    function draw(){
+    function draw(preview){
         win.clearTimeout(timer);
         rendered=undefined;exportBtn.disabled=true;
+        undoFit.hidden=!ranges.canUndo();undoFit.disabled=true;
         if(url)URL.revokeObjectURL(url);url=undefined;img.hidden=true;meta.textContent='';showPreflight();
         try{
             if(!current()){setNote(problem,tr('添加一张图开始排版。','Add a panel to start.'));return;}
-            rendered=composeBoard(board,{preview:true});
+            rendered=preview??composeBoard(board,{preview:true});
+            checks.inert=frozen;undoFit.disabled=frozen;
             showPreflight(rendered.preflight);
             url=URL.createObjectURL(new Blob([rendered.svg],{type:'image/svg+xml;charset=utf-8'}));
             img.src=url;img.hidden=false;exportBtn.disabled=frozen||!save;
@@ -296,7 +383,7 @@ export function openBoard(doc,parent,source,save){
     };
     function checked(){
         const q=chosen(),plot=rendered?.positions[index]?.plot;
-        if(!plot||!Number.isFinite(q.x)||!Number.isFinite(q.y)||q.x<plot.xmin||q.x>plot.xmax||q.y<plot.ymin||q.y>plot.ymax)throw Error('point');
+        if(!plot||!withinPlot(plot,q.c,q.x,q.y))throw Error('point');
         if(current().insets.length>=8)throw Error('limit');
         return q;
     }
@@ -358,15 +445,28 @@ export function openBoard(doc,parent,source,save){
         }catch(e){alert(e);}finally{busy(false);}
     }
     async function exportBoard(){
+        if(frozen||!save||!rendered||!active())return;
+        setNote(status,'');
         busy(true);
         try{
             const {svg,width,height,preflight}=composeBoard(board);
-            if (preflight.some(({code})=>code==='samples'||code==='bars') && !win.confirm(tr('部分数值或误差棒超出当前坐标范围。保留此范围并导出？','Some samples or error bars are outside the displayed limits. Export with these limits?'))) return;
+            if (preflight.some(({code})=>code==='samples'||code==='bars') && !win.confirm(tr('部分数值或误差棒超出当前坐标范围。保留此范围并导出？','Some samples or error bars are outside the displayed limits. Export with these limits?'))){
+                if(active())setNote(status,tr('已取消组图导出。','Figure export cancelled.'));
+                return;
+            }
             const data=await makeFigure({renderSvg:()=>svg},{format:format.value,width,height},doc);
-            if(signal.aborted)return;
+            if(!active())return;
             const saved=await save({...data,kind:'figure-layout'});
-            setNote(status,saved===false||saved?.cancelled?tr('已取消。','Cancelled.'):tr('已导出组图。','Figure exported.'));
-        }catch(e){alert(e);}finally{busy(false);}
+            if(!active())return;
+            const messages={
+                cancelled:tr('已取消组图导出。','Figure export cancelled.'),
+                saved:tr('已导出组图。','Figure exported.'),
+                requested:tr('已提交组图导出请求。','Figure export requested.'),
+                download:tr('已请求下载，请在浏览器中确认。','Download requested. Check your browser.')
+            };
+            setNote(status,messages[figureSaveReceipt(saved,tr)]);
+        }catch(e){if(active())alert(e);}
+        finally{if(active())busy(false);}
     }
     signal.addEventListener('abort',()=>{cancelMove();win.clearTimeout(timer);if(url)URL.revokeObjectURL(url);});
     panel.showModal();busy(true);apply();

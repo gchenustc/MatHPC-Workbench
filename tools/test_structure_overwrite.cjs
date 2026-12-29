@@ -83,7 +83,7 @@ function fixture(t,lang='zh-CN') {
                 return handlers.get(channel)({},...args);
             }}
         };
-        vm.runInNewContext(read('preload.js'),{require:name=>{assert.equal(name,'electron');return electron;}});
+        vm.runInNewContext(read('preload.js'),{location:{protocol:'http:'},require:name=>{assert.equal(name,'electron');return electron;}});
     };
     state.restart();
     state.restore=(...args)=>native.restoreStructurePrevious(...args);

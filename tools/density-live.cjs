@@ -43,11 +43,18 @@ module.exports=async function density(ctx){
     const [plus,minus,net]=await exec(()=>[...document.querySelectorAll('.density-stats strong')].map(n=>parseFloat(n.textContent)));
     assert.ok(plus>0 && minus<0 && Math.abs(net)<1e-9);
     await fit(dlg);await screenshot('charge-zh',dlg,true);
+    const receipts=require('./analysis-table-receipts.cjs');
+    await receipts(ctx,'.density-report',selector('dat'),{native:true});
+    await receipts(ctx,'.density-report',selector('cube'),{native:true,format:'cube'});
+    await receipts(ctx,'.cube-field-content','[data-density=slice-dat]',{native:true});
+    await receipts(ctx,'.cube-field-content',selector('slice-png'),{native:true,format:'png'});
     await set('axis','1');await tap('dat');
     await wait('saved profile data','window.fixture.saves.at(-1)?.text.includes("cumulative_electrons")');
     assert.match(await exec(()=>window.fixture.saves.at(-1).text),/constant-b/);
     await tap('cube');await wait('saved difference cube','window.fixture.saves.at(-1)?.text.includes("density difference")');
-    await tap('plot');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
+    await tap('plot');await seen('.rs-studio img');
+    await require('./check-plot-units.cjs')(ctx,'Å','Å⁻³');
+    await press('close','.rs-studio');await no('.rs-studio');
     await click('.density-difference summary');
     await set('b','charge.cube');assert.ok(await exec(()=>document.querySelector('.density-report').hidden));
     await set('confirm',true);await tap('calculate');assert.match(await text(),/CUBE 文件的密度单位/);
@@ -66,6 +73,7 @@ module.exports=async function density(ctx){
     await fit(dlg);await lang('en');
     await wait('English field label','document.querySelector(".density-view").innerText.includes("Net integral")');
     await screenshot('charge-en',dlg,true);
+    await receipts(ctx,'.density-report',selector('dat'),{native:true,en:true,reset:()=>tap('original')});
     await exec(()=>document.querySelector('.density-view').close());await no(dlg);await settle();
     assert.equal(f.calls.slice(start).filter(c=>/upload|submit/.test(c.action)).length,0);
     console.log('PASS CHGCAR & CUBE, signed differences and exports, grid and unit checks, workbench navigation and EN/ZH');

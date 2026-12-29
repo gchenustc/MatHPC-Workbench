@@ -153,10 +153,12 @@ export function assessPoints(rows,{method='measured',quantity='sigma0'}={}){
 
 export function phaseChart(result,view){
     const curves=[];
+    const xUnit=view==='ev'?'Å³/atom':'GPa';
+    const unit={ev:'eV/atom',h:'eV/atom',delta:'meV/atom',v:'Å³/atom'}[view];
     result.keys.forEach((name,j)=>{
         const model=result.models.get(name),rows=result.grouped.get(name).slice().sort((a,b)=>a.v-b.v);
         const add=(items,y,kind,x='p')=>{
-            const series={label:name,key:name,x:items.map(r=>r[x]),y:items.map(y),kind,index:j};
+            const series={label:name,key:name,x:items.map(r=>r[x]),y:items.map(y),xUnit,unit,kind,index:j};
             curves.push(series);
         };
         if(view==='ev'){

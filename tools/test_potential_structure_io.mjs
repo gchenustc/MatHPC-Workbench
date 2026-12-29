@@ -77,6 +77,35 @@ test('a CP2K velocity sidecar requires the same time, step, elemental order and 
   assert.throws(()=>pair(one(1),'bohr/au_t'),/冲突/);
   assert.throws(()=>read('run-vel-1.xyz',one(0)),/坐标/);
 });
+test('a companion with IDs on only one side must follow the generated one-based row IDs',()=>{
+  const xyz=(ids,velocity=false)=>{
+    const props=ids?'Properties=species:S:1:pos:R:3:id:I:1'+(velocity?':velocity:R:3 velocity_units="Angstrom/fs"':''):'';
+    return '2\n'+props+'\n'+[0,1].map(i=>{
+      const x=velocity?(i+1)*10:i;
+      return 'Si '+(ids?i:x)+' 0 0'+(ids?' '+ids[i]+(velocity?' '+x+' 0 0':''):'')+'\n';
+    }).join('');
+  };
+  const pair=(a,b,ignore=false)=>read('run-pos.xyz',xyz(a),{sidecar:xyz(b,true),sideUnit:'angstrom/fs',ignore});
+  for(const ids of [[2,1],[0,1],[7,13]]){
+    for(const args of [[ids,null],[null,ids]]){
+      assert.throws(()=>pair(...args),e=>/ID/.test(e.message)&&/ID/.test(e.english));
+      assert.ok(pair(...args,true).atoms.every(a=>!a.velocity));
+    }
+  }
+  for(const args of [[null,null],[[1,2],null],[null,[1,2]],[[13,7],[13,7]]]){
+    assert.deepEqual(pair(...args).atoms.map(a=>a.velocity[0]),[10,20]);
+  }
+  assert.throws(()=>pair([7,13],[13,7]),/ID/);
+  assert.throws(()=>pair(null,[1,1]),/Duplicate atom ID/);
+});
+test('an ExtXYZ coordinate schema never supplies velocity vectors, even with an alternate Title or mixed frames',()=>{
+  const frame='2\ni = 3, time = 1.5\nSi 0 0 0\nSi 1 1 1\n';
+  const pos='2\nProperties=species:S:1:pos:R:3 Title="base" step=3 time_fs=1.5\nSi 9 8 7\nSi 6 5 4\n';
+  const plain='2\ni = 4, time = 2\nSi .1 0 0\nSi 0 .2 0\n';
+  const pair=(sidecar,start=frame)=>read('run-pos.xyz',start,{sidecar,sideUnit:'angstrom/fs'});
+  for(const s of [pos,plain+pos,pos+plain])assert.throws(()=>pair(s),e=>/坐标列/.test(e.message)&&/velocity:R:3/.test(e.english));
+  assert.deepEqual(pair(pos+plain,plain).atoms[0].velocity,[.1,0,0]);
+});
 test('extended XYZ keeps velocities, time and identity, malformed, partial or unknown velocity units fail closed',()=>{
   const {name,text}=make('extxyz'),f=read(name,text);
   assert.equal(f.step,1);assert.equal(f.timeFs,.5);assert.equal(f.velocityUnit,'angstrom/fs');

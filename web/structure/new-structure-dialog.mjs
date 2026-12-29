@@ -1,6 +1,7 @@
 import {buildNewStructure,newStructureTemplate,exportNewStructure,convertNewStructureSites,
     newStructureCell,parseSiteNumber,newStructureSettings,NEW_STRUCTURE_GROUPS,MAX_NEW_SITES} from './new-structure.mjs';
 import {mountViewport} from './visual/viewport.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {elementSymbol,elementStyle} from './visual/elements.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {codEditorModel} from './cod-import.mjs';
@@ -384,8 +385,8 @@ export function openNewStructure({doc=document,save,open,browseCod=false,useForI
                 }
             } else {
                 const response=await save(name,new TextEncoder().encode(savedText));
-                if (!disposed && current===model) message.textContent=response?.cancelled || response===false ?
-                    tr('已取消保存。','Save cancelled.') : tr('已保存 ','Saved ')+name;
+                if (!disposed && current===model) message.textContent=fileSaveMessage(response,tr,{
+                    cancelled:tr('已取消保存。','Save cancelled.')});
             }
         } catch (error) {
             if (!disposed && current===model) message.textContent=error.message;

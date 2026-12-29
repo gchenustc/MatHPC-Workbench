@@ -54,10 +54,12 @@ export function binsPanel(ctx,{selectBond,publish,data,labelType}){
     }
     function histogram(slice){
         const k=view.value;
-        const yLabel=view.selectedOptions[0].textContent+({mean:' (eV)',anti:' (%)',n:''})[k];
+        const unit={mean:'eV',anti:'%',n:'1'}[k];
+        const yLabel=view.selectedOptions[0].textContent+(k==='n'?'':' ('+unit+')');
         const series=aligned?['A','B']:['all'];
         const curves=series.map((name,i)=>{
-            const c={label:aligned?name:yLabel,color:['#2472e9','#dc7320'][i],x:[],y:[],buckets:[],pointsOnly:true};
+            // Tick labels describe the buckets. The actual samples are their indices on this page.
+            const c={label:aligned?name:yLabel,color:['#2472e9','#dc7320'][i],x:[],y:[],xUnit:'index',unit,buckets:[],pointsOnly:true};
             for(const [j,r] of slice.entries()){
                 const b=aligned?r[name]:r;
                 if(!Number.isFinite(b?.[k]))continue;

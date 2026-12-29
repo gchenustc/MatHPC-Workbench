@@ -105,7 +105,7 @@ function validWindow(window) {
         window.range.length===2 && window.range.every(Number.isFinite) && window.range[1]>window.range[0];
 }
 
-export function mountDosIntegral({el,button,field,saveData,notice}) {
+export function mountDosIntegral({el,button,field,dat}) {
     const view=el('details','electronic-card electronic-integrals'), body=el('div','electronic-edge-content');
     const ranges=el('div','electronic-integral-ranges'),status=el('p','vout-caption');
     let model,rows=[],windows=[];
@@ -121,25 +121,20 @@ export function mountDosIntegral({el,button,field,saveData,notice}) {
         if (previous<0 && windows.length>=12) {status.textContent='最多保存 12 个区间。';return;}
         if (previous>=0) windows[previous]={name:label,range};else windows.push({name:label,range});
         status.textContent=previous>=0 ? '已更新 '+label+'。' : '已保存 '+label+'。';
-        name.value=lo.value=hi.value='';draw();
+        name.value=lo.value=hi.value='';dat.edited();draw();
     });
     form.append(field('积分区间名称',name),field('积分起点 (eV)',lo),field('积分终点 (eV)',hi),add);
-    const save=button('导出 DOS 积分 DAT',async()=>{
-        if (save.disabled || !model) return;
-        try {
-            const result=await saveData('dos-integral',dosIntegralDat(model,rows));
-            notice(result?.cancelled ? '已取消保存。' : 'DOS 积分表已保存。');
-        } catch(error) {notice(error.message);}
-    });
+    const save=dat.action('导出 DOS 积分 DAT','dos-integral',()=>dosIntegralDat(model,rows),
+        ()=>!!model && rows.some(row=>Number.isFinite(row.value)));
     view.append(el('summary','','DOS 区间积分'),el('p','vout-caption','可保存多个能量区间。空白上下限取图表范围，积分按原始 DOS 的符号计算。'),
-        form,status,ranges,body,save);
+        form,status,ranges,body,dat.note,save);
     function draw() {
         if (!view.open) return;
         rows=namedDosIntegrals(model,windows);
         ranges.replaceChildren(...windows.map(entry=>{
             const row=el('div','vout-actions'),label=el('strong','',entry.name+' · '+entry.range.map(fmt).join(' 至 ')+' eV');
             row.append(label,button('编辑',()=>{name.value=entry.name;[lo.value,hi.value]=entry.range;name.focus();}),
-                button('移除',()=>{windows=windows.filter(item=>item!==entry);draw();}));
+                button('移除',()=>{windows=windows.filter(item=>item!==entry);dat.edited();draw();}));
             return row;
         }));
         const table=el('table','electronic-edge-table'),head=el('thead'),header=el('tr'),data=el('tbody');
@@ -152,12 +147,12 @@ export function mountDosIntegral({el,button,field,saveData,notice}) {
                 String(sample.matched ?? '—')]) row.append(el('td','',value));
             data.append(row);
         }
-        table.append(head,data);body.replaceChildren(table);save.disabled=!rows.some(row=>Number.isFinite(row.value));
+        table.append(head,data);body.replaceChildren(table);dat.sync();
     }
     view.addEventListener('toggle',draw);
     return {view,setModel(next){
         model=next;view.hidden=!next?.dos.length;
-        rows=[];save.disabled=true;body.replaceChildren();status.textContent='';
+        rows=[];dat.sync();body.replaceChildren();status.textContent='';
         draw();
     },
         capture:()=>windows,restore(saved){windows=Array.isArray(saved) ? saved.filter(validWindow).slice(0,12) : [];draw();}};

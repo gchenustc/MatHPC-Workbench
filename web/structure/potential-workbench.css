@@ -483,3 +483,14 @@ dialog.rs-space.pw-checks {width:min(830px,96vw);height:auto;max-height:92dvh}
   .pw-method-dialog:has(.pw-next-actions) .rs-main {overflow:auto}
   .pw-method-dialog:has(.pw-next-actions) .pw-method-browser {min-height:210px}
 }
+
+/* Local supercell settings use the same controls as other task dialogs. */
+dialog.rs-space.pw.pw-supercell {width:min(480px,94vw);height:fit-content;max-height:90dvh}
+.pw.pw-supercell .rs-main {display:grid;gap:14px;align-content:start}
+.pw.pw-supercell .pw-cell-axes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pw.pw-supercell .pw-cell-axes input {min-width:0;width:100%}
+.pw.pw-supercell .pw-cell-axes input:disabled {opacity:.65}
+.pw.pw-supercell .pw-cell-summary {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
+.pw.pw-supercell .pw-cell-summary .pw-sub {width:100%}
+.pw.pw-supercell .pw-cell-warning {color:var(--orange);font-weight:600}
+.pw.pw-supercell .rs-main>.rs-row:last-child {justify-content:space-between}

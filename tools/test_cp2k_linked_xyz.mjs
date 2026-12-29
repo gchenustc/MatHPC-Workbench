@@ -43,6 +43,36 @@ test('only a linked CP2K XYZ resolves KIND names before recognizing a chemical s
   const calcium={cp2k:{...linked.cp2k,model:readCp2kInput(input('atoms.data','','Ca'))}};
   assert.equal(parseStructure(raw,'xyz',{reference:calcium}).getFrame(0).atoms[0].element,'Ca');
 });
+test('linked ExtXYZ matches variable cells by step and explicit fs, even with a stale CP2K title',async()=>{
+  const model=readCp2kInput(input().replace('&MOTION','&MOTION\n&MD\nENSEMBLE NPT_I\n&END MD'));
+  assert.equal(model.dynamicCell,true);
+  const cellVectors=[[4,0,0],[1,5,0],[0,0,6]],row={step:5,time:2,cellVectors};
+  const ref=cells=>prepareCp2kReference({model,expected:['C','O'],cells});
+  const reference={cp2k:{model,expected:['C','O']}};
+  const source=(metadata,header='step=5')=>'2\nProperties=species:S:1:pos:R:3 '+header+' '+metadata+'\nC 0 0 0\nO 1 1 1\n';
+  const old='title="i = 5, time = 9, E = -1"';
+  const text=source('time_fs=2 '+old)+source('time_fs=2')+source('time_fs=0 '+old)+source('time_fs=2 '+old,'');
+  for(const data of [parseStructure(text,'extxyz',{reference}),await stream(text,reference)]){
+    for(const i of [0,1,2,3]){
+      const frame=await data.getFrame(i),time=i===2?0:2,stamp={...row,time};
+      assert.equal(frame.timeFs,time);
+      if(i===3)assert.equal(frame.step,undefined);
+      else {
+        const match=decorateCp2kFrame(frame,ref([stamp]));
+        assert.deepEqual(match.cell,cellVectors);
+        assert.deepEqual(match.atoms[1].movable,[false,false,false]);
+        assert.ok(!match.warnings.some(w=>w.includes('变晶胞')));
+      }
+      for(const cells of [[{...row,time:9}],[{...stamp,step:6}],[stamp,stamp],...(i===3?[[stamp]]:[])]){
+        const miss=decorateCp2kFrame(frame,ref(cells));
+        assert.equal(miss.cell,null);
+        assert.ok(miss.warnings.some(w=>w.includes('变晶胞')));
+        assert.equal(miss.atoms[1].movable,undefined);
+      }
+      assert.equal(frame.cell,null);
+    }
+  }
+});
 test('CP2K editor keeps external XYZ names and verifies the original map before writing',async()=>{
   const path='/demo/test.inp',read=k=>{assert.ok([path,'/demo/atoms.data'].includes(k));return k===path?input():raw};
   const project=await readCp2kEditableProject(path,read),index=indexCp2kProject(project);

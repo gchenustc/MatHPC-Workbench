@@ -83,6 +83,8 @@
 .la-diagnostics { margin-top: 13px; max-height: 250px; overflow: auto; }
 .la-diagnostics p { margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
 .la-message { margin-top: 10px; color: var(--la-muted); }
+.lammps-analysis [role=status] { overflow-wrap: anywhere; }
+.lammps-analysis .la-save-error { color: var(--danger, #bd3547); font-weight: 600; }
 @container lammps-analysis (width < 730px) {
     .la-body { grid-template-columns: minmax(0,1fr); }
     .la-nav h3 { flex-basis: 100%; }

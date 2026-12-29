@@ -1,6 +1,7 @@
 import {cubePoint,cubeRange,cubeSlice,cubeSurface} from './cube-field.mjs';
 import {isVolumeFile} from './density-field.mjs';
 import {mountDensity} from './density-panel.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {researchUI} from './research-ui.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {canvasPng,scientificDialog} from './scientific-tools-ui.mjs';
@@ -31,8 +32,11 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   const surfaceTools=fields(field('数据列',dataset),field('绝对等值面阈值',level),field('显示符号',sign),
     field('正值颜色',plus),field('负值颜色',minus),field('等值面不透明度',opacity),
     button('更新等值面',()=>void makeSurface()),button('重置视角',()=>view.reset()));
-  const sliceTools=fields(field('切片轴',axis),field('网格层',index),button('导出切片 DAT',()=>void action(exportSlice)),
-    button('导出切片 PNG',()=>void action(()=>savePng(section,'cube-slice'))));
+  const sliceDat=button('导出切片 DAT',()=>void action(exportSlice));
+  sliceDat.dataset.density='slice-dat';
+  const slicePng=button('导出切片 PNG',()=>void action(()=>savePng(section,'cube-slice')));
+  slicePng.dataset.density='slice-png';
+  const sliceTools=fields(field('切片轴',axis),field('网格层',index),sliceDat,slicePng);
   const images=fields(button('导出三维图 PNG',()=>void action(async()=>{
     const blob=await view.capture({format:'png',transparent:transparent.checked,scale:2});
     return saveChart({kind:'cube-surface',format:'png',blob});
@@ -40,7 +44,8 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   const transparent=input('checkbox');images.append(field('三维图透明背景',transparent));
   const content=el('div','','cube-field-content');
   content.hidden=true;
-  content.append(surfaceTools,meshInfo,canvas,images,sliceTools,sliceInfo,section);
+  const exportNote=el('p','','vout-caption'),fieldSave=tableSaveFeedback({tr,text},exportNote);
+  content.append(surfaceTools,meshInfo,canvas,images,sliceTools,exportNote,sliceInfo,section);
   const loadButton=button('读取三维场',()=>void load());
   loadButton.dataset.density='load';loadButton.classList.add('primary');
   const cancelButton=button('取消读取',()=>controller?.abort(Error('已取消读取。')));cancelButton.disabled=true;
@@ -66,6 +71,7 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
     void makeSurface();
   }
   function show(data) {
+    fieldSave.reset();
     cube=data;mesh=undefined;content.hidden=false;
     dataset.value='0';status.classList.remove('is-error');
     refreshLabels();
@@ -81,6 +87,7 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   }
   function relabel(){
     if(!cube)return;
+    fieldSave.refresh();
     refreshLabels();drawSlice();density.relabel();
     if(mesh)meshCaption();
   }
@@ -100,6 +107,7 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   }
   const receive=(path,signal)=>readVolume(path,signal,(n,total)=>{progress.value=total ? n/total : 0;});
   function invalidate(){
+    fieldSave.reset();
     meshVersion++;cube=original=mesh=fieldRange=undefined;sourcePath='';
     content.hidden=true;density.reset();status.textContent='';
   }
@@ -163,8 +171,7 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
       ' · '+width+' × '+height+tr(' 采样点。DAT 包含实际笛卡尔坐标。',' samples. The DAT includes Cartesian coordinates.');
   }
   async function action(job) {
-    try {if (cube && !disposed) await job();}
-    catch(error) {if (!disposed) status.textContent=error.message;}
+    if (cube && !disposed) return fieldSave.write(job);
   }
   async function savePng(canvas,kind) {
     return saveChart({kind,format:'png',blob:await canvasPng(canvas),width:canvas.width,height:canvas.height});
@@ -177,15 +184,19 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
       const ids=[];ids[a]=n;ids[u]=x;ids[v]=y;
       rows.push([x+1,y+1,...cubePoint(cube,ids).map(n=>n.toPrecision(11)),values[y*width+x]].join('\t'));
     }
-    await saveDat('cube-slice',rows.join('\n')+'\n');
+    return saveDat('cube-slice',rows.join('\n')+'\n');
   }
   dataset.onchange=settings;axis.onchange=sliceAxis;index.oninput=()=>{
     if (!sliceRequest) sliceRequest=doc.defaultView.requestAnimationFrame(()=>{sliceRequest=0;drawSlice();});
   };
+  for(const input of [dataset,axis,index,level,opacity,sign,plus,minus,transparent]){
+    input.addEventListener('input',fieldSave.edited);
+    input.addEventListener('change',fieldSave.edited);
+  }
   opacity.oninput=viewport;
   for (const color of [plus,minus]) color.oninput=()=>{viewport();drawSlice();};
   doc.defaultView.addEventListener('rdt-language-change',relabel);
-  const close=open(()=>{disposed=true;doc.defaultView.removeEventListener('rdt-language-change',relabel);controller?.abort();view.dispose();if (sliceRequest) doc.defaultView.cancelAnimationFrame(sliceRequest);});
+  const close=open(()=>{disposed=true;fieldSave.reset();density.reset();doc.defaultView.removeEventListener('rdt-language-change',relabel);controller?.abort();view.dispose();if (sliceRequest) doc.defaultView.cancelAnimationFrame(sliceRequest);});
   if (initial) {file.dropdown.value=initial;void load(initial);}
   return close;
 }

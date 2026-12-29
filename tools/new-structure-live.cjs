@@ -111,6 +111,21 @@ module.exports=async function newStructure({cdp,f,wait,nav,assert,click}){
     await wait('current export cancelled','document.querySelector(".swb-status").textContent==="已取消导出。"');
     await click(close);
     await wait('cancel did not clear unsaved state','window.exitWarning===2 && !!document.querySelector("[data-action=close-workbench]:enabled")');
+    // Exercise the actual browser fallback without writing to the Downloads folder.
+    await cdp.eval("delete window.rdtNative.saveStructure; window.downloadRequests=[];window.savedClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){window.downloadRequests.push(this.download)}");
+    try{
+        await saveCurrent();
+        await wait('browser was asked to download','window.downloadRequests.length===1');
+        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/浏览器/);
+        assert.deepEqual(await cdp.eval('window.downloadRequests'),['new-structure-derived.extxyz']);
+        await click(close);
+        await wait('browser request keeps the guard','window.exitWarning===3 && !!document.querySelector("[data-action=close-workbench]:enabled")');
+    }finally{await cdp.eval('HTMLAnchorElement.prototype.click=window.savedClick');}
+    await cdp.eval('window.rdtNative.saveStructure=async()=>undefined');
+    await saveCurrent();
+    await wait('missing path does not imply saved','document.querySelector(".swb-status").textContent.includes("未确认")');
+    await click(close);
+    await wait('no receipt keeps the guard','window.exitWarning===4 && !!document.querySelector("[data-action=close-workbench]:enabled")');
     await cdp.eval('window.rdtNative.saveStructure=window.savedWriter');
     await saveCurrent();
     await wait('current EXTXYZ saved','window.newStructureExports.length===5 && document.querySelector(".swb-status").textContent==="已导出当前帧。"');
@@ -118,8 +133,8 @@ module.exports=async function newStructure({cdp,f,wait,nav,assert,click}){
         ['new-structure-standard-primitive.vasp',1,'new-structure-derived.extxyz',4]);
     await click(close);
     await wait('current EXTXYZ needs no discard','!!document.querySelector("#localStructureTools")');
-    assert.equal(await cdp.eval('window.exitWarning'),2);
-    console.log('PASS generated FCC: group 225; primitive and cancel keep the guard; saved four-site EXTXYZ closes without a discard.');
+    assert.equal(await cdp.eval('window.exitWarning'),4);
+    console.log('PASS generated FCC: primitive, cancel, download and unconfirmed writes keep the guard, confirmed EXTXYZ clears it.');
     assert.equal(f.calls.slice(start).some(x=>x.args?.server),false);
     assert.deepEqual(f.unexpected,[]);
     assert.deepEqual(cdp.errors,[]);

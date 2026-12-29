@@ -226,7 +226,7 @@ test('ML potential workbench, queue and results are page routes, searchable in b
             assert.match(row.guide[0],/相对能量.*同一对结构.*叠图/);
             assert.match(row.guide[1],/relative energies.*Overlay curves/);
         }
-        const aliases=page==='home'?['约束附加能','restraint energy','多势对比 相对能量','多势叠图','overlay curves','查看计划','barostat interval']:page==='jobs'?['通用势 已中断','local jobs retry']:['NVE 最大偏移','NVE excursion','含约束能','重开对比','comparison ZIP','调压试探','barostat_trials','volume trials','阶段统计','common time window','volume fluctuations','温压差分','thermal_slopes','卸压曲线','force_errors','各阶段末帧','velocity units','frames.dat'];
+        const aliases=page==='home'?['终点扩胞','速度配对','endpoint repeats','attach velocities','约束附加能','restraint energy','多势对比 相对能量','多势叠图','overlay curves','查看计划','barostat interval']:page==='jobs'?['通用势 已中断','local jobs retry']:['NVE 最大偏移','NVE excursion','含约束能','重开对比','comparison ZIP','调压试探','barostat_trials','volume trials','阶段统计','common time window','volume fluctuations','温压差分','thermal_slopes','卸压曲线','force_errors','各阶段末帧','velocity units','frames.dat'];
         for(const alias of aliases)assert.ok(searchFeatures(alias).flatMap(group=>group.items).includes(row));
         assert.equal(featureEntryId(row),id);
         const access=featureAccess(row,{},false);
@@ -252,6 +252,217 @@ test('VASP output search finds temperature rescaling and frame sampling without 
         const rows=searchFeatures(query).flatMap(g=>g.items).filter(row=>row.id==='vasp-output');
         assert.equal(rows.length,1,query);
         assert.equal(rows[0].target,'folder');
+    }
+});
+
+test('plot styling guidance stays on existing entries and is searchable in Chinese and English',()=>{
+    const catalog=featureGroups.flatMap(group=>group.items);
+    const plots=catalog.filter(row=>row.id==='plots');
+    const hub=catalog.filter(row=>row.id==='plots-tools');
+    const reaction=catalog.filter(row=>row.id==='reaction-free-energy');
+    assert.equal(plots.length,1);
+    assert.equal(hub.length,1);
+    assert.equal(reaction.length,1,'existing reaction free-energy entry remains available');
+    assert.equal(plots[0].target,'file');
+    assert.match(plots[0].steps[0],/点预览中的画框、曲线或图例.*绘图样式和图包/);
+    assert.match(plots[0].steps[1],/Click the frame, a curve or the legend.*plot style or package/);
+    assert.match(plots[0].guide[0],/四边.*主次刻度与网格.*图例排序.*分栏/);
+    assert.match(plots[0].guide[0],/参考线与区间.*原坐标值/);
+    assert.match(plots[0].guide[1],/Reference lines and bands.*axis units/);
+    assert.match(plots[0].guide[0],/曲线与叠加.*左或右 Y 轴.*恰有两种明确单位.*不换算.*范围与刻度独立/);
+    assert.match(plots[0].guide[1],/Curves and overlays.*left or right Y axis.*exactly two explicit units.*without conversion.*independent ranges and ticks/);
+    assert.match(plots[0].guide[1],/four-sided frames.*major and minor ticks.*legend order.*columns/);
+    for(const query of ['图例排序','画框线型','点大小','legend order','frame line','marker size','横坐标列','按行连接','X column','row order','break_before','分块中心','单位检查','block center','replicates','unit check','对数轴','坐标轴反向','科学计数','log scale','reverse axis','scientific notation','分析表回读','CP2K DAT','VASP DAT','宽表','选择曲线','wide table','choose series','ionic step','SCF iteration','参考线','区间底色','区间阴影','reference line','shaded band','双Y轴','双 Y 轴','双纵轴','右轴','dual y','dual y-axis','dual y axis','secondary axis','secondary y axis','right axis'])
+        assert.ok(searchFeatures(query).flatMap(group=>group.items).includes(plots[0]),query+' → plots');
+    assert.match(hub[0].steps[0],/本地 → 科研绘图/);
+    assert.match(hub[0].steps[1],/Local → Plot studio/);
+});
+
+test('interval statistics discovery points to the existing plot controls',()=>{
+    const catalog=featureGroups.flatMap(group=>group.items);
+    const plots=catalog.find(row=>row.id==='plots');
+    const hub=catalog.find(row=>row.id==='plots-tools');
+    assert.ok(plots);
+    assert.ok(hub);
+    assert.match(plots.steps[0],/参考线与区间 → ＋ 区间底色.*X 轴.*区间统计/);
+    assert.match(plots.steps[0],/可见曲线.*原始点统计.*分段线性趋势.*导出 DAT/);
+    assert.match(plots.steps[1],/Reference lines and bands → ＋ Band.*Choose X.*Interval stats/);
+    assert.match(plots.steps[1],/raw-point statistics for visible curves.*linear trends by segment.*export DAT/);
+    assert.match(hub.steps[0],/左、右 Y 轴.*参考线与区间.*X 区间/);
+    assert.match(hub.steps[1],/left or right Y axis.*X band.*Reference lines and bands.*Interval stats/);
+    for(const card of [plots,hub]){
+        assert.match(card.steps[0],/峰位与半高宽/);
+        assert.match(card.steps[1],/Peak position & FWHM/);
+    }
+    for(const query of ['区间统计','线性趋势','区间拟合','interval stats','linear trend','interval fit']){
+        const ids=searchFeatures(query).flatMap(group=>group.items.map(row=>row.id));
+        assert.ok(ids.includes('plots'),query+' → plot entry');
+        assert.ok(ids.includes('plots-tools'),query+' → plot tools');
+    }
+});
+
+test('peak width searches reach plot interval stats without confusing XRD broadening',()=>{
+    const ids=query=>searchFeatures(query).flatMap(group=>group.items.map(row=>row.id));
+    for(const query of ['峰位','峰宽','半高宽','谷宽','峰谷','peak position','peak width','FWHM','full width at half maximum','valley width']){
+        assert.ok(ids(query).includes('plots'),query+' → plot interval stats');
+        assert.ok(ids(query).includes('plots-tools'),query+' → plot tools');
+    }
+    assert.doesNotMatch(
+        featureGroups.flatMap(group=>group.items).find(row=>row.id==='plots').steps[0],
+        /XRD|展宽|broaden/i
+    );
+    assert.match(featureGroups.flatMap(group=>group.items).find(row=>row.id==='plots').steps[0],
+        /区间统计.*峰位与半高宽/);
+});
+
+test('integration searches reach both interval measurement entry points',()=>{
+    for(const query of ['区间积分','净面积','累计积分','正负面积','Integrate','interval integration','net area','signed area','cumulative integral']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/区间统计.*区间积分/);
+            assert.match(card.steps[1],/Interval stats.*Integrate/);
+        }
+    }
+});
+
+test('axis tick repairs are searchable in both plot entries',()=>{
+    for(const query of ['数字刻度','原标签','路径标签','路径刻度','numeric ticks','source labels','path labels','use numbers','自动间隔','自动格式','刻度重叠','刻度间隔','tick spacing','tick overlap','auto interval','auto format']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/自动间隔.*自动格式.*手动调整/);
+            assert.match(card.steps[1],/tick interval or format.*Adjust manually/);
+        }
+    }
+});
+
+test('horizontal zoom and fit reach plotting with the other axes unchanged',()=>{
+    for(const query of ['放大 X','放大区间','横轴放大','恢复 X','zoom X','fit X','zoom interval']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/放大 X.*恢复 X/);
+            assert.match(card.steps[1],/Zoom X.*Fit X/);
+        }
+    }
+});
+
+test('panel clipping searches link the affected series and shared axis scope to Figure layout',()=>{
+    for(const query of ['组图裁切','检查范围','共用轴','撤销范围调整','panel clipping','review limits','shared axes','undo fit']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        const panel=cards.find(item=>item.id==='panels');
+        assert.ok(panel,query);
+        assert.ok(cards.find(item=>item.id==='plots-tools'),query+' opens Plot studio tools');
+        assert.match(panel.steps[0],/科研组图.*检查范围.*共用轴.*撤销范围调整/);
+        assert.match(panel.steps[1],/Figure layout.*Review limits.*Shared axes.*Undo fit/);
+    }
+});
+
+test('axis clipping and fit searches point to the plotting review',()=>{
+    for(const query of ['图外点','坐标裁切','恢复范围','误差棒截断','clipped data','clipped errors','fit axes','axis range']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/图外点.*按轴恢复范围/);
+            assert.match(card.steps[1],/clipping count to fit individual axes/);
+        }
+    }
+});
+
+test('legend labels lead to advanced legend controls in the plot editor and its entry points',()=>{
+    for(const query of ['图例标题','图例短名','图例别名','legend title','legend label','short label','legend alias']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/图例 → 展开更多.*短名/);
+            assert.match(card.steps[1],/legend title and short labels in Legend → More options/);
+        }
+    }
+});
+
+test('plot history searches find the editor and plotting tools in both languages',()=>{
+    for(const query of ['绘图撤销','撤销重置','重做','undo plot','redo plot','undo reset']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/撤销.*重做/);
+            assert.match(card.steps[1],/Undo.*Redo/);
+        }
+    }
+});
+
+test('table paste and paste overlay explain their separate entry points',()=>{
+    for(const query of ['粘贴数据表','粘贴叠加','paste data table','paste overlay','spreadsheet']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/粘贴数据表.*单位.*粘贴叠加/);
+            assert.match(card.steps[1],/Paste data table.*units.*Paste overlay/);
+        }
+    }
+});
+
+test('two-point measurements lead to the curve lock and slope controls',()=>{
+    for(const query of ['两点测量','割线斜率','复制差值','secant slope','copy deltas','pin A']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/固定 A.*同一曲线.*割线斜率/);
+            assert.match(card.steps[1],/Pin A.*same series.*secant slope/);
+        }
+    }
+});
+
+test('sample readout and coordinate copying are searchable from both plotting entries',()=>{
+    for(const query of ['读点','复制坐标','read point','data cursor','copy coordinates']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/读点.*复制坐标/);
+            assert.match(card.steps[1],/Read point.*copy coordinates/);
+        }
+    }
+});
+
+test('numeric headings and marker stride can be found under both plotting entries',()=>{
+    const hub=featureGroups.flatMap(g=>g.items).find(item=>item.id==='plots-tools');
+    const chart=featureGroups.flatMap(g=>g.items).find(item=>item.id==='plots');
+    assert.match(hub.steps[0],/标记过多.*定位曲线/);
+    assert.match(hub.steps[1],/dense plots.*busiest series/);
+    assert.match(chart.steps[0],/仅散点.*恢复原设置/);
+    assert.match(chart.steps[1],/Points only.*restores/);
+    for(const query of ['数字列名','数值表头','取点间隔','逐行取点','漏取散点','numeric headers','marker interval','marker stride','mark every row']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/数字列名.*取点间隔/);
+            assert.match(card.steps[1],/numeric headers.*marker interval/);
+            assert.match(card.steps[0],/散点.*逐行取点/);
+            assert.match(card.steps[1],/scatter.*Mark every row/);
+        }
+    }
+});
+
+test('drag selection searches include manual bounds and interval measurements in both languages',()=>{
+    for(const query of ['拖选区间','区间重选','框选范围','select X range','drag X range','reselect band']){
+        const cards=searchFeatures(query).flatMap(group=>group.items);
+        for(const id of ['plots','plots-tools']){
+            const card=cards.find(item=>item.id===id);
+            assert.ok(card,query+' → '+id);
+            assert.match(card.steps[0],/拖选区间.*参考线与区间.*区间统计/);
+            assert.match(card.steps[1],/Select X range.*Reference lines and bands.*Interval stats/);
+        }
     }
 });
 

@@ -102,6 +102,12 @@ test('the latest published release has a dated bilingual per-module numbered cha
     const first=read('CHANGELOG.md').split(/^## /m)[1];
     assert.equal(first.split(' · ')[0],published);
     assert.match(first,/^\d+\.\d+\.\d+ · \d{4}-\d\d-\d\d\n/);
+    const date=first.split('\n',1)[0].split(' · ')[1];
+    const latest='CHANGELOG.md#'+published.replaceAll('.','')+'--'+date;
+    for(const [i,locale] of locales.entries()){
+        assert.ok(read(start[i]).includes(']('+latest+')'),locale+' README changelog link');
+        assert.ok(guides[i].includes('/blob/v'+published+'/'+latest+'"'),locale+' guide changelog link');
+    }
     const sections=first.split(/^### /m).slice(1);
     assert.deepEqual(sections.map(s=>s.split('\n')[0]),['English','简体中文']);
     const lists=sections.map(s=>s.split(/^#### /m).slice(1).map(part=>{

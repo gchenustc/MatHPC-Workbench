@@ -469,11 +469,17 @@ export function createPotentialForm(ui,{changed,openLibrary,highlight,modelDetai
       for(const [k,v] of [['charge',0],['multiplicity',1]])fields.get(k).value=packet.settings[k]??v;
       redraw();
     },
+    get hasManualConstraints(){
+      return editor.drafting||editor.count>0||['fixed','internalLocks'].some(key=>fields.get(key).value.trim());
+    },
     setSource(next,indices){
       for(const key of ['fixed','internalLocks'])fields.get(key).value='';
       editor.setSource(next,indices);
       manual.open=false;locks.open=false;updateRuleCount();
     },
-    setBasis(basis,hasFlags){fields.get('lockBasis').value=basis==='lattice'?'lattice':'cartesian';labels.get('lockBasis').hidden=!hasFlags;},
+    setBasis(basis,hasFlags,keepBasis=false){
+      if(!keepBasis)fields.get('lockBasis').value=basis==='lattice'?'lattice':'cartesian';
+      labels.get('lockBasis').hidden=!hasFlags;
+    },
     choose(key,id){if(key==='task')assignTask(id);else fields.get(key).value=id;fields.get(key).onchange();}};
 }

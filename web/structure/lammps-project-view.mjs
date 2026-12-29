@@ -1,4 +1,5 @@
 import {inputEnergy} from './input-energy.mjs';
+import {inputSaveError,inputSaveMessage} from './save-receipt.mjs';
 import {revealSetting} from './input-settings.mjs';
 import {bindTaskPicker,taskOptions} from './calculation-task-picker.mjs';
 import {lammpsTaskSections,lammpsTaskVariants} from './lammps-input-picker.mjs';
@@ -1345,10 +1346,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         if(!project||save.disabled||saving)return;
         const current=project,base=name.replace(/\.[^.]*$/,'').replace(/[^\w.-]/g,'_').slice(0,52);
         saving=save.disabled=form.inert=true;
+        setNote(delivery,tr('正在保存…','Saving…'));
         try{
             const reply=await api.archive((base||'structure')+'-lammps-'+(workflowMode?'workflow':val('job'))+'.zip',current.files,'lammps');
-            if(!signal.aborted)setNote(delivery,reply?.cancelled?tr('已取消。','Cancelled.'):tr('已保存本机 ZIP。','Local ZIP saved.'));
-        }catch(e){if(!signal.aborted)setNote(delivery,display(e),true);}
+            if(!signal.aborted)setNote(delivery,inputSaveMessage(reply,tr,{zip:true,changed:current!==project}));
+        }catch(e){if(!signal.aborted)setNote(delivery,ui.text(inputSaveError(e,tr)),true);}
         finally{saving=form.inert=false;save.disabled=!project||!api?.archive;}
     }
     for(const [key,node] of Object.entries(controls)){

@@ -172,6 +172,14 @@ export function referenceShift(mode,ef){
     if(!['relative','unknown'].includes(mode))fail('fermi');
     return 0;
 }
+// Keep the reference and its numeric shift together. Already-relative data
+// and absolute data at EF=0 share a shift but have different provenance.
+export function spectrumReference(mode,ef,primary){
+    if(mode==='same'&&primary)return primary;
+    if(primary?.mode==='unknown')fail('fermi');
+    const shift=referenceShift(mode,ef);
+    return {mode,shift,note:'Reference: '+mode+' | shift_eV='+shift};
+}
 export function bandWeight(band,chosen){
     if(!band.weights||!chosen.length)return;
     const w=new Float64Array(band.x.length);

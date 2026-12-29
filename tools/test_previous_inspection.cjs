@@ -65,7 +65,7 @@ async function fixture(t,{old=previous,now=current,ext='xyz',lang='en'}={}) {
             return handlers.get(channel)({},...args);
         }}
     };
-    vm.runInNewContext(read('preload.js'),{require:name=>{assert.equal(name,'electron');return bridge;}});
+    vm.runInNewContext(read('preload.js'),{location:{protocol:'http:'},require:name=>{assert.equal(name,'electron');return bridge;}});
     state.inspect=async(...args)=>({...await state.api.inspectStructurePrevious(...args)});
     state.raw=(...args)=>handlers.get(inspectChannel)({},...args);
     const records=()=>fs.readdirSync(profile,{recursive:true}).filter(n=>n.endsWith('.mhp')).map(n=>path.join(profile,n));

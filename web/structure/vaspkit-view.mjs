@@ -1,8 +1,9 @@
 import {energyWindow} from './spectral-window.mjs';
 import {electronicChecks} from './electronic-checks.mjs';
 import {spectraFigure} from './spectra-figure.mjs';
+import {plottedReference} from './plot-energy-reference.mjs';
 import {resultType,bare,fail} from './spectra-core.mjs';
-import {bandSelection,dosSelection,bandDat,dosDat,projectionSites,vaspkitProjection,verifyKlabels,referenceShift} from './vaspkit-data.mjs';
+import {bandSelection,dosSelection,bandDat,dosDat,projectionSites,vaspkitProjection,verifyKlabels,spectrumReference} from './vaspkit-data.mjs';
 import {valuesTable,infoFold,referenceNote,fmt} from './spectra-ui.mjs';
 import {nearestTemperature} from './thermal-results.mjs';
 import {seriesColor} from './science-plot.mjs';
@@ -63,8 +64,8 @@ export async function showVaspkitResults(ctx){
     const first=band?bands.reduce((n,b)=>Math.min(n,b.id),Infinity):1;
     const last=band?bands.reduce((n,b)=>Math.max(n,b.id),1):1;
     const from=input('number','vk-from',{min:1,step:1,value:first}),to=input('number','vk-to',{min:1,step:1,value:Math.min(last,first+63)});
-    const low=input('number','vk-low',{step:'any',placeholder:tr('自动','Auto')});
-    const high=input('number','vk-high',{step:'any',placeholder:tr('自动','Auto')});
+    const low=input('number','vk-plot-low',{step:'any',placeholder:tr('自动','Auto')});
+    const high=input('number','vk-plot-high',{step:'any',placeholder:tr('自动','Auto')});
     const sum=input('checkbox','vk-sum'),scale=input('number','vk-size',{value:5,min:.2,max:16,step:'any'});
     const extra=row();
     if(band){
@@ -250,9 +251,8 @@ export async function showVaspkitResults(ctx){
         axisNote.textContent=mode==='unknown'?tr('沿用文件能量，零点未确认。请确认参考后再比较能量。','File energies retained. Verify the reference before comparing.'):
             tr('显示相对费米能，零点为 EF。','Showing energy relative to EF.');
         try{
-            const shift=referenceShift(mode,ef.valueAsNumber);
-            const other=auxRef.value==='same'?shift:referenceShift(auxRef.value,auxF.valueAsNumber);
-            if(auxRef.value!=='same'&&mode==='unknown')fail('fermi');
+            const mainRef=spectrumReference(mode,ef.valueAsNumber);
+            const other=spectrumReference(auxRef.value,auxF.valueAsNumber,mainRef);
             const min=low.value===''?-Infinity:low.valueAsNumber,max=high.value===''?Infinity:high.valueAsNumber;
             if(!(max>min)||low.validity.badInput||high.validity.badInput)fail('limits');
             const chosen=checks.flatMap((c,i)=>c.checked?[i]:[]);
@@ -261,23 +261,28 @@ export async function showVaspkitResults(ctx){
             const eLabel=mode==='unknown'?tr('文件能量 (eV)','File energy (eV)'):'E − EF (eV)';
             const one=sourcesLoaded.length===1;
             const traces=[],densities=[],exports=[],references=mode==='unknown'?[]:[{value:0}];
-            const notes=(file,s)=>[...(built?.provenance||[]),file,'Reference: '+mode+' | shift_eV='+s,(band&&ticks?ticks.map(t=>t.label+' '+t.value).join('  '):'')];
-            const addDos=(d,file,s,aux=false,j=0)=>{
+            const provenance=built?.provenance||[],windowNotes=[...provenance];
+            const dosLabel=d=>d.integral?'Integrated DOS':d.dosUnit?'DOS ('+d.dosUnit+')':'DOS';
+            const addDos=(d,file,energy,aux=false,j=0)=>{
+                const {shift:s}=energy,sign=spinStyle.value;
                 let use=aux?d.channels.map((v,i)=>i).filter(i=>isTotal(d.channels[i].label)):chosen;
                 if(aux&&!use.length)use=d.channels.map((v,i)=>i).slice(0,3);
-                const channels=dosSelection(d,{indices:use,style:spinStyle.value,sum:aux?false:sum.checked});
+                const channels=dosSelection(d,{indices:use,style:sign,sum:aux?false:sum.checked});
                 const x=Float64Array.from(d.x,v=>v-s);
+                const energyReference=plottedReference(file,'x',energy);
                 const curves=channels.map((c,i)=>({x,y:c.y,label:(one||aux?'':j?'B · ':'A · ')+c.label+(!c.label.includes(c.spin)?' '+spinText(c.spin):''),
-                    color:seriesColor(aux?i:traces.length+i),dash:j===1,origin:j,markers:x.length===1}));
+                    xUnit:'eV',unit:d.dosUnit,energyReference,color:seriesColor(aux?i:traces.length+i),dash:j===1,origin:j,markers:x.length===1}));
+                if(!d.integral)windowNotes.push((one||aux?'':j?'B · ':'A · ')+file,energy.note);
                 if(!d.integral)channels.forEach((c,i)=>densities.push({x,y:c.spin==='down'&&c.raw.every(y=>y<=0)?Float64Array.from(c.raw,Math.abs):c.raw,label:curves[i].label}));
                 exports.push({label:aux?tr('联动 DOS','Linked DOS'):file,filename:aux?'vaspkit-linked-dos':'vaspkit-dos-'+(j+1),
-                    make:()=>dosDat(d.x,channels,s,[...notes(file,s),'DOS '+spinStyle.value+' | '+use.map(i=>d.channels[i].label).join(' ')])});
+                    make:()=>dosDat(d.x,channels,s,[...provenance,file,energy.note,'DOS '+sign+' | '+use.map(i=>d.channels[i].label).join(' ')])});
                 return {channels,x,curves};
             };
             let minAll=Infinity,maxAll=-Infinity,points=0;
             for(const [j,{file,data:d}] of sourcesLoaded.entries()){
-                const s=j?other:shift;
+                const energy=j?other:mainRef,s=energy.shift;
                 if(band){
+                    const energyReference=plottedReference(file,'y',energy);
                     if(!from.checkValidity()||!to.checkValidity()||!Number.isInteger(from.valueAsNumber)||!Number.isInteger(to.valueAsNumber)||
                         d.projected&&(!scale.checkValidity()||!(scale.valueAsNumber>0)))fail('limits');
                     if(spin.value&&!d.bands.some(b=>b.spin===spin.value))continue;
@@ -288,13 +293,14 @@ export async function showVaspkitResults(ctx){
                         if((points+=b.x.length)>1000000||traces.length>=1000)fail('plotLimit');
                         const label=(one?'':j?'B · ':'A · ')+(noteCols||file)+' '+spinText(b.spin);
                         traces.push({band:true,label,title:label+' #'+b.id,origin:j,x:b.x,y:Float64Array.from(b.energy,v=>v-s),
-                            gaps:b.gaps,weight:b.weight,markers:!!b.weight||b.x.length===1,
+                            xUnit:'Å⁻¹',unit:'eV',energyReference,gaps:b.gaps,weight:b.weight,markers:!!b.weight||b.x.length===1,
                             radii:b.weight&&Float32Array.from(b.weight,w=>Math.min(25,scale.valueAsNumber*Math.sqrt(Math.max(0,w)))),
                             color:seriesColor(j*2+Number(b.spin==='down')),width:b.weight?1.1:1.8,dash:b.spin==='down'});
                     }
                     exports.push({label:file,filename:'vaspkit-bands-'+(j+1),make:()=>bandDat(list,s,
-                        [...notes(file,s),'All k samples of displayed bands. Cropping affects only the plot.'],orbitals)});
-                }else traces.push(...addDos(d,file,s,false,j).curves);
+                        [...provenance,file,energy.note,ticks?.map(t=>t.label+' '+t.value).join('  '),
+                            'All k samples of displayed bands. Cropping affects only the plot.'],orbitals)});
+                }else traces.push(...addDos(d,file,energy,false,j).curves);
             }
             if(!traces.length)fail('noRows');
             if(!band&&(traces.length>64||traces.reduce((a,c)=>a+c.x.length,0)>1500000))fail('plotLimit');
@@ -305,7 +311,7 @@ export async function showVaspkitResults(ctx){
             const range=Number.isFinite(min)||Number.isFinite(max)?[Number.isFinite(min)?min:minAll,Number.isFinite(max)?max:maxAll]:undefined;
             if(range&&!(range[1]>range[0]))fail('limits');
             model={title:sources.file,curves:traces,
-                xLabel:band?tr('k 路径 (Å⁻¹)','k path (Å⁻¹)'):eLabel,yLabel:band?eLabel:data.integral?'Integrated DOS':'DOS (states/eV)',
+                xLabel:band?tr('k 路径 (Å⁻¹)','k path (Å⁻¹)'):eLabel,yLabel:band?eLabel:dosLabel(data),
                 xTicks:ticks,hlines:band?references:[],vlines:band?[]:references,ylim:band?range:undefined,xlim:band?undefined:range,
                 describe:h=>[(h.c.title||h.c.label),fmt(h.x),fmt(h.y),h.c.weight?'w '+fmt(h.c.weight[h.j]):''].filter(Boolean).join(' · '),
                 hint:tr('点选曲线读取数值。','Select a curve for values.')};
@@ -313,15 +319,16 @@ export async function showVaspkitResults(ctx){
             if(linked){
                 link=addDos(linked,sources.dos,other,true);
                 link.lines=mode==='unknown'?[]:[{value:0}];
-                link.fig={title:sources.dos,xLabel:eLabel,yLabel:linked.integral?'Integrated DOS':'DOS (states/eV)',curves:link.curves,vlines:link.lines,
+                link.fig={title:sources.dos,xLabel:eLabel,yLabel:dosLabel(linked),curves:link.curves,vlines:link.lines,
                     hint:tr('点 DOS 定位能量，或在上方选择能带查看对应 DOS。','Select a DOS point for its energy or pick a band to inspect DOS.')};
                 sideplot.set(link.fig);
             }
             markers.replaceChildren(el('h3','',tr('数据核对','Source checks')),valuesTable(ui,[
                 ...(band?[[tr('文件带数','Bands in file'),data.nb],[tr('每带 k 点','k points / band'),data.nk]]:[]),
-                [tr('显示曲线','Plotted series'),traces.length],[tr('能量平移量','Energy offset'),fmt(-shift)+' eV'],
+                [tr('显示曲线','Plotted series'),traces.length],[tr('能量平移量','Energy offset'),fmt(-mainRef.shift)+' eV'],
+                ...(other!==mainRef?[[linked?(one?'DOS ΔE':'B / DOS ΔE'):'B ΔE',fmt(-other.shift)+' eV']]:[]),
                 ...(sourcesLoaded.length>1?[['B',sources.compare]]:[])]));
-            if(densities.length&&mode!=='unknown')windowStats.show(densities,notes(band?sources.dos:sources.file,band?other:shift),exports);
+            if(densities.length&&mode!=='unknown')windowStats.show(densities,windowNotes,exports);
             if(built){
                 exports.forEach(v=>v.filename=v.filename.replace(/^vaspkit-/,'electronic-'));
                 exports.push(...derived);

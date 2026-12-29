@@ -1,12 +1,13 @@
 import {figureSvg,mountFigureExport} from './analysis-figure.mjs';
 import {researchUI,prettyNumber} from './research-ui.mjs';
+import {tableSaveFeedback} from './save-receipt.mjs';
 import {parseXrdExperiment,XRD_FILE_LIMIT} from './powder-xrd.mjs';
 import {compareXrd,measuredSnapshot,calculatedSnapshot,xrdStackNote,xrdStackData,
     XRD_TRACE_LIMIT,XRD_SAMPLE_LIMIT} from './powder-xrd-comparison.mjs';
 
 const colors=['#1864ab','#c05621','#087f5b','#7048e8','#ac175a','#5c677d'];
 export function mountXrdComparison({doc,field,input,button,current,save,saveChart}) {
-    const {el,tr,win}=researchUI(doc);
+    const ui=researchUI(doc),{el,tr,win}=ui;
     const panel=el('details','swb-advanced-controls swb-xrd-stack'),labels=[],items=[];
     panel.dataset.rdtVerbatim='';
     const bind=(node,zh,en)=>{
@@ -33,6 +34,7 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
     mode.value='norm';
     const low=number('xrdStackLow',0,0,180),high=number('xrdStackHigh',180,0,180);
     const result=el('div','swb-form'),img=el('img'),saved=el('p','swb-hint');
+    const tableSave=tableSaveFeedback(ui,saved);
     const chart=mountFigureExport(doc,()=>model && !reading ? figureModel() : null,saveChart,{tr,studio:false});
     const exportData=action('export',write,'导出对照数据','Export comparison data');
     exportData.hidden=!save;
@@ -47,7 +49,7 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
             'Add local 2θ (°) measurements or pin results above. Max 6 traces and 100,000 samples. Snapshots do not follow frame or parameter changes. Source data stay intact. No correction, refinement or automatic phase ID.'),
         row(control(file,'添加实测谱（可多选）','Add measured traces (multiple)')),
         row(source,measured,clear),status,settings);
-    let serial=0,token=0,disposed=false,reading=false,saving=false,model,url,version=0;
+    let serial=0,token=0,disposed=false,reading=false,saving=false,model,url;
     function available() {
         const r=current(),full=items.length>=XRD_TRACE_LIMIT;
         source.disabled=reading || full || !r?.result?.peaks.length;
@@ -61,8 +63,9 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
     function disposeImage() {
         if (url) {URL.revokeObjectURL(url);url=null;img.removeAttribute('src');}
     }
-    function invalidate() {
-        version++;model=null;disposeImage();error.textContent=saved.textContent='';
+    function invalidate(relabel=false) {
+        if(relabel!==true)tableSave.reset();
+        model=null;disposeImage();error.textContent='';
         result.hidden=true;exportData.disabled=true;
         for (const item of items) item.annotation.textContent='';
     }
@@ -94,6 +97,7 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
         changed();
     }
     function changed() {
+        tableSave.reset();
         status.textContent='';
         const previous=baseline.value;
         baseline.replaceChildren(...items.map(t=>new win.Option(t.id,t.id)));
@@ -102,6 +106,7 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
     }
     function label(t) {return t.id+' '+(t.kind==='measured' ? tr('实测','Measured') : tr('模拟','Simulated'));}
     function translate() {
+        tableSave.refresh();
         for (const refresh of labels) refresh();
         chart.refreshFigureLanguage?.();
         for (const t of items) {
@@ -112,7 +117,7 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
             t.dx.setAttribute('aria-label',t.id+tr(' 角度显示平移（°）',' display angle shift (°)'));
             t.dy.setAttribute('aria-label',t.id+tr(' 强度显示平移',' display intensity shift'));
         }
-        render();
+        render(true);
     }
     function figureModel() {
         return {kind:'powder-xrd-comparison',analysisRecord:true,note:xrdStackNote(model),
@@ -121,8 +126,8 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
             curves:model.series.map(t=>({label:label(t),color:t.color,x:t.x,y:t.y})),
             guides:model.series.filter(t=>t.peak.raw!=null).map(t=>({x:t.peak.raw+t.dx,color:t.color}))};
     }
-    function render() {
-        invalidate();available();
+    function render(relabel=false) {
+        invalidate(relabel);available();
         if (!items.length || disposed || reading) return;
         try {
             model=compareXrd(items.map(t=>({...t,dx:t.dx.valueAsNumber,dy:t.dy.valueAsNumber})),
@@ -169,15 +174,11 @@ export function mountXrdComparison({doc,field,input,button,current,save,saveChar
     });
     async function write() {
         if (disposed || !model || !save || saving || reading) return;
-        const now=version;saving=true;available();saved.textContent='';
-        try {
-            const result=await save('powder-xrd-comparison.tsv',new TextEncoder().encode(xrdStackData(model)));
-            if (!disposed && now===version) saved.textContent=result?.cancelled || result===false ?
-                tr('已取消。','Cancelled.') : tr('已保存对照数据。','Comparison saved.');
-        } catch (err) {if (!disposed && now===version) saved.textContent=err.message;}
+        saving=true;available();
+        try {await tableSave.write(()=>save('powder-xrd-comparison.tsv',new TextEncoder().encode(xrdStackData(model))));}
         finally {saving=false;if (!disposed) available();}
     }
     win.addEventListener('rdt-language-change',translate);
     available();
-    return {panel,available,dispose(){disposed=true;token++;disposeImage();win.removeEventListener('rdt-language-change',translate);}};
+    return {panel,available,dispose(){disposed=true;token++;tableSave.reset();disposeImage();win.removeEventListener('rdt-language-change',translate);}};
 }

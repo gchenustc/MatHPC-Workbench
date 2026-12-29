@@ -2,6 +2,7 @@ import {buildWaterLayer,estimateWaterLayer,waterLayerCandidates} from './water-l
 import {cross,norm,isAngstrom} from './periodic-distance.mjs';
 import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 
 const fmt=value=>String(Number(value.toPrecision(5)));
 
@@ -217,8 +218,7 @@ export function mountWaterLayerPanel({doc,el,input,field,button,help,frame,edita
         try {
             const bytes=new TextEncoder().encode(JSON.stringify(report,null,2)+'\n');
             const saved=await save('water-layer-'+report.seed+'.json',bytes);
-            if (!disposed && result===captured) notice.textContent=saved?.cancelled ?
-                tr('已取消导出。','Export cancelled.') : tr('已另存放置报告。','Placement report saved.');
+            if (!disposed && result===captured) notice.textContent=fileSaveMessage(saved,tr,{cancelled:tr('已取消导出。','Export cancelled.')});
         } catch (err) {
             if (!disposed && result===captured) notice.textContent=err.message;
         } finally {saving=false;display();}

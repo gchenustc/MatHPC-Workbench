@@ -97,6 +97,8 @@ module.exports=async({cdp,f,wait,nav,assert,click,button,clickText,set,field,lis
             assert.match(await cdp.eval(dialog),/ExtXYZ · t₀ = 100 fs/);
             await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
             await wait('restored language',dialog+'.includes("参考第 1 帧")');
+            if(!crossing)await require('./analysis-table-receipts.cjs')({cdp,assert,wait},'.swb-msd-dialog',
+                ()=>button('导出选中曲线 DAT'),{native:true});
         }
         const n=(await saves()).length;
         await button('导出选中曲线 DAT');
@@ -136,6 +138,8 @@ async function verifyPathImages({cdp,wait,assert,button,openAtomCriteria,click,s
     await wait('English motion summary',badge+'?.getAttribute("aria-label").includes("nearest image for 8192 / 8192")');
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await wait('Chinese motion summary',badge+'?.title.includes("最近镜像")');
+    await require('./analysis-table-receipts.cjs')({cdp,assert,wait},'.swb-trajectory-paths',
+        ()=>button('导出轨迹 DAT'),{native:true});
     await cdp.eval('window.fixture.cancelNextStructure=true');
     await button('导出轨迹 DAT');
     await wait('cancelled path export',panel+'.textContent.includes("已取消导出")');

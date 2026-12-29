@@ -156,7 +156,7 @@ dialog.rs-space.sc-mass{width:min(1160px,96vw);height:min(760px,93dvh)}
 }
 
 /* Publication board */
-.rs-space.sc-board .rs-main{display:grid;grid-template-columns:minmax(0,1fr) clamp(294px,27vw,363px);overflow:hidden}
+.rs-space.sc-board>.rs-main{display:grid;grid-template-columns:minmax(0,1fr) clamp(294px,27vw,363px);overflow:hidden}
 .sc-board .fb-stage,.sc-board .fb-rail{display:flex;flex-direction:column;gap:10px;min-height:0}
 .sc-board .fb-rail{overflow:auto;scrollbar-gutter:stable;padding-right:4px;overscroll-behavior:contain}
 .sc-board .fb-paper{display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;flex:1;min-height:0;overflow:hidden;
@@ -175,9 +175,17 @@ dialog.rs-space.sc-mass{width:min(1160px,96vw);height:min(760px,93dvh)}
 .sc-board .fb-card :is(input:not([type=checkbox]),select){width:100%;min-width:0;max-width:100%}
 .sc-board .fb-card .rs-row{align-items:end}
 .sc-board .fb-stage .rs-note{margin:0;max-height:18vh;overflow:auto}
+.sc-board .fb-meta{align-items:center;justify-content:space-between}
+.sc-board .fb-meta p{margin:0}
+.sc-board [data-rs=board-preflight] ul{display:grid;gap:4px;list-style:none;margin:4px 0 0;padding:0}
+.sc-board [data-rs=board-preflight] li{display:flex;gap:12px;align-items:center;border-inline-start:3px solid var(--warn);padding:3px 8px;border-radius:5px;background:color-mix(in srgb,var(--warn) 6%,transparent)}
+.sc-board [data-rs=board-preflight] li>strong{flex:0 0 min(23%,15rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.sc-board [data-rs=board-preflight] li>span{flex:1;overflow-wrap:anywhere}
+.sc-board [data-rs=board-preflight] button{flex:none}
+.sc-board .rs-clip-shared{color:var(--ink);border-inline-start:3px solid var(--green);padding-inline-start:9px}
 .sc-board canvas.fb-hidden{position:absolute;left:0;top:0;pointer-events:none;opacity:0;width:600px;height:396px;max-width:none;max-height:none}
 @media (max-width:780px),(max-height:520px){
-  .rs-space.sc-board .rs-main{display:flex;overflow:auto}
+  .rs-space.sc-board>.rs-main{display:flex;overflow:auto}
   .sc-board .fb-stage{flex:none}
   .sc-board .fb-paper{height:40vh;flex:none}
   .sc-board .fb-rail{overflow:visible;flex:none;scrollbar-gutter:auto;padding:0}

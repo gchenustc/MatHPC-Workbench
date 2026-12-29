@@ -120,6 +120,11 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await wait('single control saved','fixture.saves.at(-1)?.name==="input.inp"');
     assert.equal(await cdp.eval('fixture.saves.at(-1).text'),cp);
     await fit();await screenshot('input-start-zh');
+    const checkRecovery=language=>require('./input-start-recovery-live.cjs')({
+        assert,run,show,scope,b,rs,set,pick,ready,preview,value,disabled,txt,fit,click,screenshot,language
+    });
+    await checkRecovery('zh');
+    assert.equal(await preview(),cp);
     await click(b('vasp'));await set('job','dos');await show(rs('nedos'));await set('job','static');
     await set('encut',578);
     const vasp=await saveZip('vasp',['INCAR','KPOINTS']);
@@ -286,6 +291,7 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await pick('bad.xyz','not xyz');await show(b('retry'));await fit();
     assert.match(await txt(scope+'.is-source-box .is-error'),/Could not load.*bad\.xyz/);
     await click(b('recover'));assert.match(await preview(),/GLOBAL/);
+    await checkRecovery('en');
     for(const engine of ['cp2k','vasp','lammps']){
         await click(b(engine));if(engine==='lammps')await set('job','npt');
         await fit();

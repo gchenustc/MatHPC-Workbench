@@ -1,4 +1,5 @@
 import {researchUI,setNote,prettyNumber} from './research-ui.mjs';
+import {fileSaveMessage,saveReceipt} from './save-receipt.mjs';
 import {checkedReactionDraft,parseReactionDraft,reactionDraftKey,maxDraftBytes} from './custom-reaction-draft.mjs';
 import {calculateCustomReaction,customReactionDat,customReactionSvg,MAX_REACTION_STATES} from './custom-reaction-energy.mjs';
 
@@ -50,21 +51,24 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
         'I verified state order, the reaction basis, required species and corrections'),confirm);
     data.append(tableBox,add,row(confirmation,plot),warning);
     main.append(prefs,data,results);
-    let lastSaved, draftChanged=false, exporting=false;
+    let lastSaved, draftChanged=false, exporting=false,draftRevision=0,importSequence=0;
     const draftStatus=ref(note('草稿仅自动保存在本机，重开自动恢复。','Drafts are saved locally and restored on reopen.'),'custom-draft-status');
     draftStatus.setAttribute('role','status');
     const file=input('file','custom-draft-file',{accept:'.json,application/json',hidden:true});
     const exportDraft=btn(tr('导出草稿 JSON','Export draft JSON'),'custom-draft-export',async()=>{
         if(exporting||!api.save)return;
         const text=snapshot();if(!text)return;
+        const revision=draftRevision;
+        const current=()=>!signal.aborted&&revision===draftRevision;
         exporting=true;exportDraft.disabled=true;
         try{
             const response=await api.save('reaction-draft.json',text+'\n');
-            if(!signal.aborted&&text===snapshot()){
-                if(response?.cancelled)setNote(draftStatus,tr('已取消导出，当前输入不变。','Export cancelled. Inputs unchanged.'));
-                else {dirty=false;setNote(draftStatus,tr('已导出草稿 JSON。','Draft JSON exported.'));}
+            if(current()&&text===snapshot()){
+                const message=fileSaveMessage(response,tr,{cancelled:tr('已取消导出，当前输入不变。','Export cancelled. Inputs unchanged.')});
+                if(saveReceipt(response,tr)==='saved')dirty=false;
+                setNote(draftStatus,message);
             }
-        }catch(e){if(!signal.aborted)setNote(draftStatus,ui.text(e.message),true);}
+        }catch(e){if(current())setNote(draftStatus,ui.text(e.message),true);}
         finally{exporting=false;exportDraft.disabled=false;}
     },'plain');
     exportDraft.hidden=!api.save;
@@ -114,6 +118,7 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
         }catch{unavailable();}
     }
     function restore(value){
+        draftRevision++;
         mode.value=value.mode;useCHE.checked=value.useCHE;scale.value=value.scale;
         potential.value=value.potential;T.value=value.T;ph.value=value.pH;
         body.replaceChildren();items.length=0;activeId=0;
@@ -153,12 +158,14 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
     file.onchange=async()=>{
         const selected=file.files[0];file.value='';
         if(!selected)return;
+        const request=++importSequence,revision=draftRevision;
+        const current=()=>!signal.aborted&&panel.open&&request===importSequence&&revision===draftRevision;
         let value;
         try{
             if(selected.size>maxDraftBytes)throw Error('size');
             value=parseReactionDraft(await selected.text());
-        }catch{if(!signal.aborted)invalidDraft();return;}
-        if(signal.aborted||!panel.open||!replaceOK())return;
+        }catch{if(current())invalidDraft();return;}
+        if(!current()||!replaceOK())return;
         restore(value);dirty=true;autosave();
         if(!dirty)setNote(draftStatus,tr('已导入并保存在本机，请重新核对后出图。','Imported and saved locally. Review the inputs before plotting.'));
     };
@@ -219,7 +226,7 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
     function enable(){saveDat.disabled=saveSvg.disabled=!api.save||!result||saving;}
     function invalidate(reordered=false,save=true) {
         confirm.checked=false;result=undefined;results.replaceChildren();results.hidden=true;enable();
-        if(save){dirty=draftChanged=true;autosave();}
+        if(save){draftRevision++;dirty=draftChanged=true;autosave();}
         setNote(warning,reordered===true&&mode.value==='step'?tr('顺序已变，请复核每个 ΔG 仍对应上一态到当前态。',
             'Order changed. Recheck each ΔG against the new preceding state.'):'');
     }
@@ -274,7 +281,7 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
         const saved=result;saving=true;enable();
         try{
             const status=await api.save('reaction-free-energy.'+ext,ext==='svg'?saved.chart:customReactionDat(saved.out));
-            if(!signal.aborted&&result===saved)setNote(warning,status?.cancelled?tr('已取消保存。','Save cancelled.'):tr('已导出 ','Exported ')+ext.toUpperCase());
+            if(!signal.aborted&&result===saved)setNote(warning,fileSaveMessage(status,tr));
         }catch(error){
             if(!signal.aborted&&result===saved)setNote(warning,ui.text(error.message),true);
         }finally{saving=false;enable();}

@@ -772,7 +772,7 @@ function nav() {
         termStopPolling();
     }
     $('#app').classList.toggle('readerPage', page === 'reader' || page === 'structure' || page === 'case');
-    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate:navigateAppPage,pickFeature:openLocalFeature});
+    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate:navigateAppPage,pickFeature:openLocalFeature,pasteTable:openPastedPlot});
 }
 
 function navigateAppPage(id) {
@@ -809,6 +809,15 @@ function openPotential(section='home',initialTask) {
     return task(async()=>{
         const {openPotentialWorkbench}=await import('/structure/potential-workbench.mjs');
         if(page===from)openPotentialWorkbench({doc:document,page:section,initialTask,saveChart:graphic=>saveLocalFigure('potential',graphic),saveText:saveLocalDat});
+    });
+}
+
+function openPastedPlot(){
+    const from=page;
+    return task(async()=>{
+        const {pasteNumericTable}=await import('/structure/figure-studio.mjs');
+        if(page!==from||document.querySelector('dialog[open],#modal .sheet'))return;
+        pasteNumericTable(document,graphic=>saveLocalFigure('table',graphic),()=>page===from);
     });
 }
 
@@ -2266,11 +2275,17 @@ function downloadStructureBlob(name, blob) {
     const link = document.createElement('a');
     link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    return {path:name};
+    return {path:name,downloadRequested:true};
 }
 async function saveStructureView(session,data) {
     const result=await writeStructureView(session,data);
+    await showSavedStructurePath(session,result);
     return session.caseLink?.save('figure',result) ?? result;
+}
+async function showSavedStructurePath(session,result) {
+    if(!result?.path)return;
+    const {hasSavedPath}=await import('/structure/save-receipt.mjs');
+    if(structureSession===session && hasSavedPath(result))toast('已保存到 '+result.path);
 }
 async function writeStructureView(session, {format, blob, width, height}) {
     if (format==='webm' || format==='apng') {
@@ -2281,7 +2296,6 @@ async function writeStructureView(session, {format, blob, width, height}) {
         if(structureSession!==session)return {cancelled:true};
         const result=await window.rdtNative.saveStructureMovie(name,format,bytes);
         if (result?.error) throw Error(result.error);
-        if (result?.path) toast('已保存到 '+result.path);
         return result;
     }
     if (structureSession !== session) return {cancelled:true};
@@ -2291,7 +2305,6 @@ async function writeStructureView(session, {format, blob, width, height}) {
         if (structureSession!==session) return {cancelled:true};
         if (format==='pdf' && !window.rdtNative?.saveAnalysisPdf) throw Error('PDF 需要桌面版。');
         const result=await saveLocalFigure(structureFileStem(session.path),{kind:'view',format,text,width,height});
-        if (result?.path) toast('已保存到 ' + result.path);
         return result;
     }
     if (window.rdtNative?.saveStructureImage) {
@@ -2299,7 +2312,6 @@ async function writeStructureView(session, {format, blob, width, height}) {
         if (structureSession !== session) return {cancelled:true};
         const result = await window.rdtNative.saveStructureImage(name, format, bytes);
         if (result?.error) throw Error(result.error);
-        if (result?.path) toast('已保存到 ' + result.path);
         return result;
     }
     return downloadStructureBlob(name, blob);
@@ -2308,11 +2320,13 @@ async function saveAnalysisGraphic(session,graphic) {
     if (structureSession!==session) return {cancelled:true};
     const point=session.caseLink?.current();
     const result=await saveLocalFigure(structureFileStem(session.path),graphic,()=>structureSession===session);
-    return session.caseLink?.save('figure',result,point) ?? result;
+    return session.caseLink?.save(graphic.kind==='plot-interval'?'data':'figure',result,point) ?? result;
 }
-async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=()=>true) {
+async function saveLocalFigure(stem,{kind,format,text,blob,width,height,analysis},active=()=>true) {
     if(format==='zip')return active()?saveStructureZip(stem+'-'+(kind||'plot')+'.mathpc.zip',blob,'figure'):{cancelled:true};
-    const name=stem+'-'+(kind || 'analysis')+'.'+format;
+    const suffix=kind==='plot-interval'&&['peak','area'].includes(analysis)?'plot-'+analysis:kind||'analysis';
+    const name=stem+'-'+suffix+'.'+format;
+    if(format==='dat'&&kind==='plot-interval')return active()?saveLocalDat(name,text):{cancelled:true};
     const native=window.rdtNative;
     if (format==='pdf' && native?.saveAnalysisPdf) {
         const result=await native.saveAnalysisPdf(name,text,width,height);
@@ -2389,6 +2403,16 @@ async function saveStructureBatch(session,{entries,read,destination,stem,signal,
     if (structureSession !== session) return {cancelled:true};
     if (destination !== 'local' && destination !== 'remote') throw Error('无效的导出目标');
     const native = window.rdtNative;
+    const {saveReceipt}=await import('/structure/save-receipt.mjs');
+    if (structureSession !== session || signal.aborted) return {cancelled:true};
+    const tr=(zh,en)=>window.rdtLocale?.language?.startsWith('en')?en:zh;
+    function confirmed(reply,count) {
+        const state=saveReceipt(reply,tr);
+        if (state==='cancelled') return false;
+        if (state!=='saved' || (reply?.count!=null && reply.count!==count))
+            throw Error(tr('未确认写入，请检查保存位置。','File write not confirmed. Check the destination.'));
+        return true;
+    }
     if (destination === 'local' && !native?.beginStructureBatch) {
         const encoder = new TextEncoder(), files = [];
         let bytes = 0;
@@ -2404,12 +2428,13 @@ async function saveStructureBatch(session,{entries,read,destination,stem,signal,
         }
         if (window.rdtNative?.saveStructureBatch) {
             const outcome = await window.rdtNative.saveStructureBatch(files);
-            if (outcome?.error) throw Error(outcome.error);
-            if (!outcome?.cancelled) for (const file of files) await onOutcome?.({name:file.name,status:'written'});
-            return outcome?.cancelled ? outcome : {...outcome,written:files.map(file => file.name),failed:[],skipped:[]};
+            if (!confirmed(outcome,files.length)) return {cancelled:true};
+            for (const file of files) await onOutcome?.({name:file.name,status:'written'});
+            return {...outcome,written:files.map(file => file.name),failed:[],skipped:[]};
         }
         const {batchArchive} = await import('/structure/batch.mjs');
-        return {...downloadStructureBlob(stem+'.zip',batchArchive(files)),written:files.map(file => file.name),failed:[],skipped:[]};
+        signal.throwIfAborted();
+        return {...downloadStructureBlob(stem+'.zip',batchArchive(files)),packed:files.map(file => file.name),written:[],failed:[],skipped:[]};
     }
     const local = destination === 'local';
     let opened = false;
@@ -2432,7 +2457,7 @@ async function saveStructureBatch(session,{entries,read,destination,stem,signal,
         return await streamBatch(entries,{conflicts,read,signal,onProgress,onConflicts,onOutcome,pauseOnError:local ? null : connectionLost,write:async (name,text) => {
             const result = local ? await native.writeStructureBatchFile({name,text})
                 : await rpc('structureExport',{server:session.server,source:session.path,name,text});
-            if (result?.error) throw Error(result.error);
+            if (!confirmed(result,1)) throw new DOMException('Cancelled','AbortError');
         }});
     } finally {
         if (opened) await native.endStructureBatch().catch(() => {});
@@ -2473,7 +2498,7 @@ async function saveStructureFile(session, data) {
         const entries=data.files.map(file=>({name:stem+file.suffix,text:file.text}));
         const result=await saveStructureBatch(session,{entries,stem,destination:data.destination,signal:session.abort.signal,
             read:async entry=>entry.text,onConflicts:conflicts=>{if (conflicts.length) throw Error('存在同名文件 · '+conflicts.join('、'));}});
-        if (!result.cancelled && result.written?.length!==entries.length)
+        if (!result.cancelled && !result.downloadRequested && result.written?.length!==entries.length)
             throw Error('仅写出 '+(result.written?.join('、') || '零个文件')+'；'+(result.failed?.[0]?.error || result.reason || '请核对保存目录。'));
         return result;
     }
@@ -2516,7 +2541,7 @@ async function saveStructureFile(session, data) {
     if (window.rdtNative?.saveStructure) {
         const result = await window.rdtNative.saveStructure(proposal, text, allowReplace ? {allowReplace:true} : undefined);
         if (result?.error) throw Error(result.error);
-        if (result?.path) toast('已保存到 ' + result.path);
+        await showSavedStructurePath(session,result);
         return result;
     }
     return downloadStructureBlob(proposal, new Blob([text], {type:'text/plain;charset=utf-8'}));
@@ -4176,7 +4201,8 @@ function openMultiwfnExamples(current){
 }
 async function openGeneratedStructure({frame,source:origin},active=()=>true,sample=null){
     if(!active()||!frame?.atoms?.length||frame.atoms.some(a=>a.occupancy!==undefined&&a.occupancy!==1))return false;
-    const {mountWorkbench}=await import('/structure/workbench.mjs');
+    const [{mountWorkbench},{hasSavedPath}]=await Promise.all([
+        import('/structure/workbench.mjs'),import('/structure/save-receipt.mjs')]);
     if(!active())return false;
     disposeStructurePage();
     const cod=typeof origin?.id==='string'&&/^\d{7}$/.test(origin.id) ? origin.id : '';
@@ -4229,7 +4255,7 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true,samp
                 if(data.destination!=='local')return {cancelled:true};
                 const payload=cod&&data.extension==='.cif'&&typeof data.text==='string'?{...data,text:'# COD '+cod+' — edited/exported by MatHPC Workbench\n'+data.text}:data;
                 const result=await saveStructureFile(session,payload);
-                if(result?.path&&!result.cancelled&&generatedFrame&&structureSession===session&&session.unmount?.currentFrame?.()===generatedFrame)
+                if(hasSavedPath(result)&&generatedFrame&&structureSession===session&&session.unmount?.currentFrame?.()===generatedFrame)
                     session.savedFrame=generatedFrame;
                 return result;
             },
@@ -4275,6 +4301,7 @@ async function renderLocal(pickNow,feature) {
             newStructure:()=>openNewStructureDialog(()=>page==='local' && stamp===localRender),
             multiwfnExamples:()=>openMultiwfnExamples(()=>page==='local' && stamp===localRender),
             reaction:()=>openReactionFreeEnergy(()=>page==='local' && stamp===localRender),
+            pasteTable:openPastedPlot,
             saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,phononSource,spectraFamily,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file,featureId)=>{
@@ -5324,7 +5351,7 @@ function transfersPage() {
 
 async function renderStructureJobs(body) {
     structureTaskApi ||= import('/structure/task-ledger.mjs');
-    const {listStructureJobs} = await structureTaskApi;
+    const {listStructureJobs,jobStateLabel} = await structureTaskApi;
     if (!body.isConnected || page !== 'transfers' || transferTab !== 'structure') return;
     const jobs = listStructureJobs(window).slice(0,40);
     body.replaceChildren();
@@ -5333,13 +5360,12 @@ async function renderStructureJobs(body) {
         $('#trLocal').onclick=()=>$('#sidebar [data-nav="local"]').click();
         return;
     }
-    const states = {running:'进行中',complete:'已完成',cancelled:'已停止',failed:'失败',partial:'部分成功',interrupted:'进程已中断'};
     for (const job of jobs) {
         const card = document.createElement('div');
         card.className = 'card rdt-structure-job';
         const heading = document.createElement('h3'); heading.textContent = job.kind+' · '+basename(job.path);
         const meta = document.createElement('p'); meta.className = 'muted';
-        meta.textContent = (states[job.status] || job.status)+(job.total ? ' · '+job.done+' / '+job.total : '')+
+        meta.textContent = jobStateLabel(job.status)+(job.total ? ' · '+job.done+' / '+job.total : '')+
             (job.detail ? ' · '+job.detail : '');
         const open = document.createElement('button');
         open.type = 'button'; open.className = 'small'; open.textContent = '打开工作台';

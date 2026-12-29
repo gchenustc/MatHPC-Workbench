@@ -5,10 +5,11 @@ import {setNote} from './research-ui.mjs';
 import {comparisonPanel} from './cohp-compare-view.mjs';
 import {binsPanel} from './cohp-bins-view.mjs';
 import {maskName} from './cohp-compare.mjs';
+import {energyInterval,setupEnergyReset} from './spectral-window.mjs';
 
 // The analysis always uses the whole filter, independent of pagination,
 // reference pins and the 3D preview limit.
-export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,reapply,stale}){
+export function bondGroupPanel(ctx,{data,items,translated,labelType,energyReference,selectBond,reapply,stale}){
     const {ui,tools,signal,status,errorOf}=ctx;
     const {el,btn,row,field,select,input,tr,ref}=ui;
     const card=ref(el('section','rs-card sp-chart'),'co-collection');
@@ -22,12 +23,13 @@ export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,r
     const spin=field(tr('自旋','Spin'),channel);spin.hidden=data.spins===1;
     const plotType=select('co-display',[['minus','−'+labelType],['raw',labelType],['integral','ICOHP(E)']]);
     const low=input('number','co-start',{step:'any',value:data.x[0]});
-    const high=input('number','co-end',{step:'any',value:data.x[0]<0&&data.x.at(-1)>=0?0:data.x.at(-1)});
-    const reference=btn(tr('至费米能','Up to EF'),'co-ef',()=>{low.value=data.x[0];high.value=0;reapply();},'plain');
-    reference.disabled=!(data.x[0]<0&&data.x.at(-1)>=0);
+    const reference=btn('','co-ef',()=>{low.value=data.x[0];high.value=end;reapply();},'plain');
+    const {end,hint}=setupEnergyReset(reference,data.x[0],data.x.at(-1),tr);
+    const high=input('number','co-end',{step:'any',value:end??''});
     const go=btn(tr('更新筛选与能窗','Apply and integrate'),'co-run',()=>{settings.open=false;reapply();},'primary');
     const energy=row(field(tr('下限 (eV)','From (eV)'),low),field(tr('上限 (eV)','To (eV)'),high),reference,go);
     energy.classList.add('sp-window');
+    if(hint)energy.append(el('span','rs-sub',hint));
     form.append(field(tr('计数方式','Count by'),unit),spin);
     const report=ref(el('p','sp-readout'),'co-stat'),summary=el('div','sp-group-summary');
     const guide=infoFold(ui,tr('计数、符号与抵消','Counts, signs and cancellation'),
@@ -130,7 +132,7 @@ export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,r
             summary.replaceChildren(dataTable(ui,'co-areas',[mode+' (eV)',tr('成键','Bonding'),tr('反键','Antibonding'),tr('净值','Net'),tr('成键占比','Bond %'),tr('反键占比','Anti %')],stats));
             report.textContent=tr('匹配记录 ','Matched records ')+group.records+'  ·  '+
                 (group.count==='unique'?tr('独立周期键 ','Unique periodic bonds '):tr('按记录 ','Per record '))+group.size+
-                '    ·    E − EF   ['+fmt(group.low)+', '+fmt(group.high)+'] eV';
+                '    ·    E − EF   '+energyInterval(group.low,group.high);
         }
         report.className='sp-readout';
         const value=plotType.value,scale=(value==='minus'?-1:1)/divisor;
@@ -142,7 +144,8 @@ export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,r
         const vlines=[...new Set([0,group.low,group.high])].map(value=>({value}));
         model={title:(compare?'A / B · '+operation.selectedOptions[0].textContent+channelName:label)+' · '+plotType.selectedOptions[0].textContent,note:report.textContent,
             xLabel:'E − EF (eV)',yLabel:plotType.selectedOptions[0].textContent+(value==='integral'?' (eV)':''),
-            vlines,hlines:[{value:0}],shade:[{a:group.low,b:group.high}],curves,
+            vlines,hlines:[{value:0}],shade:[{a:group.low,b:group.high}],
+            curves:curves.map(c=>({...c,xUnit:'eV',unit:value==='integral'?'eV':'',energyReference})),
             hint:tr('阴影为积分能窗。点击排名可在右侧查看对应的单键。','Shading marks the integration window. Select a ranking row to locate the bond.')};
         chart.set(model);content.hidden=false;switchView(view);
     }
@@ -178,7 +181,7 @@ export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,r
             sortRows();draw();
         }catch(e){
             if(signal.aborted)return;
-            clear(errorOf(e)+'   ·   ['+fmt(data.x[0])+', '+fmt(data.x.at(-1))+'] eV',true);
+            clear(errorOf(e)+'   ·   '+energyInterval(data.x[0],data.x.at(-1)),true);
         }finally{if(!signal.aborted)status();}
     }
     function sortRows(){

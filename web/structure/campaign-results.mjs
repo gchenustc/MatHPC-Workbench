@@ -183,13 +183,13 @@ export function showCampaignResults(doc,api){
         },lock);
     }
     function plot(){
-        const curves=campaignCurves(assessed);
+        const curves=campaignCurves(assessed,manifest.unit);
         if(!curves.length || !complete)return;
         if(curves.length>64)return setNote(note,tr('最多 64 组曲线。请导出数据分组绘图。','At most 64 curves. Save the table to plot groups separately.'),true);
         showFigureStudio(doc,{kind:'campaign',title:manifest.name,xLabel:manifest.axis+' ('+manifest.unit+')',yLabel:'ΔE (meV/atom)',curves},
             async graphic=>{
                 const reply=await api.saveChart(graphic);
-                if(!reply?.cancelled)recordCase(api.storage,api.server,api.folder,{type:'figure',artifact:manifest.name+'.'+graphic.format,
+                if(!reply?.cancelled)recordCase(api.storage,api.server,api.folder,{type:graphic.kind==='plot-interval'?'data':'figure',artifact:manifest.name+'.'+graphic.format,
                     name:manifestName,engine:manifest.engine});
                 return reply;
             },panel);

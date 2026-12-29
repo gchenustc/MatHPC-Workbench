@@ -34,6 +34,24 @@ export function inputFormat(name){
     return format;
 }
 
+// Keep low-level parser messages intact for other readers. At the quick entry,
+// explain common mistakes in the selected language without echoing raw rows.
+export function inputSourceDetail(detail,tr){
+    const xyz=detail.match(/^Incomplete trailing XYZ frame at line (\d+): expected (\d+) atom rows$/);
+    if(xyz)return tr('第 '+xyz[1]+' 行开始的 XYZ 帧不完整，应有 '+xyz[2]+' 行原子坐标。',
+        'The XYZ frame starting at line '+xyz[1]+' is incomplete. Expected '+xyz[2]+' rows of coordinates.');
+    const line=detail.match(/^Line (\d+): Invalid (atom count|Cartesian position)(?::|\.)/);
+    if(line)return line[2]==='atom count'?
+        tr('第 '+line[1]+' 行的原子数无效，请核对文件格式。','Invalid atom count at line '+line[1]+'. Check the file format.'):
+        tr('第 '+line[1]+' 行的原子坐标无效，请核对 X、Y、Z 三列。','Invalid coordinates at line '+line[1]+'. Check X, Y and Z.');
+    const pos=detail.match(/^Unexpected EOF while reading atom position (\d+) of (\d+)$/);
+    if(pos)return tr('共需 '+pos[2]+' 个原子，文件在第 '+pos[1]+' 个原子的坐标前结束。',detail);
+    if(detail==='Unexpected EOF while reading VASP scale')return tr('缺少第 2 行的晶胞缩放系数，请检查是否为 VASP 结构文件。',detail);
+    if(detail==='CIF must begin with a data_ block')return tr('CIF 文件开头应有 data_ 数据块。',detail);
+    if(detail==='PDB 文件中没有 ATOM 或 HETATM 坐标记录。')return tr(detail,'The PDB file has no ATOM or HETATM coordinate records.');
+    return /[\u3400-\u9fff]/.test(detail)?tr(detail,'Invalid structure. Check the header, atom count and coordinates.'):detail;
+}
+
 export function inputSource(name,content){
     const format=inputFormat(name);
     if(typeof content!=='string'||!content.trim())
@@ -94,14 +112,16 @@ export function fullSettings(engine,values,selected){
     return input;
 }
 
+export function inputRequiresStructure(engine,values){
+    return engine==='cp2k'&&['GEO_OPT','CELL_OPT','MD'].includes(values.run);
+}
+
 export function generateInput(engine,values,selected){
     if(!selected){
         const input=inputParameters(engine,values);
-        if(engine==='cp2k'){
-            if(['GEO_OPT','CELL_OPT','MD'].includes(input.run))
-                throw message('请先选择结构，再预览或导出优化和分子动力学输入。','Select a structure to preview or export optimization and MD inputs.');
-            return buildCp2kControls(input);
-        }
+        if(inputRequiresStructure(engine,input))
+            throw message('请先选择结构，再预览或导出优化和分子动力学输入。','Select a structure to preview or export optimization and MD inputs.');
+        if(engine==='cp2k')return buildCp2kControls(input);
         if(engine==='vasp')return buildVaspControls(input);
         return buildLammpsControls(input);
     }

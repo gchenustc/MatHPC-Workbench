@@ -1,4 +1,5 @@
 import {cp2kLabNumber} from '../interface/cp2k-lab-tools.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {mountIllustrations} from './illustration-tools.mjs';
 import {restrictLayer} from './visual/section.mjs';
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
@@ -40,7 +41,7 @@ import {frameReceipt,sameReceipt,sameBatchDirectory,auditLocalBatch,checkBatchSo
     auditReport,auditFolderError,auditSourceError,outputChanged} from './batch-audit.mjs';
 import {mountWorkbenchEntries,catalogPanel} from './workbench-entry-guidance.mjs';
 import {mountWorkbenchGuide,revealWorkbenchPanel} from './workbench-guide.mjs';
-import {listStructureJobs,jobEvent,jobPrefix} from './task-ledger.mjs';
+import {listStructureJobs,jobEvent,jobPrefix,jobStateLabel} from './task-ledger.mjs';
 import {mountSelectionPanel} from './selection-panel.mjs';
 import {mountVacuumCompression} from './visual/vacuum-compression-panel.mjs';
 import {atomOrderWithRemoved,mountAtomRows} from './atom-table.mjs';
@@ -2006,6 +2007,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   auditButton.hidden=fillButton.hidden=auditLines.hidden=true;
   let auditResult;
   const englishAudit=()=>String(win.rdtLocale?.language || doc.documentElement.lang).startsWith('en');
+  const exportText=(zh,en)=>englishAudit()?en:zh;
   function renderAudit() {
     auditLines.setAttribute('aria-label',englishAudit() ? 'Local batch audit results' : '本机批次验收结果');
     auditLines.hidden=!auditResult;
@@ -2231,11 +2233,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   taskDialog.append(taskHeading,taskRows);
   function showTaskProgress() {
     if (!taskDialog.open) return;
-    const states = {running:'进行中',complete:'已完成',cancelled:'已停止',failed:'失败',partial:'部分成功',interrupted:'进程已中断'};
     const jobs = listStructureJobs(win).filter(job => (sessionKey ? JSON.stringify([job.server,job.path]) === sessionKey : job.path === path)).slice(0,12);
     const rows = jobs.map(job => {
       const row = el('div','swb-task-entry');
-      row.append(el('strong','',job.kind),el('p','swb-hint',(states[job.status] || job.status)+
+      row.append(el('strong','',job.kind),el('p','swb-hint',jobStateLabel(job.status)+
         (job.total ? ' · '+job.done+' / '+job.total : '')+(job.detail ? ' · '+job.detail : '')));
       if (job.status === 'running') {
         const progress = el('progress');
@@ -5332,9 +5333,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearReview(); exporting = true; renderNav(); message('正在导出当前帧…');
     try {
       const result = await onExport(payload,generatedFrame);
-      if (!disposed) message(result === false || result?.cancelled ? '已取消导出。'
-        : result?.recoverable ? '已覆盖保存。已保存上一版，可在这里恢复。'
-        : payload.suffix?.startsWith('standard-') ? '已导出所选晶胞。' : '已导出当前帧。');
+      if (disposed) return;
+      const complete=payload.files?.length && result?.written?.length===payload.files.length;
+      const receipt=complete && result.ok===undefined ? {...result,ok:true} : result;
+      message(fileSaveMessage(receipt,exportText,{cancelled:'已取消导出。',
+        saved:result?.recoverable ? '已覆盖保存。已保存上一版，可在这里恢复。'
+          : payload.suffix?.startsWith('standard-') ? '已导出所选晶胞。' : '已导出当前帧。'}));
     } catch (error) {
       if (!disposed) message(`导出失败：${errorText(error)}`, true);
     } finally {
@@ -5402,7 +5406,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const {width,height}=viewport.captureSize(settings.scale,settings.dimensions);
       const blob = await viewport.capture(settings);
       const result = disposed ? false : await onExportImage({format,blob,width,height});
-      if (!disposed && request===frameRequest) message(result === false || result?.cancelled ? '已取消图片导出。' : '已保存结构图片。');
+      if (!disposed && request===frameRequest) message(fileSaveMessage(result,exportText,{
+        cancelled:'已取消图片导出。',saved:'已保存结构图片。'}));
     } catch (error) {
       if (!disposed && request===frameRequest) message(`图片导出失败：${errorText(error)}`, true);
     } finally {
@@ -5707,6 +5712,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       }});
       if (disposed) return;
       const {written = [],failed = [],skipped = [],remaining = payload.entries.length} = outcome || {};
+      if (outcome?.downloadRequested) {
+        batchOutput.textContent=fileSaveMessage(outcome,exportText);
+        reportLines.value=(outcome.packed||[]).map(name=>exportText('已打包','Packed')+'\t'+name).join('\n');
+        batchReport.hidden=!reportLines.value;
+        return;
+      }
       batchOutput.textContent = (outcome?.paused ? '连接中断，批次已暂停 · ' : outcome?.cancelled ? '批量导出已停止 · ' : '')+
         '已导出 '+written.length+' 个结构文件'+(failed.length || skipped.length || outcome?.cancelled ? ' · '+failed.length+
           ' 失败 · '+skipped.length+' 跳过'+(outcome?.paused || outcome?.cancelled ? ' · '+remaining+' 未处理' : '') : '。');

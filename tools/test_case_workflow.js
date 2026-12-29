@@ -41,6 +41,11 @@ test('case events are isolated by server and folder, deduplicated and contain no
     const link=createCaseLink({session:{server,path:'/Si/OUTCAR'},storage,engine:'VASP'});
     link.save('figure',{path:'C:\\demo\\plot.svg'});
     link.save('figure',{path:'bad.png',cancelled:true});link.save('data',{error:'stop',path:'bad.dat'});
+    for(const extra of [{downloadRequested:true},{ok:false},{saved:false},{canceled:true}]){
+        const reply={path:'bad.csv',...extra};
+        assert.equal(link.save('data',reply),reply);
+        assert.equal(caseHistory(storage,server,folder).length,2,JSON.stringify(extra));
+    }
     assert.equal(caseHistory(storage,server,folder).length,2);
     assert.doesNotMatch([...storage.map.values()].join(''),/secret|PASSWORD|foo|demo|bad\./);
     recordCase(storage,'s2',folder,{type:'input',name:'INCAR'});

@@ -140,6 +140,14 @@ test('folder and .mhresult import, folder export and all native save outcomes',a
   assert.equal(calls.length,2);
   assert.equal(calls[0][2],'potential-result');
   assert.ok(calls[0][1] instanceof ArrayBuffer);
+  const bridge=answer=>({rdtNative:{saveCp2kArchive:async()=>answer}});
+  assert.equal(await saveResult(packet,bridge({canceled:true,path:'old'})),false);
+  await assert.rejects(saveResult(packet,bridge({path:'x',error:'disk full'})),/disk full/);
+  await assert.rejects(saveResult(packet,bridge(null)),/未确认/);
+  const browser={downloadRequested:true,path:'proposed.mhresult'};
+  assert.deepEqual(await saveResult(packet,bridge(browser)),browser);
+  const chosen={path:'chosen.mhresult'};
+  assert.deepEqual(await saveResult(packet,bridge(chosen)),chosen);
 });
 
 function flatten(directory,prefix){

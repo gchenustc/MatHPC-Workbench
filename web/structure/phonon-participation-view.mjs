@@ -63,7 +63,7 @@ export function participationPanel(ui,{nameOf,change,pickSite,pickMode,mark}){
             const qs=data.qs[qIndex].modes;
             const freq=j=>fmt(qs[j].frequency*result.scale*phononFactor[unit],7)+' '+unit;
             return {title:'PR · q '+(qIndex+1)+' · '+weight,note:name,xLabel:tr('模态编号','Mode index'),yLabel:'PR',ylim:[0,1.05],
-                curves:[{label:'PR',x:qs.map((_,i)=>i+1),y:cache.rows.map(r=>r.pr),pointsOnly:true}],
+                curves:[{label:'PR',x:qs.map((_,i)=>i+1),y:cache.rows.map(r=>r.pr),xUnit:'index',unit:'1',pointsOnly:true}],
                 vlines:result.indices.map(j=>({value:j+1})),
                 hint:tr('每个点对应一个模态。点击跳转到相应振动。','Each point is one mode. Pick a point to inspect that vibration.'),
                 describe:({j,y})=>'#'+(j+1)+' · '+freq(j)+' · PR '+fmt(y,6)};
@@ -74,7 +74,7 @@ export function participationPanel(ui,{nameOf,change,pickSite,pickMode,mark}){
             xlim:[.5,rows.length+.5],groupedBars:true,
             yLabel:tr('贡献 (%)','Contribution (%)'),ylim:[0,Math.max(1,Math.max(...rows.map(r=>r.weight))*108)],
             xTicks:rows.length<=30?rows.map((r,i)=>({value:i+1,label:isSite?String(r.i+1):r.element})):undefined,
-            curves:[tr('总计','Total'),'X','Y','Z'].map((label,k)=>({label,x,
+            curves:[tr('总计','Total'),'X','Y','Z'].map((label,k)=>({label,x,xUnit:'index',unit:'%',
                 y:rows.map(r=>100*(k===0?r.weight:r.axes[k-1])),pointsOnly:true,
                 radii:new Float32Array(x.length).fill(k===0?5:3)})),
             hint:tr('点选原子或元素，在结构中标出对应位点。','Pick a site or element to highlight it in the structure.'),

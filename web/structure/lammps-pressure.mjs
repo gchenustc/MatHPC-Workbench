@@ -5,7 +5,9 @@
 // pass/fail criterion: rounding and the chosen pressure compute matter.
 import {thermoColumnUnit} from './lammps-thermo.mjs';
 
-const fields = ['pxx','pyy','pzz','pxy','pxz','pyz','press'];
+const fields = Object.freeze(['pxx','pyy','pzz','pxy','pxz','pyz','press']);
+export {fields as pressureFields};
+export const pressureLabel = key => key[0].toUpperCase()+key.slice(1);
 const isDimension = value => value===2 || value===3;
 const finite = value => Number.isFinite(value) ? value : null;
 
@@ -90,6 +92,36 @@ function* records(segment,layout) {
 /** Full-resolution export, including records with missing values. */
 export function pressureRows(segment,{dimension}={}) {
     return records(segment,plan(segment,dimension));
+}
+
+// Keep the in-memory plot and the DAT writer on the same full-resolution
+// records. A missing observation is NaN in memory and prints as "NaN" in DAT.
+export function pressureReportTable(segment,summary,principal=false) {
+    const {dimension,unit,components,total}=summary;
+    const clean=s=>String(s??'unknown').replace(/[\t\r\n]/g,' ');
+    const value=n=>Number.isFinite(n)?n:NaN;
+    const signals=principal?(dimension===2?['P1','P2','span']:['P1','P2','P3','span']):
+        [...fields.map(pressureLabel),'mean','delta'];
+    const labels=['record_index','source_line','source_end_line','Step','Time',...signals,'reason'];
+    const pressureUnits=principal?signals.map(()=>clean(unit)):
+        [...fields.map(k=>clean(components[k].unit)),clean(unit),clean(unit)];
+    const time=segment.columns.find(col=>col.key==='time')?.unit;
+    const units=['index','line','line','step',clean(time),...pressureUnits,'code'];
+    function* rows(){
+        const readRows=principal?principalPressureRows:pressureRows;
+        for(const p of readRows(segment,{dimension})){
+            const row=[p.index+1,p.line,p.endLine,value(p.step),value(p.time)];
+            if(principal){
+                for(let i=0;i<signals.length-1;i++)row.push(value(p.values?.[i]));
+                row.push(value(p.span),p.reason??'ok');
+            }else{
+                for(const key of fields)row.push(value(p[key]));
+                row.push(value(p.mean),value(p.diff),p.reason??'compared');
+            }
+            yield row;
+        }
+    }
+    return {kind:principal?'principal':'check',labels,units,total,rows};
 }
 
 /** One pass over the original rows, including compact pages. Only retain the

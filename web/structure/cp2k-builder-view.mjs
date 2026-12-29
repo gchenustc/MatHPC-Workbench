@@ -1,4 +1,5 @@
 import {inputEnergy} from './input-energy.mjs';
+import {inputSaveError,inputSaveMessage} from './save-receipt.mjs';
 import {indexCp2kBasis} from './cp2k-basis-index.mjs';
 import {inputSections,revealSetting} from './input-settings.mjs';
 import {researchUI} from './research-ui.mjs';
@@ -1110,15 +1111,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       }
       settingsGroups.refresh();
     },
-    async save(name,files) {
-      if (busy || disposed) return;
-      busy=true;
-      try {await archive(name,files);}
-      finally {
-        busy=false;
-        if (!disposed) advanced.disabled=local.disabled=remote.disabled=copy.disabled=createArchive.disabled=!validResult;
-      }
-    }
+    save:archive
   }) : null;
   function labelPreview() {
     previewTitle.textContent=stages?.panel.open && !stages.panel.hidden
@@ -1138,15 +1131,15 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const packagePreview=create('pre','cp2k-package-preview');
   packagePreview.tabIndex=0;
   const createArchive=button('导出完整项目 ZIP',async()=>{
+    if (busy || disposed || !saveArchive) return;
     const result=compute();
-    if (!result || busy || !saveArchive) return;
+    if (!result) return;
     try {
-      busy=true;createArchive.disabled=true;
       const plan=cp2kPackagePlan(result,opts.project,attachments);
       await archive(opts.project+'-project.zip',cp2kPackageFiles(plan));
     } catch(error) {if (!disposed) projectStatus.textContent=translatedError(error);}
-    finally {busy=false;if (!disposed) createArchive.disabled=!validResult;}
   },'primary');
+  createArchive.dataset.cp2kSave='archive';
   fileInputs.addEventListener('change',async()=>{
     const selected=[...fileInputs.files];
     fileInputs.value='';
@@ -1689,6 +1682,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     fragments.disabled=!saveArchive || !opts.collective.length;
   }
   function compute() {
+    // A synchronous export consumes pending edits. Do not let an older
+    // animation-frame callback erase the receipt on the next paint.
+    if(request)win.cancelAnimationFrame(request);
     checksBefore.update();
     request=0;
     let result,error;
@@ -1756,15 +1752,32 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     snapshot?.update(null);
     if (!request) request=win.requestAnimationFrame(compute);
   }
-  async function archive(name,files) {
+  async function saveOutput(write,zip) {
+    if (busy || disposed) return;
+    const snapshot=validResult;
+    busy=true;
+    advanced.disabled=local.disabled=remote.disabled=copy.disabled=createArchive.disabled=true;
+    status.dataset.error='false';
+    status.textContent=tr('正在保存…','Saving…');
     try {
-      const response=await saveArchive(name,files);
-      if (!disposed) status.textContent=response?.cancelled ? '已取消保存。' : '项目包已保存 '+name+'。';
+      const response=await write();
+      if (disposed || (validationError && snapshot!==validResult)) return;
+      status.textContent=inputSaveMessage(response,tr,{zip,changed:snapshot!==validResult});
+      status.dataset.error='false';
     } catch(error) {
-      if (!disposed) {status.dataset.error='true';status.textContent=error.message;}
+      if (disposed || (validationError && snapshot!==validResult)) return;
+      status.dataset.error='true';
+      status.textContent=inputSaveError(error,tr);
+    } finally {
+      busy=false;
+      if (!disposed) advanced.disabled=local.disabled=remote.disabled=copy.disabled=createArchive.disabled=!validResult;
     }
   }
+  function archive(name,files) {
+    return saveOutput(()=>saveArchive(name,files),true);
+  }
   async function exportScan() {
+    if (busy || disposed) return;
     try {
       if (!compute()) throw validationError ?? Error(status.textContent);
       const scan=parseCp2kScan(...Object.values(sweepInputs).map(input=>input.value));
@@ -1779,12 +1792,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     if (busy || disposed) return;
     const result=compute();
     if (!result) return;
-    busy=true;local.disabled=remote.disabled=copy.disabled=true;
-    try {
-      const response=await save({text:result.text,name:opts.project+'.inp',destination});
-      if (!disposed) status.textContent=response?.cancelled ? '已取消保存。' : '已保存 '+opts.project+'.inp。';
-    } catch(error) {if (!disposed) {status.dataset.error='true';status.textContent=error.message;}}
-    finally {if (!disposed) {busy=false;local.disabled=remote.disabled=copy.disabled=!validResult;}}
+    await saveOutput(()=>save({text:result.text,name:opts.project+'.inp',destination}),false);
   }
   async function copyText() {
     const current=compute();

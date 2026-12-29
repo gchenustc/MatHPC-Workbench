@@ -115,7 +115,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                             structure:['localNewStructure','localOpenStructureFiles','localPotentialWorkbench','localTrajectoryStitch','localVaspNeb'],
                             results:['localOpenOutput','localPotentialResults','localCompareCases','localOutputAudit','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn'],
                             inputs:['localGenerateCp2k','localGenerateVasp','localGenerateLammps','localEditInput','localOpenCase','localArtifactHandoff','localHandoffAudit'],
-                            plots:['localImportTable','localOpenPlot','localReactionFreeEnergy']
+                            plots:['localImportTable','localOpenPlot','localPasteTable','localReactionFreeEnergy']
                         }[task],task+' at '+w+'px');
                         if(w===1360)await screenshot('v262-'+task+'-tools-'+suffix);
                         await key('Escape',27);

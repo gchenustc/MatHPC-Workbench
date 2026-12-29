@@ -1,4 +1,5 @@
 import {showOverlay} from './potential-comparison-plot.mjs';
+import {fileSaveMessage} from './save-receipt.mjs';
 import {overlaySegments,summaryLocation} from './potential-comparison-traces.mjs';
 import {pairControls} from './potential-comparison-pair-view.mjs';
 import {displayFloor,energyOrder,staticEnergySets} from './potential-comparison-energy.mjs';
@@ -282,9 +283,9 @@ function exportDialog(ui,batch){
     profile.disabled=zip.disabled=folder.disabled=true;
     setNote(note,tr('正在核验并整理各势输出…','Checking model outputs…'));
     try{
-      const ok=directory?await writeComparisonFolder(batch,await win.showDirectoryPicker({mode:'readwrite'}),profile.value):
+      const reply=directory?await writeComparisonFolder(batch,await win.showDirectoryPicker({mode:'readwrite'}),profile.value):
         await saveComparison(batch,profile.value,win);
-      setNote(note,ok?tr('已提交本机保存。','Sent to local storage.'):tr('已取消。','Cancelled.'));
+      setNote(note,directory?tr('已保存到新目录 ','Saved to new folder ')+reply:fileSaveMessage(reply,tr));
     }catch(e){
       if(e.name==='AbortError')setNote(note,tr('已取消。','Cancelled.'));
       else setNote(note,ui.english?e.english||e.message:e.message,true);

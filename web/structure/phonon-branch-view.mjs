@@ -124,7 +124,7 @@ export function branchPanel(ui,{plot,signal,state,selectMode,restoreMotion,chang
         const groupName=group.value==='element'?element.value:group.value==='sites'?'#'+sites.value:tr('全部','All');
         const title=mode.selectedOptions[0].textContent+'   ·   q '+(seed.qi+1)+' #'+(seed.mi+1);
         const curves=(axes?['X','Y','Z']:match?[tr('最佳重叠度','Best overlap²'),tr('次选重叠度','Runner-up overlap²')]:[freq?tr('频率','Frequency'):pr?'PR':groupName]).map((label,d)=>({
-            label,x,color:match&&d===1?'#099883':undefined,dash:match&&d===1,markers:rows.length<=60,
+            label,x,unit:freq?unit:pr||match?'1':'%',color:match&&d===1?'#099883':undefined,dash:match&&d===1,markers:rows.length<=60,
             y:rows.map(r=>freq?r.thz*phononFactor[unit]:pr?r.pr:match?(d?r.edge?.runner:r.edge?.score)??NaN:100*(axes?r.selectedAxes[d]:r.share))
         }));
         const xTicks=state().data.ticks?.filter(t=>t.value>=x[0]-1e-9&&t.value<=x.at(-1)+1e-9).map(t=>{
@@ -230,7 +230,7 @@ export function branchPanel(ui,{plot,signal,state,selectMode,restoreMotion,chang
             for(const [j,r] of result.rows.entries())if(r.flags.length){
                 for(const c of curves)if(Number.isFinite(c.y[j])){x.push(c.x[j]);y.push(c.y[j]);}
             }
-            return x.length?[...curves,{x,y,pointsOnly:true,color:'#e07a22',label:tr('需核对','Review')}]:curves;
+            return x.length?[...curves,{x,y,unit:curves[0].unit,pointsOnly:true,color:'#e07a22',label:tr('需核对','Review')}]:curves;
         },
         preview(qi,mi){return previewRow && previewRow.qi===qi && previewRow.mi===mi ? previewRow.edge.second : undefined;},
         chartPick(j,i){if(result)jump(result.first+j,mode.value==='match'&&i===1);},

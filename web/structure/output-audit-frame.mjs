@@ -120,8 +120,10 @@ function extended(text,lines,index,ase){
     let xyz;
     try{xyz=parseXyz(text,{strictMetadata:true,onHeader:h=>headers.push(h)});}
     catch(error){
-        requireAudit(false,'ExtXYZ 有重复字段、截断或无效数据。','Duplicate field, truncation or invalid ExtXYZ data.',
-            integer(/line (\d+)/i.exec(error.message)?.[1]));
+        const at=integer(/line (\d+)/i.exec(error.message)?.[1]);
+        if(error.code==='EXTXYZ_STEP_CONFLICT')
+            requireAudit(false,'ExtXYZ 的步号冲突。','ExtXYZ has conflicting steps.',at);
+        requireAudit(false,'ExtXYZ 有重复字段、截断或无效数据。','Duplicate field, truncation or invalid ExtXYZ data.',at);
     }
     const h=atIndex(headers,index),f=xyz.getFrame(index);
     let start=0;
@@ -133,9 +135,8 @@ function extended(text,lines,index,ase){
     const length=h.get('length_units')??h.get('units');
     const props=(h.get('properties')??'').toLowerCase().split(':').filter((_,i)=>i%3===0);
     const aliases=[['species','element'],['id','atom_id'],['pos','positions'],['force','forces']];
-    requireAudit(aliases.every(pair=>pair.filter(k=>props.includes(k)).length<=1)&&
-        (!h.has('step')||!h.has('timestep')||real(h.get('step'))===real(h.get('timestep'))),
-        'ExtXYZ 有重复的属性别名或冲突的步号。','Ambiguous ExtXYZ property aliases or conflicting steps.',line);
+    requireAudit(aliases.every(pair=>pair.filter(k=>props.includes(k)).length<=1),
+        'ExtXYZ 有重复的属性别名。','Ambiguous ExtXYZ property aliases.',line);
     requireAudit(xyz.format==='extxyz'&&h.has('pbc')&&f.cell&&h.has('properties')&&
         [length,h.get('units')??length].every(u=>/^(angstrom|Å)$/i.test(u))&&
         /^eV\/(?:Angstrom|Å)$/i.test(h.get('force_units'))&&

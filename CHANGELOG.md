@@ -4,6 +4,44 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 0.1.2 · 2026-12-31
+
+### English
+
+#### New features
+
+1. Find tools with names copied from papers
+   - Features and Ctrl+K recognize more punctuation variants and full-width characters. Searching for `HOMO–LUMO` or `HOMO/LUMO` finds the same CP2K tool. To jump to a server folder, search for “Open remote path”.
+2. Inspect fits and integrals in Plot studio
+   - The fit equation shows the full X origin. On densely sampled curves, the integral preview keeps more of the short peaks and dips above and below the baseline.
+
+#### Fixes
+
+1. Structure editing and initial velocities
+   - Restoring atoms deleted in batches keeps their order, visibility and LAMMPS image flags. Replacing an element clears the old velocity at that site.
+   - The ML potential workbench no longer treats position columns in an extended XYZ file as velocities. Conflicting steps, times or units block a match. In Calculation input, a failed read clears the old preview and disables export until the input is valid.
+2. CP2K results and curve analysis
+   - Switching to a CP2K `.ener` table keeps the log’s time, run and version checks. You can still inspect unmatched velocities separately and export them as DAT.
+   - Interval means and net areas retain small contributions when large positive and negative values nearly cancel. Reopening an interval DAT export preserves turning points in return sweeps.
+
+### 简体中文
+
+#### 新增功能
+
+1. 直接用论文中的术语查找工具
+   - 「功能」和 Ctrl+K 支持更多标点变体和全角字符。搜索 `HOMO–LUMO` 或 `HOMO/LUMO` 都能找到同一项 CP2K 工具。要打开服务器目录，可搜索「路径直达」。
+2. 在科研绘图中核对拟合与积分
+   - 拟合公式完整显示 X 轴原点。采样点密集时，积分预览能保留更多基线上下的窄峰和窄谷。
+
+#### 问题修复
+
+1. 结构编辑与初速度
+   - 分批删除再还原原子时，保留原有顺序、可见性和 LAMMPS 镜像标记。替换元素后，清除该位点原有的速度。
+   - 通用势工作台不再把扩展 XYZ 的坐标列当作速度。步号、时间或单位有冲突时停止配对。计算输入窗口读取失败后会清空旧预览，输入有效后才能重新导出。
+2. CP2K 结果与曲线分析
+   - 切换到 CP2K 的 `.ener` 表后，仍会核对日志中的时间、运行段和版本。未能配对的速度仍可单独查看并导出为 DAT。
+   - 较大的正负值接近抵消时，区间均值和净积分能保留微小贡献。重新打开区间分析导出的 DAT 时，回扫曲线的折返点得以保留。
+
 ## 0.1.1 · 2026-12-29
 
 ### English

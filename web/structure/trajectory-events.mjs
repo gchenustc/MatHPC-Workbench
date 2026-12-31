@@ -197,7 +197,11 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     if (periodic && (!frame.cell || frame.pbcKnown?.some(known=>!known) || !axes.some(Boolean)))
       throw Error('最小镜像需要已知的周期晶胞。无周期分析请选择直接距离。');
     const closest=!geometric && nearestImageSolver(frame.cell,axes);
-    const delta=(a,b)=>closest(sub(a.position,b.position)).delta;
+    const delta=(a,b)=>{
+      const image=closest(sub(a.position,b.position));
+      if(!image)throw Error('第 '+(index+1)+' 帧无法确定原子间位移。请检查晶胞和坐标。');
+      return image.delta;
+    };
     const [a,b,c]=atoms;
     const {step,raw,fs,origin,style}=trajectoryClock(frame);
     const time=clock==='frame' ? index+1 : clock==='step' ? (Number.isSafeInteger(step)?scaledTime(step,dt):undefined)

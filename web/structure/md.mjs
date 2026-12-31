@@ -201,28 +201,83 @@ function unquote(text, line) {
   return text.replace(/\\(.)/g, (_, c) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c);
 }
 const extendedXyz = attrs => attrs.has('properties') || attrs.has('lattice') || attrs.has('origin') || attrs.has('pbc');
+// Only a quote/bracket immediately after an assignment opens a quoted
+// value. A free apostrophe in a name must not hide a later unit declaration.
+function xyzValue(line, pattern, key, i, commaSeparated = false) {
+  const start = pattern.lastIndex;
+  const close = ({ '"': '"', "'": "'", '[': ']', '{': '}' })[line[start]];
+  if (close) {
+    let stop = start + 1;
+    for (; stop < line.length && line[stop] !== close; stop++) if (line[stop] === '\\') stop++;
+    // A decoded free-text title may contain an unmatched bracket. The
+    // actual ExtXYZ header still goes through strict delimiter checks.
+    if (stop >= line.length && commaSeparated) return '';
+    if (stop >= line.length) throw error(i, 'Unclosed ExtXYZ value for '+key+'.');
+    pattern.lastIndex = stop + 1;
+    return unquote(line.slice(start + 1, stop), i);
+  }
+  const delimiters = commaSeparated ? /[\s,]/ : /\s/;
+  let stop = start;
+  while (stop < line.length && !delimiters.test(line[stop])) stop++;
+  pattern.lastIndex = stop;
+  return line.slice(start, stop);
+}
+
+// Inspect every declaration, including repeats, without treating fields inside
+// quoted comments as metadata. Plain CP2K XYZ also uses commas as separators.
+function* xyzDeclarations(header, accepts, i = 0) {
+  // Only unit declarations use a colon. In "Velocity: unit=...", the
+  // first word is prose. Skip other assignments only for delimited values.
+  const pattern = /(?:^|[\s,])(velocity\s+units?|[A-Za-z_][\w.-]*)\s*([:=])/ig;
+  for (let m; (m = pattern.exec(header));) {
+    const key = m[1].toLowerCase();
+    const relevant = accepts(key,m[2]);
+    if (!relevant && m[2] !== '=') continue;
+    let start = pattern.lastIndex;
+    while (start < header.length && /\s/.test(header[start])) start++;
+    if (!relevant && !/["'{\[]/.test(header[start])) continue;
+    pattern.lastIndex = start;
+    const value = xyzValue(header, pattern, key, i, true);
+    if (relevant) yield [key,value];
+  }
+}
+const isXyzClock = (key,sep) => sep==='=' && /^(?:i|step|timestep|time|time_fs)$/.test(key);
+// Keep the complete token for companion validation. A malformed clock
+// must not become an integer by dropping its fractional part or suffix.
+const lammpsXyzStep = title => /^\s*Atoms\.\s+Timestep:\s*([^\s,]*)/i.exec(title)?.[1];
+export function* xyzClockFields(header) {
+  const native=lammpsXyzStep(header);
+  if (native!==undefined) yield ['lammps',native];
+  yield* xyzDeclarations(header,isXyzClock);
+}
+
+// Coordinates in ExtXYZ may have a separate length unit. In plain companion
+// XYZ, the three columns are velocities so the bare unit is relevant too.
+export function xyzVelocityUnitsDisagree(header, unit, columns, i = 0) {
+  const factor = velocityScale(unit);
+  const accepts = key => /^velocity(?:_|\s+)?units?$/.test(key) || !columns && /^units?$/.test(key);
+  for (const [,value] of xyzDeclarations(header,accepts,i)) {
+    if (velocityScale(value) !== factor) return true;
+  }
+  return false;
+}
 function xyzHeader(line, i, strict = false) {
   const attrs = new Map();
-  let duplicateTime=false;
+  let duplicateTime = false;
   const pattern = /(?:^|\s)([A-Za-z_][\w.-]*)\s*=\s*/g;
   for (let m; (m = pattern.exec(line));) {
     const key = m[1].toLowerCase();
     if (strict && attrs.has(key)) throw error(i, 'Duplicate ExtXYZ metadata key.');
     if (key==='time_fs' && attrs.has(key)) duplicateTime=true;
-    let pos = pattern.lastIndex;
-    const open = line[pos];
-    const close = ({ '"': '"', "'": "'", '[': ']', '{': '}' })[open];
-    if (close) {
-      let stop = pos + 1;
-      for (; stop < line.length && line[stop] !== close; stop++) if (line[stop] === '\\') stop++;
-      if (stop >= line.length) throw error(i, `Unclosed ExtXYZ value for ${m[1]}.`);
-      attrs.set(key, unquote(line.slice(pos + 1, stop), i));
-      pattern.lastIndex = stop + 1;
-    } else {
-      const value = /^[^\s]*/.exec(line.slice(pos))[0];
-      attrs.set(key, value);
-      pattern.lastIndex = pos + value.length;
+    const value=xyzValue(line,pattern,m[1],i);
+    if ((key==='properties'||key==='title') && attrs.has(key) && attrs.get(key)!==value)
+      throw error(i,'Conflicting ExtXYZ '+(key==='title'?'Title':'Properties')+' declarations.');
+    if (key==='step' || key==='timestep') {
+      const prior=attrs.get('step') ?? attrs.get('timestep');
+      if (prior!==undefined && integer(prior,i,'timestep',Number.MIN_SAFE_INTEGER)!==integer(value,i,'timestep',Number.MIN_SAFE_INTEGER))
+        throw Object.assign(error(i,'Conflicting ExtXYZ step declarations.'),{code:'EXTXYZ_STEP_CONFLICT'});
     }
+    attrs.set(key,value);
   }
   if (duplicateTime && extendedXyz(attrs)) throw error(i,'Duplicate ExtXYZ time_fs.');
   return attrs;
@@ -291,8 +346,8 @@ function xyzParser(lines, options, singleRead) {
     ensureRows(start, n, last, 'atom');
     const title = lines[h].trim();
     const attrs = xyzHeader(title, h, options?.strictMetadata);
-    options?.onHeader?.(new Map(attrs));
     const extended = extendedXyz(attrs);
+    options?.onHeader?.(new Map(attrs),extended,title);
     const origin = attrs.has('origin') ? finiteVector(words(attrs.get('origin')), 3, h, 'Origin') : undefined;
     let cell = null;
     if (attrs.has('lattice')) {
@@ -314,12 +369,16 @@ function xyzParser(lines, options, singleRead) {
     const sourceUnits = attrs.get('units') || attrs.get('length_units');
     const unit = unitInfo(sourceUnits, lammps);
     const cp2kStep=/^i\s*=\s*(\d+)\s*,\s*(?:time\s*=\s*[^,]+,\s*)?E\s*=/i.exec(title.trim())?.[1];
-    const stepText = attrs.get('step') ?? attrs.get('timestep') ?? /^Atoms\.\s+Timestep:\s*([+-]?\d+)/i.exec(title)?.[1] ?? cp2kStep;
+    const nativeStep = lammpsXyzStep(title);
+    const stepText = attrs.get('step') ?? attrs.get('timestep') ?? (/^[+-]?\d+$/.test(nativeStep) ? nativeStep : cp2kStep);
     const step = stepText === undefined ? undefined : integer(stepText, h, 'timestep', Number.MIN_SAFE_INTEGER);
     const props = attrs.has('properties') ? xyzProperties(attrs.get('properties'), h) : null;
     // time_fs is a frame timestamp. It is independent of optional velocity columns.
     const velocityUnit=attrs.get('velocity_units');
-    const readVelocity=props?.velocity?.size===3&&props.velocity.kind==='R'&&/^Angstrom\/(fs|ps)$/i.test(velocityUnit);
+    const velocityUnitConflict=props?.velocity && Number.isFinite(velocityScale(velocityUnit)) &&
+      (xyzVelocityUnitsDisagree(title,velocityUnit,true,h) ||
+       attrs.has('title') && xyzVelocityUnitsDisagree(attrs.get('title'),velocityUnit,true,h));
+    const readVelocity=!velocityUnitConflict&&props?.velocity?.size===3&&props.velocity.kind==='R'&&/^Angstrom\/(fs|ps)$/i.test(velocityUnit);
     if(readVelocity)props.unused=props.unused.filter(k=>k!==props.velocity.name);
     const timeFs=extended&&attrs.has('time_fs')?real(attrs.get('time_fs'),h,'time_fs'):undefined;
     if (props?.unused.length) losses.push(`ExtXYZ properties not modeled: ${props.unused.join(', ')}.`);
@@ -364,6 +423,7 @@ function xyzParser(lines, options, singleRead) {
     const pbcKnown = Array(3).fill(attrs.has('pbc'));
     const meta=geometry({ title: attrs.get('title') ?? title, cell, origin, pbc, pbcKnown, lammps, step, unit,warnings,losses,forceUnit:attrs.get('force_units'),momentUnit:attrs.get('moment_units')});
     if(readVelocity)meta.velocityUnit=velocityUnit.toLowerCase();
+    if(velocityUnitConflict && props?.velocity)meta.velocityUnitSource='conflict';
     if(props?.unused.some(name=>/^(?:vel|velo|velocity|velocities)$/i.test(name)))
       meta.unreadVelocity=true;
     if(timeFs!==undefined)meta.timeFs=timeFs;
@@ -452,8 +512,11 @@ function dumpParser(lines, mappings, singleRead) {
       const key = items(lines[i]);
       if (key === 'UNITS') {
         i++;
-        sourceUnits = next('unit style');
-        if (!/^[A-Za-z][\w-]*$/.test(sourceUnits)) throw error(i - 1, 'Invalid LAMMPS unit style.');
+        const units = next('unit style');
+        if (!/^[A-Za-z][\w-]*$/.test(units)) throw error(i - 1, 'Invalid LAMMPS unit style.');
+        if (ownUnits && sourceUnits.toLowerCase()!==units.toLowerCase())
+          throw error(i - 1,'Conflicting LAMMPS dump unit declarations.');
+        sourceUnits=units;
         ownUnits=true;
       } else if (key === 'TIME') {
         i++;
@@ -477,19 +540,23 @@ function dumpParser(lines, mappings, singleRead) {
     const {mode,position:keys}=mapping;
     const scaled = mode==='scaled' || mode==='scaledUnwrapped';
     const unwrapped = mode==='unwrapped' || mode==='scaledUnwrapped';
+    // A name selected by the user has one role, even if it happens to look
+    // like a standard velocity, force, image flag or scalar column.
+    const assigned=new Set([...keys,mapping.id,mapping.type,mapping.element,...(mapping.images||[])]);
+    const automatic=name=>assigned.has(name)?-1:columns.indexOf(name);
     const imageNames=mapping.images || ['ix','iy','iz'];
-    const imageIndices = imageNames.map(name => columns.indexOf(name));
+    const imageIndices = imageNames.map(name => mapping.images ? columns.indexOf(name) : automatic(name));
     const imageFlags = !unwrapped && imageIndices.every(index => index >= 0);
-    const selected = [columns.indexOf(mapping.id), columns.indexOf(mapping.type), columns.indexOf(mapping.element), columns.indexOf('typelabel')];
-    const [id, type, element, label] = selected;
-    const mass=columns.indexOf('mass'),forceIndices=['fx','fy','fz'].map(key=>columns.indexOf(key));
+    const id=columns.indexOf(mapping.id),type=columns.indexOf(mapping.type),element=columns.indexOf(mapping.element);
+    const label=automatic('typelabel'),mass=automatic('mass');
+    const forceIndices=['fx','fy','fz'].map(automatic);
     const forceAvailable=forceIndices.every(index=>index>=0);
-    const velocityIndices = ['vx','vy','vz'].map(name => columns.indexOf(name));
+    const velocityIndices = ['vx','vy','vz'].map(automatic);
     const velocityAvailable = velocityIndices.every(index => index >= 0);
-    const charge = columns.indexOf('q'), molecule = columns.indexOf('mol');
+    const charge = automatic('q'), molecule = automatic('mol');
     if (id < 0) warnings.push('LAMMPS dump has no atom IDs; generated row IDs do not establish identity across frames.');
     if (element < 0) warnings.push('LAMMPS dump has no element column; atom types/labels are not inferred to be chemical elements.');
-    const retained = new Set([...keys, mapping.id, mapping.type, mapping.element, 'typelabel', ...(imageFlags ? imageNames : [])]);
+    const retained = new Set([...assigned, 'typelabel', ...(imageFlags ? imageNames : [])]);
     if (mass>=0) retained.add('mass');
     if (charge >= 0) retained.add('q');
     if (molecule >= 0) retained.add('mol');
@@ -497,7 +564,7 @@ function dumpParser(lines, mappings, singleRead) {
     if (forceAvailable) for (const key of ['fx','fy','fz']) retained.add(key);
     const omitted = columns.filter((name) => !retained.has(name));
     if (omitted.length) losses.push(`LAMMPS dump columns outside the structure model: ${omitted.join(', ')}.`);
-    const structuralFields = new Set([...DUMP_GEOMETRY, ...keys, ...imageNames, mapping.id, mapping.element, mapping.type]);
+    const structuralFields = new Set([...DUMP_GEOMETRY,...assigned]);
     const lammpsProperties = columns.filter(name => !structuralFields.has(name));
     const coord = keys.map((key) => columns.indexOf(key));
     const readAtoms = readRows(lines, i, n, (line, j, row, fields, validateOnly) => {
@@ -575,10 +642,23 @@ const DATA_STYLES = {
   molecular: [6, 2, 3], bond: [6, 2, 3], angle: [6, 2, 3],
 };
 const SECTION = /^(?:Atoms|Masses|Velocities|Bonds|Angles|Dihedrals|Impropers|Ellipsoids|Lines|Triangles|Bodies|[A-Z][A-Za-z0-9]* Type Labels|[A-Z][A-Za-z0-9]* Coeffs)$/;
-const UNIT_TAG = /(?:^|\s|#)units\s*(?:[:=]\s*|\s+)([\w\u00c5\u00e5-]+)(?=\s|$)/i;
+const UNIT_TAG = /(?:^|[\s#,;])units(?:\s*([:=])\s*|\s+)([\w\u00c5\u00e5-]+)(?=[\s#,;]|$)/ig;
 function dataParser(lines) {
   const title = lines[0].trim();
-  let sourceUnits = UNIT_TAG.exec(title)?.[1];
+  let sourceUnits;
+  const readUnitTags=(text,i)=>{
+    for (const match of text.matchAll(UNIT_TAG)) {
+      const [,separator,tag]=match;
+      // Keep bare tags such as "units metal at t=1" in the title, but
+      // never turn "units are metal" or "units in ..." into a style.
+      if (!separator && !/^\s*(?:$|[#,;]|units\b)/i.test(text.slice(match.index+match[0].length)) &&
+          (i || !/^(?:real|metal|lj|si|cgs|electron|micro|nano|angstroms?|å)$/i.test(tag))) continue;
+      if (sourceUnits && tag.toLowerCase()!==sourceUnits.toLowerCase())
+        throw error(i,'Conflicting LAMMPS data unit declarations.');
+      sourceUnits ??= tag;
+    }
+  };
+  readUnitTags(title,0);
   let n, style, section = null, sawAtoms = false;
   const warnings = ['LAMMPS data does not declare periodic boundary conditions; periodicity is unknown and not assumed.'];
   const losses = [], skipped = new Set();
@@ -591,11 +671,7 @@ function dataParser(lines) {
     const hash = lines[i].indexOf('#');
     const body = (hash < 0 ? lines[i] : lines[i].slice(0, hash)).trim();
     const comment = hash < 0 ? '' : lines[i].slice(hash + 1).trim();
-    if (!section) {
-      const tag = /^units\s*(?:[:=]\s*|\s+)([\w\u00c5\u00e5-]+)$/i.exec(comment)?.[1];
-      if (tag && sourceUnits && tag.toLowerCase() !== sourceUnits.toLowerCase()) throw error(i, 'Conflicting LAMMPS data unit declarations.');
-      sourceUnits ??= tag;
-    }
+    if (!section && /^units\b/i.test(comment)) readUnitTags(comment,i);
     if (!body) continue;
     if (SECTION.test(body)) {
       section = body;

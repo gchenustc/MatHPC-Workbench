@@ -1,5 +1,5 @@
 // Keep the trajectory index off the UI thread. Only the requested frame is cloned.
-import {inputSource,inputFrame} from './input-start.mjs';
+import {inputSource,inputFrame,inputSourceDetail} from './input-start.mjs';
 
 let source;
 self.onmessage=async({data:{file,ordinal,id,potential}})=>{
@@ -19,7 +19,12 @@ self.onmessage=async({data:{file,ordinal,id,potential}})=>{
         }
         self.postMessage({id,selected});
     }catch(e){
-        const error={message:String(e.message||e),zh:e.zh||e.message,en:e.en||e.english};
+        const message=String(e.message||e);
+        const error={message,zh:e.zh||e.message,en:e.en||e.english};
+        if(potential&&!error.en&&!e.zh){
+            error.zh=inputSourceDetail(message,zh=>zh);
+            error.en=inputSourceDetail(message,(_,en)=>en);
+        }
         self.postMessage({id,error,count:source?.count});
     }
 };

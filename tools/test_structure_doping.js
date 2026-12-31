@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {generateDoping,packDopingVariants,substituteSites} from '../web/structure/doping.mjs';
 import {exportStructure,parseStructure} from '../web/structure/index.mjs';
 import {coordinateTransform} from '../web/structure/geometry-edit.mjs';
+import {buildCp2kInput,defaultCp2kOptions} from '../web/structure/cp2k-builder.mjs';
+import {buildVaspProject} from '../web/structure/vasp-project.mjs';
+import {buildLammpsProject} from '../web/structure/lammps-project.mjs';
+import {hasFrameVelocities,velocityFrame} from '../web/structure/potential-velocity.mjs';
 
 const frameOf=(cell,positions,origin=[0,0,0])=>({cell,origin,units:'angstrom',pbc:[true,true,true],
     atoms:positions.map((site,i)=>({id:i+1,element:'Si',position:coordinateTransform(cell,origin).toCartesian(site)}))});
@@ -26,6 +30,31 @@ test('site substitution keeps coordinates, IDs and constraint axes, and removes 
     assert.ok(output.warnings.some(warning=>warning.includes('POTCAR')));
     assert.equal(parseStructure(output.text,'poscar').getFrame(0).atoms.filter(atom=>atom.element==='Ge').length,1);
     assert.throws(()=>substituteSites(source,'Si','Si',[0]),/不同/);
+});
+
+test('substitution drops only replaced CP2K velocities before any MD export',()=>{
+    const frame=parseStructure('&FORCE_EVAL\n&SUBSYS\n&CELL\nABC 12 12 12\n&END CELL\n&COORD\nSi 1 2 3\nSi 4 5 6\n&END COORD\n&VELOCITY\n0.001 0 0\n-0.001 0 0\n&END VELOCITY\n&END SUBSYS\n&END FORCE_EVAL\n','cp2k-input').getFrame(0);
+    const cp2k=(f,initialVelocity='frame')=>buildCp2kInput(f,{...defaultCp2kOptions(f,'pair'),run:'MD',steps:3,stride:1,initialVelocity});
+    const vasp=f=>buildVaspProject(f,{job:'nve',mdVelocity:'frame'});
+    const lammps=f=>buildLammpsProject(f,{job:'nve',units:'metal',masses:f.atoms[0].element===f.atoms[1].element?'28.085':'72.63 28.085',velocity:'convert'});
+    assert.match(cp2k(frame).text,/&VELOCITY/);
+    assert.doesNotThrow(()=>vasp(frame));
+    assert.match(lammps(frame).data,/Velocities/);
+    for(const source of [frame,velocityFrame(frame)]){
+        const before=structuredClone(source);
+        const edited=substituteSites(source,'Si','Ge',[0]);
+        assert.equal(edited.atoms[0].cp2kVelocity,undefined);
+        assert.equal(edited.atoms[0].velocity,undefined);
+        assert.deepEqual(edited.atoms[1],source.atoms[1]);
+        assert.ok(edited.losses.some(x=>x.includes('速度')));
+        assert.throws(()=>cp2k(edited),/速度/);
+        assert.throws(()=>vasp(edited),/mdVelocityMissing/);
+        assert.throws(()=>lammps(edited),/velocities are missing/i);
+        assert.doesNotMatch(cp2k(edited,'default').text,/&VELOCITY/);
+        const all=substituteSites(source,'Si','Ge',[0,1]);
+        assert.equal(hasFrameVelocities(all),false);
+        assert.deepEqual(source,before);
+    }
 });
 
 test('small spaces terminate exactly and seeded sampling is reproducible without duplicate site sets',async()=>{
@@ -110,4 +139,22 @@ test('doping ZIP preserves precision, constraints and exact parent IDs, with can
     const controller=new AbortController();
     await assert.rejects(packDopingVariants(source,result,options,{signal:controller.signal,progress:()=>controller.abort()}),{name:'AbortError'});
     await assert.rejects(packDopingVariants(source,result,{...options,format:'extxyz'}),/不同的坐标基/);
+});
+
+test('clearing a known element clears site chemistry even before a placeholder is reassigned',async()=>{
+    const {editSiteElement}=await import('../web/structure/doping.mjs');
+    const atom={id:7,element:'Si',position:[1,0,0],velocity:[1,2,3],type:5,mass:28,label:'Si1',charge:1};
+    const source={atoms:[atom,{id:2,element:'O',position:[0,0,0],force:[1,1,1]}]};
+    const empty=editSiteElement(source,0,'X');
+    const ge=editSiteElement(empty,0,'Ge');
+    assert.deepEqual(ge.atoms[0],{id:7,element:'Ge',position:[1,0,0]});
+    assert.equal(ge.atoms[1].force,undefined);
+    assert.equal(empty.atoms[0].element,'X');
+    assert.deepEqual(source.atoms[0].velocity,[1,2,3]);
+    assert.equal(editSiteElement(source,0,'Si'),source);
+    const unidentified={atoms:[{...atom,element:'X'}]};
+    const identified=editSiteElement(unidentified,0,'Si');
+    assert.deepEqual(identified.atoms[0],atom);
+    assert.equal(unidentified.atoms[0].element,'X');
+    assert.throws(()=>substituteSites(source,'Si','X',[0]));
 });

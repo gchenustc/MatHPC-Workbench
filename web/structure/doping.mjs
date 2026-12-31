@@ -27,13 +27,29 @@ export function dopingElements(host,dopant) {
 
 export function substituteSites(frame,from,to,indexes) {
     ({from,to}=dopingElements(from,to));
+    return replaceSites(frame,from,to,indexes);
+}
+
+// An unidentified input site can be assigned its actual element. Removing
+// the identity of a known element, even temporarily, invalidates chemistry.
+export function editSiteElement(frame,index,to) {
+    const atom=frame.atoms[index];
+    if (atom.element===to) return frame;
+    if (atom.element && normalizeElementSymbol(atom.element)===atom.element)
+        return replaceSites(frame,atom.element,to,[index]);
+    const atoms=frame.atoms.slice();
+    atoms[index]={...atom,element:to};
+    return {...frame,atoms};
+}
+
+function replaceSites(frame,from,to,indexes) {
     const chosen=new Set(indexes);
     if (!chosen.size || [...chosen].some(i=>!Number.isInteger(i) || frame.atoms[i]?.element!==from))
         throw Error('所选位点须属于待替换元素。');
     const atoms=frame.atoms.map((atom,i)=>{
         const {force,moment,...site}=atom;
         if (!chosen.has(i)) return site;
-        const {type,typeLabel,label,mass,charge,velocity,temperature,...replacement}=site;
+        const {type,typeLabel,label,mass,charge,velocity,cp2kVelocity,temperature,...replacement}=site;
         if (replacement.pdb) {
             const {name,charge,chargeOccupancy,...pdb}=replacement.pdb;
             replacement.pdb=pdb;
@@ -46,7 +62,7 @@ export function substituteSites(frame,from,to,indexes) {
     if ([...chosen].some(i=>{
         const atom=frame.atoms[i];
         return atom.pdb?.charge || atom.pdb?.chargeOccupancy!=null ||
-            ['type','typeLabel','mass','charge','velocity'].some(key=>atom[key]!==undefined);
+            ['type','typeLabel','mass','charge','velocity','cp2kVelocity'].some(key=>atom[key]!==undefined);
     }))
         losses.add('被替换位点的类型、质量、电荷和速度已清除。');
     return {...structure,atoms,speciesChanged:true,losses:[...losses]};

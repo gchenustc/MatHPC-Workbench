@@ -29,8 +29,16 @@ for(const [engine,control,queries] of [
     assert.match(row.steps[0],/快照/);assert.match(row.steps[1],/snapshot/);
     for(const query of queries.flat()){
         const matches=searchFeatures(engine+' '+query,'runs').flatMap(group=>group.items);
-        assert.deepEqual(matches.filter(item=>!item.capability),[row],query);
-        assert.ok(matches.every(item=>featureEntryId(item)===row.id),query);
+        // Both tools read these INCAR tags. Keep the generator first and
+        // the separate case-timeline preview on its own folder route.
+        if(engine==='vasp'&&query==='ISTART ICHARG'){
+            assert.equal(matches[0],row);
+            assert.deepEqual(matches.map(item=>[featureEntryId(item),item.target]),
+                [['vasp-input','structure'],['restart','folder']]);
+        }else{
+            assert.deepEqual(matches.filter(item=>!item.capability),[row],query);
+            assert.ok(matches.every(item=>featureEntryId(item)===row.id),query);
+        }
         const keywords=row.aliases.toLowerCase();
         for(const word of query.toLowerCase().split(' '))assert.ok(keywords.includes(word),query);
     }

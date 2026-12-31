@@ -8,7 +8,9 @@ import {cp2kTaskSections,cp2kTaskVariants} from './cp2k-input-picker.mjs';
 import {lammpsTaskSections,lammpsTaskVariants} from './lammps-input-picker.mjs';
 import {vaspTaskSections,vaspTaskVariants} from './vasp-input-picker.mjs';
 import {inputEngines,startSettings,inputFields,inputFormat,inputSource,inputSourceDetail,inputFrame,inputRequiresStructure,
-    generateInput,fullSettings,lammpsTypeHints} from './input-start.mjs';
+    generateInput,fullSettings,lammpsTypeHints,quickLammpsDraw} from './input-start.mjs';
+import {hasFrameVelocities} from './potential-velocity.mjs';
+import {structureNotice} from './structure-notices.mjs';
 import {lammpsDefaults} from './lammps-project.mjs';
 import {lammpsInputUnits,unitSummary,unitGuide,withUnitEquivalent} from './lammps-input-units.mjs';
 import {inputSections,revealSetting} from './input-settings.mjs';
@@ -113,9 +115,16 @@ function fieldSpec(engine,v,tr){
     };
 }
 
-function guidance(engine,job,selected,tr){
+export function inputGuidance(engine,values,selected,tr){
+    const job=values.job;
     if(engine==='cp2k')return selected?
-        tr('输入含所选结构。运行前核对晶胞、电子数、基组和赝势文件。','The input includes your structure. Check the cell, electron count, basis sets and potentials.') :
+        tr('输入含所选结构。运行前核对晶胞、电子数、基组和赝势文件。','The input includes your structure. Check the cell, electron count, basis sets and potentials.')+
+        (values.run!=='MD'?'':selected.frame.unreadVelocity||selected.frame.velocityUnitSource==='conflict'?
+            tr(' 快速生成不写入帧速度，由 CP2K 初始化。请先修正源文件的速度列或单位，再重新载入。',
+               ' Frame velocities are omitted. CP2K initializes the run. Correct the source velocity columns or units and reload the file.') :
+            hasFrameVelocities(selected.frame)?
+            tr(' 快速生成不写入帧速度，由 CP2K 初始化。如需沿用，请在详细设置中选择「初速度 → 当前帧」。',
+               ' Frame velocities are omitted. CP2K initializes the run. To reuse them, choose Initial velocities → Current frame in the full editor.'):'') :
         tr('运行前在同目录提供 subsystem.inc，内含完整的 &SUBSYS（&CELL、&COORD 和 &KIND）。核对周期边界、BASIS_MOLOPT 和 GTH_POTENTIALS。',
             'Supply subsystem.inc in the run directory with a complete &SUBSYS (&CELL, &COORD and &KIND). Check periodicity, BASIS_MOLOPT and GTH_POTENTIALS.');
     if(engine==='vasp')return (selected?
@@ -127,7 +136,9 @@ function guidance(engine,job,selected,tr){
         tr('按当前帧写出 structure.data。','Exports structure.data from this frame.') :
         tr('请自备三维周期 structure.data，使用 atomic 格式，含 Masses，不含键和力场系数。','Supply a periodic atomic structure.data with Masses, no bonds and no force-field coefficients.'))+
         (md?(selected?
-            tr(' 沿用完整速度，没有速度时由脚本初始化。',' Existing velocities are used if present, otherwise initialized.') :
+            quickLammpsDraw(selected.frame)?
+                tr(' 由脚本初始化速度。',' The script initializes velocities.') :
+                tr(' 沿用当前帧的速度。',' The script uses the current frame velocities.') :
             tr(' data 还需包含初速度。',' Include initial Velocities in the data file.')):'')+
         tr(' LJ 参数仅供演示。',' LJ values are examples only.');
 }
@@ -158,7 +169,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     const drafts=new Map(inputEngines.map(key=>[key,startSettings(key)]));
     const taskMemory=new Map(inputEngines.map(key=>[key,new Map()]));
     const unitProfiles=new Map(),draft=()=>drafts.get(engine);
-    let unitNotice='';
+    let unitNotice=null;
     const stillOpen=()=>!signal.aborted&&panel.open&&active();
     let source=null,selected=null,busy=false,reading=false,version=0,pending=null,files=[],filename='';
     let reader=null,readTimer=null,requestId=0;
@@ -167,14 +178,11 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     };
     const line=(cls,...items)=>{const node=el('div',cls);node.append(...items);return node;};
     const header=el('header'),nav=el('div','is-engines');
-    nav.setAttribute('role','group');nav.setAttribute('aria-label',tr('计算程序','Engine'));
-    const title=el('h2','',tr('计算输入','Calculation input'));title.id='input-start-title';
-    if(potentialOnly){
-        panel.classList.add('is-potential-only');
-        title.textContent=tr('通用势试算','ML potentials');
-    }
-    const close=button('close',tr('关闭','Close'),()=>panel.close(),'plain small');
-    header.append(line('is-heading',title,el('span','',tr('本地','Local'))),close);
+    nav.setAttribute('role','group');
+    const title=el('h2'),local=el('span');title.id='input-start-title';
+    if(potentialOnly)panel.classList.add('is-potential-only');
+    const close=button('close','',()=>panel.close(),'plain small');
+    header.append(line('is-heading',title,local),close);
     const engineButtons=inputEngines.map(key=>{
         const b=button(key,engines[key],()=>{
             if(engine===key||busy)return;
@@ -189,23 +197,21 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     sourceError.id='input-source-error';
     const ordinal=input('number','frame',{min:1,step:1,value:1});
     ordinal.setAttribute('aria-describedby',sourceError.id);
-    const frameField=field(tr('帧','Frame'),ordinal);
+    const frameField=field('',ordinal);
     frameField.classList.add('is-frame');
     const count=el('small');frameField.append(count);
     const choose=button('choose','',()=>filePicker.click(),'small');
     choose.setAttribute('aria-describedby',sourceError.id);
-    const create=button('create',tr('新建结构','Create structure'),newStructure,'small');
-    const clear=button('clear',tr('移除','Remove'),()=>setSource(null),'plain small');
-    const legacy=button('workbench',tr('用结构工作台打开','Open via workbench'),()=>{
+    const create=button('create','',newStructure,'small');
+    const clear=button('clear','',()=>setSource(null),'plain small');
+    const legacy=button('workbench','',()=>{
         if(!busy&&workbench){panel.close();workbench(engine);}
     },'plain small');
     legacy.hidden=!workbench;
-    legacy.title=tr('关闭本窗口并另选文件，处理大轨迹、LAMMPS 类型映射或单位。当前参数不会转到工作台。',
-        'Close this window and choose a file for large trajectories, LAMMPS type mapping or units. Current settings will be discarded.');
     const analysisSave=save && ((kind,text)=>save((potentialOnly?'potential':engine)+'-'+kind+(['energy-forces-xyz','energy-trajectory-xyz'].includes(kind)?'.extxyz':kind==='energy-settings'?'.json':'.dat'),text));
     const estimates=line('is-estimates');estimates.hidden=true;
     const relaxedHistory=[];
-    const undoRelax=button('undoRelax',tr('撤销预优化','Undo pre-relaxation'),()=>{
+    const undoRelax=button('undoRelax','',()=>{
         if(!relaxedHistory.length)return;
         checks.changedFrame();selected=relaxedHistory.pop();undoRelax.hidden=!relaxedHistory.length;
         estimates.replaceChildren();estimates.hidden=true;paint();
@@ -230,14 +236,13 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         sourceLabel:()=>tr('晶硅示例 · 8 个原子','Silicon example · 8 atoms'),
         actionLabel:()=>tr('通用势 · 晶硅示例','ML potentials · Try silicon')});
     demo.dataset.rs='potential-example';
-    demo.title=tr('独立试算 8 原子晶硅示例，保留当前输入。','Try an 8-atom example without changing the input.');
     const sourceBar=line('is-source',line('is-info',sourceName,sourceInfo),frameField,
         line('is-pick',choose,create,clear,undoRelax),filePicker);
-    const potentialInfo=el('span','is-potential-copy',tr('能量与力 · 指定外压预优化','Energy and forces · relaxation at a target pressure'));
+    const potentialInfo=el('span','is-potential-copy');
     const potentialBar=line('is-potential',energy,demo,potentialInfo);
     const sourceSection=line('is-source-box',sourceBar,sourceError,potentialBar,estimates);
-    const reset=button('reset',tr('重置参数','Reset'),()=>{
-        drafts.set(engine,startSettings(engine));if(engine==='lammps'){unitProfiles.clear();unitNotice='';}paint();
+    const reset=button('reset','',()=>{
+        drafts.set(engine,startSettings(engine));if(engine==='lammps'){unitProfiles.clear();unitNotice=null;}paint();
     },'plain small');
     const settings=el('div','is-settings'),settingsTitle=el('h3'),subtitle=el('p','is-sub');
     const grid=el('div','is-fields'),mass=el('div','is-mass');
@@ -245,26 +250,30 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     unitBox.setAttribute('role','status');
     settings.append(line('is-label',settingsTitle,reset),subtitle,unitBox,grid,mass);
     const preview=el('section','is-preview'),filesMenu=el('select');
-    filesMenu.setAttribute('aria-label',tr('预览文件','Preview file'));
     const content=el('textarea','is-text');content.readOnly=true;content.spellcheck=false;content.wrap='off';
-    content.setAttribute('aria-label',tr('文件内容','File contents'));
-    const copy=button('copy',tr('复制','Copy'),copyFile,'plain small');
+    const copy=button('copy','',copyFile,'plain small');
     const saveOne=button('save','',()=>deliver(false));
     const saveAll=button('zip','',()=>deliver(true));
     const guide=el('p','is-guide'),warnings=el('div','is-warnings');
     const error=el('p','is-error');error.setAttribute('role','alert');
     const status=el('p','is-status');status.setAttribute('role','status');
+    let actionStatus;
+    function showAction(message){
+        status.textContent=message?.()??'';
+        actionStatus=message;
+    }
     const budget=outputBudget(doc,tr,true);
     const badge=el('span','is-badge');
     const checks=createPreflight(doc,signal);
-    const preflight=button('check',tr('程序预检','Preflight'),()=>checks.show(engine,files),'plain small');
+    const preflight=button('check','',()=>checks.show(engine,files),'plain small');
     const retry=button('retry','',()=>choose.click(),'small');
-    const editFrame=button('edit-frame',tr('修改帧号','Edit frame'),()=>{ordinal.focus();ordinal.select();},'small');
+    const editFrame=button('edit-frame','',()=>{ordinal.focus();ordinal.select();},'small');
     const recover=button('recover','',()=>source?clear.click():create.click(),'plain small');
     const recovery=line('is-recover',editFrame,retry,recover);
     recovery.hidden=true;
     const fileActions=line('is-files',filesMenu,copy,preflight);
-    preview.append(line('is-label',el('h3','',tr('文件预览','File preview')),badge),
+    const previewTitle=el('h3');
+    preview.append(line('is-label',previewTitle,badge),
         fileActions,content,error,recovery,line('is-export',saveOne,saveAll),status,budget.breakdown,guide,warnings);
     const advanced=button('advanced','',openFull,'primary');
     const foot=el('footer'),tip=el('span');foot.append(legacy,tip,advanced);
@@ -277,6 +286,28 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
     }
     panel.append(header,body,foot);
     doc.body.append(panel);
+    function labelPanel(){
+        nav.setAttribute('aria-label',tr('计算程序','Engine'));
+        title.textContent=potentialOnly?tr('通用势试算','ML potentials'):tr('计算输入','Calculation input');
+        local.textContent=tr('本地','Local');
+        close.textContent=tr('关闭','Close');
+        frameField.firstElementChild.textContent=tr('帧','Frame');
+        create.textContent=tr('新建结构','Create structure');
+        clear.textContent=tr('移除','Remove');
+        legacy.textContent=tr('用结构工作台打开','Open via workbench');
+        legacy.title=tr('关闭本窗口并另选文件，处理大轨迹、LAMMPS 类型映射或单位。当前参数不会转到工作台。',
+            'Close this window and choose a file for large trajectories, LAMMPS type mapping or units. Current settings will be discarded.');
+        undoRelax.textContent=tr('撤销预优化','Undo pre-relaxation');
+        demo.title=tr('独立试算 8 原子晶硅示例，保留当前输入。','Try an 8-atom example without changing the input.');
+        potentialInfo.textContent=tr('能量与力 · 指定外压预优化','Energy and forces · relaxation at a target pressure');
+        reset.textContent=tr('重置参数','Reset');
+        filesMenu.setAttribute('aria-label',tr('预览文件','Preview file'));
+        content.setAttribute('aria-label',tr('文件内容','File contents'));
+        copy.textContent=tr('复制','Copy');
+        preflight.textContent=tr('程序预检','Preflight');
+        editFrame.textContent=tr('修改帧号','Edit frame');
+        previewTitle.textContent=tr('文件预览','File preview');
+    }
     function describe(e){
         if(e?.zh&&e?.en)return tr(e.zh,e.en);
         if(e?.english)return tr(e.message,e.english);
@@ -291,7 +322,9 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         }
         return text(s);
     }
+    let sourceIssue=null;
     function syncSource(){
+        sourceError.textContent=sourceIssue?.()??'';
         const multiple=source?.count>1;
         const required=inputRequiresStructure(engine,draft());
         sourceName.textContent=source?.name||(potentialOnly?tr('试算自己的结构','Use your own structure'):
@@ -336,14 +369,14 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         relaxedHistory.length=0;undoRelax.hidden=true;
         selected=null;
         estimates.replaceChildren();estimates.hidden=true;
-        sourceError.textContent='';
+        sourceIssue=null;
         delete drafts.get('lammps').masses;
-        unitNotice='';
+        unitNotice=null;
     }
     function setSource(next){
         stopReader();invalidateFrame();
         source=next;ordinal.value=1;filename='';
-        if(next)try{selected=inputFrame(next,1);}catch(e){sourceError.textContent=describe(e);}
+        if(next)try{selected=inputFrame(next,1);}catch(e){sourceIssue=()=>describe(e);}
         paint();
     }
     function requestFrame(file,advance=false){
@@ -358,8 +391,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             if(!current())return;
             if(!keepIndex){stopReader();source.count=0;}
             win.clearTimeout(readTimer);reading=false;
-            const detail=inputSourceDetail(describe(e),tr);
-            sourceError.textContent=tr('无法载入“','Could not load “')+source.name+tr('”。','”. ')+detail.slice(0,360);
+            sourceIssue=()=>tr('无法载入“','Could not load “')+source.name+tr('”。','”. ')+inputSourceDetail(describe(e),tr).slice(0,360);
             paint();
             if(file)sourceError.scrollIntoView({block:'nearest'});
         };
@@ -367,11 +399,11 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         try{
             if(file){
                 inputFormat(file.name);
-                if(!file.size)throw Error(tr('文件为空，请选择包含原子坐标的文件。','The file is empty. Choose a file with atomic coordinates.'));
-                if(file.size>maxBytes)throw Error(tr('文件超过 32 MiB，请用结构工作台打开。','Over 32 MiB. Use the structure workbench.'));
+                if(!file.size)return fail({zh:'文件为空，请选择包含原子坐标的文件。',en:'The file is empty. Choose a file with atomic coordinates.'});
+                if(file.size>maxBytes)return fail({zh:'文件超过 32 MiB，请用结构工作台打开。',en:'Over 32 MiB. Use the structure workbench.'});
                 reader=new win.Worker(new URL('./input-source-worker.mjs',import.meta.url),{type:'module'});
             }else if(!Number.isSafeInteger(index)||index<1||index>source.count){
-                fail(Error(tr('请选择有效的轨迹帧。','Choose a valid trajectory frame.')),true);return;
+                fail({zh:'请选择有效的轨迹帧。',en:'Choose a valid trajectory frame.'},true);return;
             }
             reading=true;paint();
             reader.onmessage=({data})=>{
@@ -391,10 +423,10 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             };
             reader.onerror=reader.onmessageerror=e=>{
                 e.preventDefault();
-                fail(Error(tr('结构解析中断，请重选文件或用结构工作台打开。','Parsing stopped. Try again or use the structure workbench.')));
+                fail({zh:'结构解析中断，请重选文件或用结构工作台打开。',en:'Parsing stopped. Try again or use the structure workbench.'});
             };
-            readTimer=win.setTimeout(()=>fail(Error(tr('读取超时，请检查文件或用结构工作台打开。',
-                'Reading timed out. Check the file or use the structure workbench.'))),30000);
+            readTimer=win.setTimeout(()=>fail({zh:'读取超时，请检查文件或用结构工作台打开。',
+                en:'Reading timed out. Check the file or use the structure workbench.'}),30000);
             reader.postMessage({id,file,ordinal:index});
         }catch(e){fail(e);}
     }
@@ -430,17 +462,25 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         let hints;
         try{hints=lammpsTypeHints(selected.frame,v.units);}catch{/* Writer reports individual failures. */}
         const apply=button('masses',tr('采用建议','Use suggestions'),()=>{
-            node.value=v.masses=hints.masses;node.focus();refresh();
+            node.value=hints.masses;node.focus();node.oninput();
         },'small');
         apply.disabled=!hints?.masses;node.placeholder=hints?.masses||'';
-        node.oninput=()=>{v.masses=node.value;refresh();};
+        node.oninput=()=>{v.masses=node.value;updateUnitNotice();refresh();};
         row.append(field(tr('按类型填写质量 · g/mol','Mass by type · g/mol'),node),apply);
         mass.append(row,el('p','is-sub',hints?.elements?tr('类型顺序 · ','Type order · ')+hints.elements:
             tr('请核对原子类型与质量。','Check atom types and masses.')));
     }
+    const unitNote=el('p');
+    function updateUnitNotice(){
+        unitNote.textContent=!unitNotice?tr('各单位制分别记住参数，不自动换算。','Settings are separate for each style. No automatic conversion.'):
+            (unitNotice.restored?tr('已恢复该单位制的参数。','Restored settings for this style. '):
+                tr('已载入该单位制的起始参数。','Loaded defaults for this style. '))+
+            tr('未自动换算，请核对势参数。','No automatic conversion. Check pair parameters.')+
+            (unitNotice.checkMass&&!draft().masses?.trim()?tr('请重新确认质量。',' Confirm masses again.'):'');
+    }
     let sections;
     const expanded=new Map();
-    function paint(){
+    function paint(languageChange=false){
         if(potentialOnly){syncSource();return;}
         const v=draft(),specs=fieldSpec(engine,v,tr);
         settingsTitle.textContent=engines[engine]+tr(' · 常用设置',' · Common settings');
@@ -449,12 +489,15 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         unitBox.hidden=engine!=='lammps';
         if(!unitBox.hidden){
             unitBox.replaceChildren(el('strong','',unitSummary(v.units,tr)),el('p','',unitGuide(v.units,tr)));
-            const note=unitNotice||tr('各单位制分别记住参数，不自动换算。','Settings are separate for each style. No automatic conversion.');
-            unitBox.append(el('p','',note));
-            if(selected?.frame.velocitySource==='vasp')unitBox.append(el('p','',
-                tr('快速生成不沿用 VASP 速度。需要沿用时，请在详细设置选择「换算并沿用」。','Quick generation omits VASP velocities. Select Convert and use in the full editor to reuse them.')));
-            else if(selected?.frame.cp2kVelocityUnit||selected?.frame.velocitySource==='cp2k')unitBox.append(el('p','',
-                tr('默认不沿用 CP2K 初速度。如需使用，请在详细设置选择「换算并沿用」。','CP2K velocities are omitted by default. Choose Convert and use in the full editor to reuse them.')));
+            updateUnitNotice();
+            unitBox.append(unitNote);
+            const md=['nve','nvt','npt'].includes(v.job);
+            if(selected?.frame.velocitySource==='vasp')unitBox.append(el('p','',md?
+                tr('快速生成不沿用 VASP 速度。需要沿用时，请在详细设置选择「换算并沿用」。','Quick generation omits VASP velocities. Select Convert and use in the full editor to reuse them.'):
+                tr('快速生成不沿用 VASP 速度。','Quick generation omits VASP velocities.')));
+            else if(selected?.frame.cp2kVelocityUnit||selected?.frame.velocitySource==='cp2k')unitBox.append(el('p','',md?
+                tr('默认不沿用 CP2K 初速度。如需使用，请在详细设置选择「换算并沿用」。','CP2K velocities are omitted by default. Choose Convert and use in the full editor to reuse them.'):
+                tr('默认不沿用 CP2K 初速度。','CP2K velocities are omitted by default.')));
             else if(selected?.frame.atoms.some(a=>a.velocity!=null))unitBox.append(el('p','is-error',
                 tr('请确认源速度单位为 ','Verify source velocities in ')+lammpsInputUnits[v.units].velocity+tr('，未做自动换算。','. Values are not rescaled.')));
         }
@@ -480,10 +523,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
                     // Never reinterpret numbers when switching units.
                     const next=node.value,keys=['epsilon','sigma','cutoff','dt','temperature','pressure','ftol'];
                     unitProfiles.set(v.units,Object.fromEntries(keys.map(k=>[k,v[k]])));
-                    unitNotice=(unitProfiles.has(next)?tr('已恢复该单位制的参数。','Restored settings for this style. '):
-                        tr('已载入该单位制的起始参数。','Loaded defaults for this style. '))+
-                        tr('未自动换算，请核对势参数。','No automatic conversion. Check pair parameters.')+
-                        (v.masses?tr('请重新确认质量。',' Confirm masses again.'):'');
+                    unitNotice={restored:unitProfiles.has(next),checkMass:!!v.masses?.trim()||!!unitNotice?.checkMass};
                     const profile=unitProfiles.get(next)||lammpsDefaults(v.job,next);
                     for(const k of keys)v[k]=profile[k];
                     delete v.masses;
@@ -522,7 +562,7 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             group.open=expanded.get(group.dataset.inputGroup)??false;
             grid.append(group);
         }
-        syncSource();paintMass();refresh();
+        syncSource();paintMass();refresh(languageChange);
     }
     function lock(flag){
         busy=flag;
@@ -536,15 +576,18 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         saveOne.disabled||=!save;saveAll.disabled||=!archive;
         advanced.disabled=busy||Boolean(source&&!selected);
     }
+    function labelExport(){
+        saveOne.textContent=tr('保存 ','Save ')+(filename||tr('当前文件','file'));
+        saveAll.textContent=tr('导出 ZIP','Export ZIP')+(files.length?' ('+files.length+')':'');
+    }
     function previewFile(){
         const file=files.find(f=>f.name===filename)||files[0];
         filename=filesMenu.value=file?.name||'';
         content.value=file?.text||'';content.scrollTop=content.scrollLeft=0;
-        saveOne.textContent=tr('保存 ','Save ')+(filename||tr('当前文件','file'));
-        saveAll.textContent=tr('导出 ZIP','Export ZIP')+(files.length?' ('+files.length+')':'');
+        labelExport();
         saveOne.className=files.length>1?'':'primary';
         saveAll.className=files.length>1?'primary':'';
-        status.textContent='';status.classList.remove('is-error');enables();
+        showAction();status.classList.remove('is-error');enables();
     }
     function cp2kFieldLabel(label){
         return ({'MD 步数':'steps','时间步长':'timestep','温度':'temperature','外压':'pressure','优化步数':'iterations','最大梯度阈值':'maxForce'})[label];
@@ -561,18 +604,28 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             sections.refresh();
         }
     }
-    function refresh(){
+    let previewNotes;
+    function refresh(languageChange=false){
         for(const node of grid.querySelectorAll('[aria-invalid]'))node.removeAttribute('aria-invalid');
         sections.refresh();
-        checks.invalidate(engine);
+        // Keep the selected file, preview scroll position and any pending save.
+        if(languageChange&&files.length){
+            labelExport();
+            showNotes(previewNotes);
+            showAction(actionStatus);
+            return;
+        }
+        if(!languageChange)checks.invalidate(engine);
+        previewNotes=null;
         budget.show(null,engine);
         ++version;win.clearTimeout(pending);pending=null;
         files=[];filesMenu.replaceChildren();content.value=error.textContent=status.textContent='';
+        labelExport();
         warnings.replaceChildren();
         const required=inputRequiresStructure(engine,draft());
         const needsSource=!selected&&(!!source||required);
         fileActions.hidden=needsSource;
-        guide.textContent=needsSource?'':guidance(engine,draft().job,selected,tr);
+        guide.textContent='';
         enables();
         recovery.hidden=true;content.hidden=false;
         if(needsSource){
@@ -601,28 +654,39 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         try{
             const result=generateInput(engine,draft(),selected);
             files=result.files;
-            if(selected)budget.show(estimateInputOutput(engine,result,selected.frame.atoms.length,draft()),engine);
+            previewNotes={warnings:result.warnings,estimate:selected&&estimateInputOutput(engine,result,selected.frame.atoms.length,draft())};
             for(const f of files)filesMenu.append(new win.Option(f.name,f.name));
-            const extra=[];
-            if(selected?.frame.warnings)extra.push(...selected.frame.warnings.map(w=>text(String(w))));
-            for(const w of result.warnings||[]){
-                if(w==='unverified'||w.code==='ljModel')continue;
-                extra.push(typeof w==='string'?(Object.hasOwn(vaspMessages,w)?tr(...vaspMessages[w]):text(w)):describe(w));
-            }
-            if(extra.length){
-                const details=el('details');
-                details.append(el('summary','',tr('运行前核对','Review before running')+' ('+extra.length+')'));
-                for(const w of new Set(extra))details.append(el('p','',w));
-                warnings.append(details);
-            }
+            showNotes(previewNotes);
         }catch(e){files=[];filesMenu.replaceChildren();explainError(e);}
         previewFile();
+    }
+    function showNotes({warnings:issues,estimate}){
+        budget.show(estimate,engine);
+        const expanded=warnings.firstElementChild?.open;
+        warnings.replaceChildren();
+        const extra=[];
+        for(const warning of selected?.frame.warnings||[]){
+            const raw=String(warning),{title,detail}=structureNotice(raw);
+            extra.push(tr(detail?title+' '+detail:title,text(raw)));
+        }
+        for(const w of issues||[]){
+            if(w==='unverified'||w.code==='ljModel')continue;
+            extra.push(typeof w==='string'?(Object.hasOwn(vaspMessages,w)?tr(...vaspMessages[w]):text(w)):describe(w));
+        }
+        if(extra.length){
+            const details=el('details');
+            details.open=!!expanded;
+            details.append(el('summary','',tr('运行前核对','Review before running')+' ('+extra.length+')'));
+            for(const w of new Set(extra))details.append(el('p','',w));
+            warnings.append(details);
+        }
+        guide.textContent=inputGuidance(engine,draft(),selected,tr);
     }
     filesMenu.onchange=()=>{filename=filesMenu.value;previewFile();};
     async function guarded(callback){
         if(!stillOpen()||busy)return;
-        lock(true);status.textContent='';status.classList.remove('is-error');
-        try{await callback();}catch(e){if(stillOpen())status.textContent=describe(e);}
+        lock(true);showAction();status.classList.remove('is-error');
+        try{await callback();}catch(e){if(stillOpen())showAction(()=>describe(e));}
         finally{if(stillOpen())lock(false);}
     }
     function copyFile(){
@@ -631,23 +695,23 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
         return guarded(async()=>{
             try{
                 await win.navigator.clipboard.writeText(content.value);
-                if(stillOpen()&&id===version)status.textContent=tr('已复制 ','Copied ')+filename;
-            }catch{content.focus();content.select();status.textContent=tr('已选中预览，按 Ctrl+C 复制。','Preview selected. Press Ctrl+C to copy.');}
+                if(stillOpen()&&id===version)showAction(()=>tr('已复制 ','Copied ')+filename);
+            }catch{content.focus();content.select();showAction(()=>tr('已选中预览，按 Ctrl+C 复制。','Preview selected. Press Ctrl+C to copy.'));}
         });
     }
     function deliver(all){
         const file=files.find(f=>f.name===filename);
         if(!file||source&&!selected||pending)return;
         return guarded(async()=>{
-            status.textContent=tr('正在保存…','Saving…');
+            showAction(()=>tr('正在保存…','Saving…'));
             try{
                 const result=all?await archive(engine+(selected?'-input':'-controls')+'.zip',files,engine):
                     await save(file.name,file.text);
-                if(stillOpen())status.textContent=inputSaveMessage(result,tr,{zip:all});
+                if(stillOpen())showAction(()=>inputSaveMessage(result,tr,{zip:all}));
             }catch(e){
                 if(!stillOpen())return;
                 status.classList.add('is-error');
-                status.textContent=inputSaveError(e,tr);
+                showAction(()=>inputSaveError(e,tr));
             }
         });
     }
@@ -673,10 +737,18 @@ export function openInputStart({doc=document,engine='cp2k',potentialOnly=false,s
             }
         });
     }
+    win.addEventListener('rdt-language-change',()=>{
+        if(!stillOpen())return;
+        const focused=doc.activeElement;
+        const fieldKey=settings.contains(focused)&&focused.dataset.rs;
+        labelPanel();
+        paint(true);
+        if(fieldKey)settings.querySelector('[data-rs="'+fieldKey+'"]')?.focus({preventScroll:true});
+    },{signal});
     panel.addEventListener('cancel',e=>{if(busy&&!reading)e.preventDefault();});
     panel.addEventListener('close',()=>{
         life.abort();stopReader();win.clearTimeout(pending);panel.remove();source=selected=null;files=[];
     },{once:true});
-    paint();panel.showModal();(potentialOnly?choose:engineButtons[inputEngines.indexOf(engine)]).focus({preventScroll:true});
+    labelPanel();paint();panel.showModal();(potentialOnly?choose:engineButtons[inputEngines.indexOf(engine)]).focus({preventScroll:true});
     return panel;
 }

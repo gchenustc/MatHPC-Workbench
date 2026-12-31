@@ -1,9 +1,12 @@
 import {plotPalette} from './publication-plot.mjs';
+import {indexInterval,previousTurnSample} from './plot-interval.mjs';
 import {compactColumn,declaredUnit,distinguishColumns} from './plot-column-labels.mjs';
 import {engineTableSchema,engineRow,finishEngineTable,pressureTableSchema,thermoTableSchema} from './plot-engine-tables.mjs';
 
 const numeric=/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
 const toNumber=s=>numeric.test(s)?Number(s.includes('D')||s.includes('d')?s.replace(/[dD]/,'e'):s):NaN;
+// Only test the mantissa: 0D-500 is a true zero and 5e-324 is representable.
+const underflow=(token,n)=>n===0&&/^[+-]?[0.]*[1-9]/.test(token);
 const empty=s=>/^(?:|N\/A|NaN|NA|[-—]|\.)$/i.test(s);
 function fieldError(kind,line,index,from,to=from){
     const issue=Error('line:'+line);
@@ -260,6 +263,67 @@ function columnHeader(row,line,declared,headerLine,hasBody){
     throw error;
 }
 
+const intervalTitle='# MatHPC | X interval | raw finite pairs | inclusive bounds';
+const intervalColumns='x\ty\tbreak_before\tsample\trun';
+const intervalKey=/\b(?:lower|upper|axis|runs|selected|count)\s*=/i;
+const turnPrefix='# turn_before_sample=';
+const positiveId=s=>/^[1-9]\d{0,15}$/.test(s)&&Number.isSafeInteger(+s)?+s:0;
+
+// Only an all-runs export can distinguish measured turns from hard breaks.
+// Never infer permission from the shape of an old DAT or from column names.
+function intervalTurns(text){
+    const meta=/^# lower=(\S+) upper=(\S+) axis=(?:left|right) runs=([1-9]\d*) selected=all(?:\r\n?|\n)# count=([1-9]\d*) ([^\r\n]*)/.exec(text);
+    if(!text.includes(turnPrefix))return;
+    const lo=meta&&toNumber(meta[1]),hi=meta&&toNumber(meta[2]);
+    const runs=meta&&positiveId(meta[3]),count=meta&&positiveId(meta[4]);
+    // Bad metadata disables sharing, but the break flags still need checking.
+    let valid=Number.isFinite(lo)&&Number.isFinite(hi)&&lo<hi&&runs>=2&&runs<=count&&
+        !underflow(meta[1],lo)&&!underflow(meta[2],hi)&&!intervalKey.test(meta[5]);
+    let last=0,run=1,marker=0,at=0,source;
+    return {
+        note(raw,trimmed,line){
+            if(!trimmed.startsWith(turnPrefix)){
+                // All keys used to authorize sharing were declared in the first three lines.
+                if(intervalKey.test(trimmed))valid=false;
+                return;
+            }
+            const sample=positiveId(raw.slice(turnPrefix.length));
+            if(!raw.startsWith(turnPrefix)||!last||!sample||sample<=marker||at)valid=false;
+            marker=sample;at=line;
+        },
+        row(values,i,line,blank,hard){
+            const sample=positiveId(values[3]),id=positiveId(values[4]),flag=toNumber(values[2]);
+            const marked=at===line-1&&sample===marker;
+            // A missing draw break would let indexInterval infer a turn even
+            // without our metadata. Reject that contradiction at the flag.
+            if(i&&flag===0&&(marked||id===run+1))return false;
+            if(flag===1)run++;
+            if(values[2]!==String(flag)||id!==run||sample<=last||(i&&!flag&&sample!==last+1))valid=false;
+            const turn=valid&&marked&&!blank&&flag===1&&sample===last+1;
+            if(turn&&!source)source=hard.slice();
+            if(source)source[i]=turn?0:hard[i];
+            last=sample;at=0;
+            return true;
+        },
+        finish({columns:[x,y],hard:gaps}){
+            if(!valid||at||!source||run!==runs||x.length!==count)return;
+            const sourceGaps=source.subarray(0,count);
+            const idx=indexInterval({x,y,gaps,sourceGaps},lo,hi);
+            if(idx.count!==count||idx.runs!==runs)return;
+            // Check from the end so an earlier rejected marker cannot
+            // disguise the back-and-forth jump preceding a later one.
+            let shared=false;
+            for(let r=runs;r>1;r--){
+                const i=idx.spans[2*(r-1)];
+                if(sourceGaps[i])continue;
+                if(previousTurnSample(idx,r)==null)sourceGaps[i]=1;
+                else shared=true;
+            }
+            if(shared)return sourceGaps;
+        }
+    };
+}
+
 // Allocate numeric columns directly. No array of all lines, boxed numbers or
 // second copy of a million-point column is needed when changing X.
 export function readPlotTable(text,name='data',{headerLine}={}){
@@ -268,6 +332,7 @@ export function readPlotTable(text,name='data',{headerLine}={}){
     const records=/^[^\S\r\n]*[^\s#%]/gm;
     while(records.test(text))capacity++;
     if(!capacity)throw Error('empty');
+    let turns,intervalHeader,intervalReport=false;
     let header,declared,units,unitLabels,delimiter,width,labels,columns,counts,hard,flag=-1;
     let mathpc=false,axisUnit,valueUnit,cp2k=false,pressure,thermo=false,engine;
     let blank=false,packageData=false,rows=0,line=0,start=text.charCodeAt(0)===0xfeff?1:0;
@@ -280,20 +345,34 @@ export function readPlotTable(text,name='data',{headerLine}={}){
         const trimmed=raw.trim();
         if(!trimmed){blank=rows>0;continue;}
         if(trimmed[0]==='#'||trimmed[0]==='%'){
+            if(turns&&line>3)turns.note(raw,trimmed,line);
             if(!width){
                 const note=trimmed.slice(1).trim();
                 if(note==='CP2K')cp2k=true;
                 else if(note==='LAMMPS thermo'||note.startsWith('LAMMPS thermo from '))thermo=true;
                 else if(note.startsWith('LAMMPS pressure check;'))pressure='check';
                 else if(note.startsWith('LAMMPS principal pressures;'))pressure='principal';
-                else if(note.startsWith('MatHPC |'))mathpc=true;
+                else if(note.startsWith('MatHPC |')){
+                    mathpc=true;
+                    if(trimmed===intervalTitle){
+                        // Leading notes cannot erase a recorded break. Borrowing
+                        // a turn still requires the original, unprefixed report.
+                        intervalReport=true;
+                        if(line===1&&raw===intervalTitle)turns=intervalTurns(text.slice(start));
+                    }
+                }
                 else if(mathpc&&note.startsWith('observable='))axisUnit=/ axis=\S+ unit=(\S{1,80})$/.exec(note)?.[1];
                 else if(mathpc&&note.startsWith('value_unit='))valueUnit=note.slice(11,91).trim();
                 else{
                     const item=declaration(raw,rowStart,line);
-                    if(!item)header=note;
-                    else if(item.kind==='columns'){item.repeated=!!declared;declared=item;}
-                    else{item.repeated=!!units;units=item;}
+                    if(item?.kind==='columns'){item.repeated=!!declared;declared=item;}
+                    else if(item){item.repeated=!!units;units=item;}
+                    else if(!intervalHeader){
+                        // Even old interval exports without turn notes have explicit breaks.
+                        header=note;
+                        if(intervalReport&&(header===intervalColumns||header.startsWith(intervalColumns+'\t')))
+                            intervalHeader=line;
+                    }
                 }
             }
             continue;
@@ -327,9 +406,16 @@ export function readPlotTable(text,name='data',{headerLine}={}){
             let titled=false;
             if(!engine){
                 const names=parseDeclarations(text,declared,width,line);
+                if(intervalHeader){
+                    const expected=header.split('\t');
+                    if(width!==expected.length)throw widthError(line,expected.length,width,rowStart+raw.length);
+                    if(names)checkLabels(expected,names,intervalHeader,'columns');
+                }
                 unitLabels=parseDeclarations(text,units,width,line)?.values;
                 const repeated=names&&row[0]&&!empty(row[0])&&!numeric.test(row[0])&&row.every((s,i)=>s===names.values[i]);
                 titled=repeated||columnHeader(row,line,declared,headerLine,capacity>1);
+                if(titled&&intervalHeader)
+                    checkLabels(header.split('\t'),{values:row,line,raw,offset:rowStart,delimiter},intervalHeader,'columns');
                 if(titled&&names)checkLabels(row,names,line);
                 labels=titled?row:names?.values??commentFields(header,delimiter,width)??[];
             }
@@ -340,6 +426,7 @@ export function readPlotTable(text,name='data',{headerLine}={}){
                 if(flag===0||flag!==labels.lastIndexOf('break_before'))throw Error('columns');
                 packageData=flag===2&&labels[0]==='x'&&labels[1]==='y';
             }
+            if(turns&&(titled||declared||delimiter!=='\t'||width!==5||!intervalHeader||!packageData))turns=null;
             // A short malformed body following a wide header cannot trigger
             // width * physicalLines worth of allocation.
             capacity=Math.min(capacity-Number(titled),Math.floor((text.length+1)/width));
@@ -365,13 +452,10 @@ export function readPlotTable(text,name='data',{headerLine}={}){
         if(engine?.reason!==undefined&&!engine.validReason(row[engine.reason]))
             throw valueError('reason',line,engine.reason,raw,rowStart,delimiter,literal);
         if(blank)hard[rows]=1;
-        blank=false;
         for(let j=0;j<width;j++){
             if(!columns[j]&&j!==flag)continue;
             const token=row[j],n=toNumber(token);
-            // A nonzero mantissa can round to ±0. Ignore the exponent digits
-            // of true zeros (0D-500), and allow representable subnormals.
-            if(n===0&&/^[+-]?[0.]*[1-9]/.test(token))
+            if(underflow(token,n))
                 throw valueError('underflow',line,j,raw,rowStart,delimiter,literal);
             if(n===Infinity||n===-Infinity)
                 throw valueError('overflow',line,j,raw,rowStart,delimiter,literal);
@@ -392,6 +476,9 @@ export function readPlotTable(text,name='data',{headerLine}={}){
             }
             columns[j][rows]=n;
         }
+        if(turns&&!turns.row(row,rows,line,blank,hard))
+            throw valueError('flag',line,flag,raw,rowStart,delimiter,literal);
+        blank=false;
         if(engine)engineRow(engine,row,columns,rows,hard);
         rows++;
     }
@@ -401,6 +488,8 @@ export function readPlotTable(text,name='data',{headerLine}={}){
     const names=columns.map((_,i)=>compactColumn(labels[i]||(i===0?'X':name+(width>2?' '+i:'')),512));
     const table={...roles,names,connect:packageData?'rows':'auto',units:roles.units??names.map((_,i)=>(unitLabels?.[i]||'').slice(0,80)),
         columns:columns.map(c=>c?.subarray(0,rows)),explicit:flag>=0||!!engine,hard:hard.subarray(0,rows)};
+    const source=turns?.finish(table);
+    if(source)table.intervalSourceGaps=source;
     mdColumns(table,axisUnit,valueUnit,rows);
     distinguishColumns(table);
     return table;
@@ -480,9 +569,10 @@ export function plotTableCurves(table,{xIndex=table.xIndex,connect=table.connect
         const sourceIndex=index===xIndex?table.xIndex:index;
         const curve={xLabel:names[xIndex],label:names[sourceIndex],x,y:columns[sourceIndex],gaps,sourceIndex,
             xUnit,unit:units[sourceIndex],color:plotPalette[(offset+i)%plotPalette.length],imported:true};
-        // Keep automatic draw breaks distinct from file boundaries, without
-        // allocating a third mask or copying the table for every Y column.
-        if(gaps!==table.hard)curve.sourceGaps=table.hard;
+        // A measured turn belongs only to the original X/Y projection.
+        // Other columns and swapped axes keep all of the file boundaries.
+        const source=xIndex===0&&sourceIndex===1&&table.intervalSourceGaps?table.intervalSourceGaps:table.hard;
+        if(gaps!==source)curve.sourceGaps=source;
         if(i>=primary.length)curve.visible=false;
         return curve;
     });

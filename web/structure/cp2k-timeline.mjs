@@ -1,4 +1,4 @@
-import {velocityColumns,velocityFields,velocityMatcher,velocityMatched,velocityReasons,velocitySegmentEvidence} from './cp2k-velocity.mjs';
+import {ambiguousVelocityRun,velocityColumns,velocityFields,velocityMatcher,velocityMatched,velocityReasons,velocitySegmentEvidence} from './cp2k-velocity.mjs';
 import {cp2kClose} from './cp2k-output.mjs';
 import {cp2kSameObservation,cp2kSourceRows,cp2kTimeTolerance} from './cp2k-series.mjs';
 
@@ -51,9 +51,7 @@ export function cp2kTimeline(segments) {
     if (!Number.isFinite(offset)) throw Error('时间偏移应为有限数值（fs）。');
     const inputs=segment.files.map(file=>({file,role:file.data.kind,items:cp2kSourceRows(file),
       meta:file.data.runs[file.segment ?? 0]?.meta}));
-    // A default preview of run 0 does not establish a run correspondence.
-    const ambiguousRun=inputs.some(({file,role})=>['velocity-xyz','log','ener'].includes(role) &&
-      file.data.runs.length>1 && (!Number.isInteger(file.segment) || !file.data.runs[file.segment]));
+    const ambiguousRun=segment.files.some(ambiguousVelocityRun);
     const velocities=inputs.filter(input=>input.role==='velocity-xyz');
     const check=velocities.length && !ambiguousRun && velocityMatcher(inputs,cp2kTimeTolerance,
       {nativeProfile:velocities.length===1 && velocities[0].file.velocityPrintProfile});

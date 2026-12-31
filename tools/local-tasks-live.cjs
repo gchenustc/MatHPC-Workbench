@@ -74,6 +74,15 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                     faults.push(node.id||node.innerText);
             }
             if(!loaded){
+                const results=bar.querySelector('[data-local-direct="localPotentialResults"]');
+                const label=en?'ML potential results':'通用势结果';
+                if(results?.textContent.trim()!==label||bar.querySelector('#localPotentialResultsTitle')?.textContent!==label)
+                    faults.push('potential results label');
+                if(!results?.title.includes('.mhresult')||bar.querySelector('#localPotentialResultsHint')?.textContent!==results.title)
+                    faults.push('potential results hint');
+                const plotHint=bar.querySelector('#local-hint-plots')?.textContent||'';
+                if(!plotHint||plotHint.length>80||!bar.querySelector('#localPlotsTools')?.title.includes(en?'fit origin':'拟合原点'))
+                    faults.push('plot summary and hover details');
                 const pos=groups.map(g=>g.getBoundingClientRect());
                 for(const [i,j] of [[0,1],[2,3]])if(Math.abs(pos[i].y-pos[j].y)<1){
                     if(Math.abs(pos[i].bottom-pos[j].bottom)>1)faults.push(['card ends',i]);

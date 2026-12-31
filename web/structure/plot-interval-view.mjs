@@ -16,13 +16,27 @@ const units=value=>value?' ('+value+')':'';
 // Keep extrema in acquisition order. Only join samples within a single run.
 // Selected measured extrema and brackets survive display thinning. Stats
 // and numeric exports always use the full data.
-export function intervalPreview(stats,residual=false,keep=[],valueAt){
+export function intervalPreview(stats,residual=false,keep=[],valueAt,relativeAt){
     const {index:{curve,spans},start,end,n,fit}=stats;
-    const x=[],y=[],size=n<=4096?1:Math.ceil(n/1024);
-    let count=0,lowX,highX,lowY,highY;
+    // A signed-area bucket keeps at most four raw extrema and two
+    // baseline-relative extrema with their neighbours. Bound both previews.
+    const x=[],y=[],size=n<=4096?1:Math.ceil(n/(relativeAt?409:1024));
+    let count=0,lowX,highX,lowY,highY,minY,maxY,below,above,lo,hi;
     const extra=[];
+    // Preserve the ends of every constant-offset stretch when they fit.
+    // Count actual vertices, so a long plateau cannot displace short peaks.
+    let corners=size>1&&relativeAt&&end-start===2?[]:null,previous;
     function emit(){
         const indices=new Set([lowX,highX,lowY,highY,...extra]);
+        if(relativeAt&&size>1){
+            const start=Math.min(lowX,highX),end=Math.max(lowX,highX);
+            for(const i of [below,above]){
+                if(i==null)continue;
+                if(i>start)indices.add(i-1);
+                indices.add(i);
+                if(i<end)indices.add(i+1);
+            }
+        }
         for(const i of [...indices].sort((a,b)=>a-b)){
             x.push(curve.x[i]);y.push(value(i));
         }
@@ -33,18 +47,43 @@ export function intervalPreview(stats,residual=false,keep=[],valueAt){
         for(let i=intervalStart(stats,j);i<spans[j+1];i++){
             const v=value(i);
             if(!Number.isFinite(v))throw Error('intervalPreview');
-            if(!count)lowX=highX=lowY=highY=i;
+            if(!count){lowX=highX=lowY=highY=i;minY=maxY=v;}
             else{
                 if(curve.x[i]<curve.x[lowX])lowX=i;
                 if(curve.x[i]>curve.x[highX])highX=i;
-                if(v<value(lowY))lowY=i;
-                if(v>value(highY))highY=i;
+                if(v<minY){minY=v;lowY=i;}
+                if(v>maxY){maxY=v;highY=i;}
             }
-            if(size>1&&keep.includes(i))extra.push(i);
+            if(size>1&&relativeAt){
+                if(!count){lo=hi=0;below=above=undefined;}
+                const delta=relativeAt(i);
+                if(!Number.isFinite(delta))throw Error('intervalPreview');
+                if(corners){
+                    if(previous!==undefined&&delta!==previous){
+                        if(corners.at(-1)!==i-1)corners.push(i-1);
+                        corners.push(i);
+                        if(corners.length>4096)corners=null;
+                    }
+                    previous=delta;
+                }
+                if(delta<lo){lo=delta;below=i;}
+                if(delta>hi){hi=delta;above=i;}
+            }
+            if(size>1&&keep.length&&keep.includes(i))extra.push(i);
             if(++count===size)emit();
         }
     }
     if(count)emit();
+    if(corners?.length){
+        const a=intervalStart(stats,start),b=spans[start+1]-1;
+        const rows=new Set([a,b,...corners,...keep.filter(i=>Number.isInteger(i)&&i>=a&&i<=b)]);
+        if(rows.size<=4096){
+            x.length=y.length=0;
+            for(const i of [...rows].sort((a,b)=>a-b)){
+                x.push(curve.x[i]);y.push(value(i));
+            }
+        }
+    }
     return {x,y,thinned:x.length<n};
 }
 
@@ -218,7 +257,7 @@ export function showPlotInterval(ui,parent,data,lo,hi,save,parentSignal,zoomX){
         }
         try{
             const overlay=tool?.graph();
-            const {x,y,thinned}=intervalPreview(stats,errors,highlight?[marked]:overlay?.keep,overlay?.valueAt);
+            const {x,y,thinned}=intervalPreview(stats,errors,highlight?[marked]:overlay?.keep,overlay?.valueAt,overlay?.relativeAt);
             const label=overlay?.label||(errors?tr('残差','Residual'):tr('采样点','Samples'));
             const connected=!!tool&&stats.end-stats.start===2&&n>1;
             const curves=[{x,y,label,lineStyle:connected?'solid':'none',markers:n<=200,pointSize:n>200?5:10,pointFill:'series',color:'#126da3'}];
@@ -328,7 +367,7 @@ export function showPlotInterval(ui,parent,data,lo,hi,save,parentSignal,zoomX){
             fitRow(fit,'slope',tr('斜率','Slope'),slope,slopeUnit(c));
             fitRow(fit,'r2','R²',r2,'',tr('常数序列的 R² 无定义','R² is undefined for a constant series'));
             formula.textContent='Y ≈ '+number(intercept)+(slope<0?' − ':' + ')+number(Math.abs(slope))+
-                ' × (X '+(origin<0?'+ ':'− ')+number(Math.abs(origin))+')';
+                ' × (X '+(origin<0?'+ ':'− ')+Math.abs(origin)+')';
         }else hint.textContent=({
             split:tr('检测到多段数据。选择「逐段查看」后分别拟合。','Multiple runs. Choose Inspect runs to fit each separately.'),
             short:tr('单段至少需要 3 个点。','A fit requires at least three points in one run.'),

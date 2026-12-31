@@ -8,7 +8,7 @@ import {structureNotice} from './structure-notices.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
 import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
-import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
+import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, remapRemovedAtoms, resizeSupercell,
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
 import {measurement,mountMeasurementPins} from './pinned-measurements.mjs';
 import {measureLocalPlane} from './local-plane.mjs';
@@ -44,7 +44,7 @@ import {mountWorkbenchGuide,revealWorkbenchPanel} from './workbench-guide.mjs';
 import {listStructureJobs,jobEvent,jobPrefix,jobStateLabel} from './task-ledger.mjs';
 import {mountSelectionPanel} from './selection-panel.mjs';
 import {mountVacuumCompression} from './visual/vacuum-compression-panel.mjs';
-import {atomOrderWithRemoved,mountAtomRows} from './atom-table.mjs';
+import {atomOrderWithRemoved,mountAtomRows,recordRemovedAtoms,removedAfterCompositionChange,restoreRemovedAtoms} from './atom-table.mjs';
 import {readScenePicks,saveScenePicks} from './selection-session.mjs';
 import {mountTrajectoryPanel} from './trajectory-panel.mjs';
 import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
@@ -60,13 +60,13 @@ import {mountOperationPreflight} from './operation-preflight.mjs';
 import {mountStructurePreflight} from './structure-preflight-panel.mjs';
 import {mountPowderXrd} from './powder-xrd-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
-import {substituteSites} from './doping.mjs';
+import {editSiteElement} from './doping.mjs';
 import {describeEdit, editHistoryText} from './edit-history.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
 import {mountElementColor} from './element-color.mjs';
 import {mountStylePresets,styleFamily,atomLayoutKey,styleCutoffUnits,readStyleCutoffs} from './style-presets.mjs';
-import {createPeriodicVisibility,remapPeriodicOverrides,visibilityAtomKey} from './periodic-visibility.mjs';
+import {createPeriodicVisibility,remapPeriodicOverrides,remapPrimaryAppearance,visibilityAtomKey} from './periodic-visibility.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
@@ -649,14 +649,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const priorDisplay=displayedFrame(),nextDisplay=wrapForDisplay(result.frame).frame;
       const migrated=records.length ? remapPeriodicOverrides(records,priorDisplay,nextDisplay,prior,result.expansion,
         records.some(record=>record.kind==='bond') ? inferBonds(nextDisplay).bonds : []) : null;
-      const nextRemoved=new Map();
-      const generatedIds=new Map(result.expansion.generated.atoms.filter(atom=>draft.removed.has(atom.id)).map(atom=>[atom.id,atom]));
-      const oldGenerated=draft.removed.size && new Map(prior?.generated.atoms.map(atom=>[atom.id,atom]));
-      for (const [id,record] of draft.removed) {
-        const old=oldGenerated && oldGenerated.get(id), next=generatedIds.get(id);
-        if (next || !old)
-          nextRemoved.set(id,next && result.keptAtom ? {...record,atom:result.keptAtom(record.atom,old,next)} : record);
-      }
+      const nextRemoved=remapRemovedAtoms(draft.removed,prior,result);
       const size=ranges.map(([lo,hi])=>hi-lo).join(' × '), label='设定超胞范围 · '+size;
       change(result.frame,result.frame.atoms.findIndex(atom=>atom.id===current.atoms[selected]?.id),[],false,label,
         {expansion:ranges.every(([lo,hi])=>lo===0 && hi===1) ? null : result.expansion,removed:nextRemoved,resetMirrors:true,
@@ -1805,12 +1798,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     precision:()=>exportPrecision.valueAsNumber,save:onExportDefects,
     preview:(model,report,sites=[])=>{
       const original=active();
-      const kept=new Set(model.atoms.map(atom=>atom.id)),removed=new Map(draft?.removed ?? []);
-      let vacancy=false;
-      original.atoms.forEach((atom,index)=>{if(!kept.has(atom.id)){vacancy=true;
-        removed.set(atom.id,{atom,index,nextId:original.atoms[index+1]?.id});}});
+      const kept=new Set(model.atoms.map(atom=>atom.id));
+      const deleted=original.atoms.filter(atom=>!kept.has(atom.id));
+      const vacancy=deleted.length>0;
+      const removed=vacancy ? recordRemovedAtoms(original.atoms,draft?.removed,deleted,{invalidateResults:true}) : undefined;
+      if (vacancy && !removed) {clearEdit();removedIdConflict();return;}
       previewEdit(model,report,{index:vacancy ? -1 : sites[0]??-1,showFrame:true,
-        removed:vacancy ? removed : undefined,highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel,
+        removed,highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel,
         historyAction:{kind:vacancy ? 'deletion' : 'substitution'}});
     },invalidate:()=>{if(editReview?.anchor===defects.panel)clearEdit();}});
   const recipes=mountModelRecipesPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,
@@ -3247,9 +3241,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       mappedSubcells=layout;
       subcellById=new Map();
       for (const [cell,ids] of layout?.copyIds ?? []) for (const id of ids) subcellById.set(id,cell);
+      for (const id of layout?.originalSlots?.keys() ?? []) subcellById.set(id,'0,0,0');
     }
-    syncChoice(filterSubcell,[['','全部子胞'],...[...(layout?.copyIds.keys() ?? [])].map(key=>[key,'['+key.replaceAll(',',', ')+']']),
-      ...(layout && active().atoms.some(atom=>!subcellById.has(atom.id)) ? [['unassigned','手动添加']] : [])]);
+    const cells=[...(layout?.copyIds.keys() ?? [])];
+    if (layout?.originalSlots?.size && !layout.copyIds.has('0,0,0')) cells.push('0,0,0');
+    const manual=layout && (active().atoms.some(atom=>!subcellById.has(atom.id)) ||
+      [...draft.removed.keys()].some(id=>!subcellById.has(id)));
+    syncChoice(filterSubcell,[['','全部子胞'],...cells.map(key=>[key,'['+key.replaceAll(',',', ')+']']),
+      ...(manual ? [['unassigned','手动添加']] : [])]);
     subcellField.hidden=!layout;
     return layout ? atom=>subcellById.get(atom.id) ?? 'unassigned' : null;
   }
@@ -4728,8 +4727,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       ...((viewChanged || opts.unhide) && {visibility:visibilityState()})});
     draft.frame=frame; draft.edited=frame!==draft.original; selected=index; marks=nextMarks;
     draft.removed=opts.removed ?? draft.removed;
+    if (opts.historyAction?.kind==='substitution') draft.removed=removedAfterCompositionChange(draft.removed);
     if (Object.hasOwn(opts,'expansion')) draft.expansion=opts.expansion;
     else if (layoutChanged) draft.expansion=null;
+    if (opts.resetMirrors) {
+      const colors=selectionTools.captureColors();
+      const next=remapPrimaryAppearance(frame.atoms,{hiddenAtoms,hiddenPrimaryBonds,atomOpacities,bondOpacities,colors});
+      if (next!==colors) selectionTools.restoreColors(next);
+    }
     if (opts.resetMirrors || layoutChanged) {
       periodicRange=SINGLE_CELL_RANGE;
       outside.restore(opts.outsideRecords);
@@ -5084,18 +5089,22 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     atomMetadata.open=true;
     atomElement.focus({preventScroll:true}); atomElement.select();
   }
+  function removedIdConflict() {
+    message(englishAudit() ? 'An atom ID matches an earlier deletion. Nothing deleted. Undo the expansion or open an earlier copy.'
+      : '原子 ID 与已删除的位点重复。此次未删除任何原子，请先撤销扩胞或恢复较早的副本。',true);
+  }
   function deleteAtoms(indices) {
     if (!editable() || editReview) return;
     const frame = active();
     const targets=new Set(indices.filter(i=>frame.atoms[i]));
     if (!targets.size) return;
-    const removed=new Map(draft.removed);
     const deleted=[];
     const atoms=frame.atoms.filter((atom,index)=>{
       if (!targets.has(index)) return true;
-      removed.set(atom.id,{atom,index,nextId:frame.atoms[index+1]?.id});
       deleted.push(atom);return false;
     });
+    const removed=recordRemovedAtoms(frame.atoms,draft.removed,deleted);
+    if (!removed) {removedIdConflict();return;}
     const hidden=deleted.filter(atomHidden);
     change({...frame,atoms,speciesChanged:true},atoms.indexOf(frame.atoms[selected]),[],false,
       atomActionLabel('删除原子',deleted),{removed,unhide:hidden.length ? hidden : undefined,
@@ -5117,10 +5126,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       }
       occupied.add(id);
     }
-    const removed=new Map(draft.removed);
+    const {atoms,removed}=restoreRemovedAtoms(frame.atoms,draft.removed,records);
     const hidden=indices.map(i=>frame.atoms[i]).filter(atom=>atom && atomHidden(atom));
-    for (const {atom} of records) removed.delete(atom.id);
-    const atoms=atomOrderWithRemoved(frame.atoms,records);
     for (const {atom} of records) restorationAtoms.delete(atom.id);
     change({...frame,atoms},atoms.indexOf(frame.atoms[selected]),[],false,
       atomActionLabel('还原原子',[...records.map(record=>record.atom),...hidden]),{removed,unhide:hidden.length ? hidden : undefined});
@@ -5143,16 +5150,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     const unchanged = displayedPosition?.every((value, i) => pos.values[i].value === value);
     const element=sameElement ? old.element : raw[0].toUpperCase()+raw.slice(1).toLowerCase();
-    // Identifying an unresolved type (e.g. X → Fe) is not a chemical substitution.
-    const replacing=element!==old.element && old.element && normalizeElementSymbol(old.element)===old.element &&
-      Boolean(normalizeElementSymbol(element));
+    // Removing the identity of a known element is also a substitution.
+    const replacing=element!==old.element && old.element && normalizeElementSymbol(old.element)===old.element;
     let position,atom,model;
     try {
       position=unchanged ? old.position : atomBasis==='fractional' ? atomTransform.toCartesian(values) : values;
-      model=replacing ? substituteSites(frame,old.element,element,[selected]) : frame;
+      model=editSiteElement(frame,selected,element);
       atom=moveAtom(model,model.atoms[selected],position);
     } catch (error) { message(errorText(error),true); return; }
-    atom.element=element;
     const type = atomType.value.trim(), label = atomLabel.value.trim();
     if (!type) delete atom.type;
     else if (type !== String(old.type ?? '').trim()) atom.type = /^\d+$/.test(type) && Number.isSafeInteger(Number(type)) ? Number(type) : type;

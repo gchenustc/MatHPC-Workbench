@@ -174,3 +174,45 @@ test('MD stream indexes over 24 MiB without retaining text and rereads only requ
   assert.equal(frame.atoms.length,atoms); assert.deepEqual(frame.atoms[0].position,[.125,.25,.375]);
   assert.ok(calls.length>start && calls.length-start < 4, 'one frame only is reread');
 });
+
+test('streaming MD stops before contradictory unit or column declarations, preserving only a verified prefix',async()=>{
+  const frame=(units,i)=>units+'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n1\nITEM: BOX BOUNDS pp pp pp\n0 8\n0 8\n0 8\nITEM: ATOMS id element x y z vx vy vz\n1 Si 3 2 1 1 0 0\n';
+  const a='ITEM: UNITS\nreal\n',b='ITEM: UNITS\nmetal\n';
+  const valid=frame(a,0)+frame('',1);
+  const source=text=>({...byteReader(text.replaceAll('\n','\r\n')),format:'lammps-dump'});
+  const text=valid+frame(a+'ITEM: TIME\n1\n'+b,2);
+  await assert.rejects(openMdStream(source(text)),/conflicting.*unit/i);
+  const prefix=await openMdStream({...source(text),recoverDumpPrefix:true});
+  assert.equal(prefix.count,2);assert.match(prefix.indexError,/conflicting.*unit/i);
+  assert.equal((await prefix.getFrame(1)).sourceUnits,'real');
+  const ok=await openMdStream(source(valid+frame(b,2)+frame('',3)));
+  for(const i of [3,1,2,0])assert.equal((await ok.getFrame(i)).sourceUnits,i<2?'real':'metal');
+  const props='species:S:1:pos:R:3:velocity:R:3';
+  const xyz='1\nProperties='+props+' Properties=species:S:1:velocity:R:3:pos:R:3 velocity_units=Angstrom/ps\nSi 3 2 1 .003 0 0\n';
+  await assert.rejects(openMdStream({...byteReader(xyz),format:'extxyz'}),/conflict|duplicate/i);
+});
+
+test('custom LAMMPS column roles take precedence over automatic vector, scalar and image fields',async()=>{
+  const {parseStructure}=await import('../web/structure/index.mjs');
+  const {dumpColumnKey}=await import('../web/structure/lammps-columns.mjs');
+  for(const [keys,role,skip] of [
+    ['vx vy vz',{position:['vx','vy','vz']},'velocity'],
+    ['vx y z vy vz',{position:['vx','y','z']},'velocity'],
+    ['vx x y z vy vz',{id:'vx'},'velocity'],
+    ['x y z vx vy vz',{images:['vx','vy','vz']},'velocity'],
+    ['fx y z fy fz',{position:['fx','y','z']},'force'],
+    ['mass y z',{position:['mass','y','z']},'mass'],
+    ['ix y z iy iz',{position:['ix','y','z']},'imageFlags'],
+    ['x y z vx vy vz',{id:'tag'},null]
+  ]){
+    const columns='tag element '+keys;
+    const text='ITEM: UNITS\nmetal\nITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n1\nITEM: BOX BOUNDS pp pp pp\n0 12\n0 12\n0 12\nITEM: ATOMS '+columns+'\n1 Si '+keys.split(' ').map(()=>1).join(' ')+'\n';
+    const dumpMappings=[{header:dumpColumnKey(columns.split(' ')),mode:'wrapped',position:['x','y','z'],id:'tag',...role}];
+    for(const src of [parseStructure(text,'lammps-dump',{dumpMappings}),await openMdStream({...byteReader(text),format:'lammps-dump',dumpMappings})]){
+      const [atom]=(await src.getFrame(0)).atoms;
+      assert.deepEqual(atom.position,[1,1,1]);
+      if(skip)assert.equal(atom[skip],undefined,keys+' must not be read as '+skip);
+      else assert.deepEqual(atom.velocity,[1,1,1]);
+    }
+  }
+});

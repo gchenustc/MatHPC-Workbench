@@ -1,4 +1,4 @@
-import {coordinateTransform,crystalLayer,knownPeriodicAxes,wrapPeriodic} from './geometry-edit.mjs';
+import {coordinateTransform,crystalLayer,knownPeriodicAxes,replicaAtom,wrapPeriodic} from './geometry-edit.mjs';
 import {add,cross,dot,norm,sub} from './visual/bonds.mjs';
 import {tileFileBonds,cutFileBonds} from './lammps-topology.mjs';
 
@@ -81,7 +81,8 @@ export function matrixSupercell(frame,matrix,options = {}) {
         const offsets = dual.map(row => dot(row,shift)/determinant);
         for (const [i,atom] of prepared.entries()) {
             const target = add(origins[i],offsets).map((value,axis) => periodic[axis] ? fractional(value) : value);
-            const copy = {...atom,id:atom.id,position:next.toCartesian(target)};
+            const copy = replicaAtom(atom,atom.id);
+            copy.position = next.toCartesian(target);
             if (image) {
                 while (allIds.has(String(id))) id++;
                 copy.id = id++;

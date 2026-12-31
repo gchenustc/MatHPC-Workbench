@@ -12,6 +12,33 @@ const validRecord=record=>['atom','bond'].includes(record?.kind) && ['keep','hid
     catch {return false;}
   });
 
+// IDs of retired replicas can be reused by new copies or manual additions.
+// Reconcile primary overrides after the undo snapshot, before repainting.
+export function remapPrimaryAppearance(atoms,{hiddenAtoms,hiddenPrimaryBonds,atomOpacities,bondOpacities,colors}) {
+  if (!hiddenAtoms.size && !hiddenPrimaryBonds.size && !atomOpacities.size && !bondOpacities.size && !colors.length) return colors;
+  const positions=new Map(atoms.map((atom,i)=>[String(atom.id),i]));
+  for (const id of hiddenAtoms) if (!positions.has(String(id))) hiddenAtoms.delete(id);
+  function prune(records,bond) {
+    for (const key of records.keys()) {
+      let entry;
+      try {entry=JSON.parse(key);} catch { /* Ignore invalid keys from saved styles. */ }
+      if (!Array.isArray(entry) || !positions.has(entry[0]) || (bond && !positions.has(entry[1]))) records.delete(key);
+    }
+  }
+  prune(hiddenPrimaryBonds,true);
+  prune(atomOpacities,false);
+  prune(bondOpacities,true);
+  if (!colors.length) return colors;
+  return colors.flatMap(record=>{
+    const items=[];
+    for (const item of record.items) {
+      const index=positions.get(String(item?.id));
+      if (index!==undefined && atoms[index].element===item.element) items.push({...item,index});
+    }
+    return items.length ? [{...record,items}] : [];
+  });
+}
+
 /** Keep an override only when the same source site still occupies the same Cartesian image. */
 export function remapPeriodicOverrides(rows,previous,next,oldLayout,newLayout,bonds=[]) {
   if (!rows.length) return {rows:[],inside:0,unmatched:0};

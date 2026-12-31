@@ -274,3 +274,37 @@ test('LAMMPS data handles explicit atom styles, bounds, labels and unsupported s
   assert.throws(() => parseLammps('test\n2 atoms\nAtoms # atomic\n\n1 1 0 0 0\n'), /contains 1 rows/);
   assert.throws(() => parseLammps('test\n1 atoms\nAtoms\n\n1 1 1 0 0 0\n'), /ambiguous/);
 });
+
+test('conflicting LAMMPS units are rejected within a frame and within a data header',async()=>{
+  const {parseLammps}=await api;
+  const units=x=>'ITEM: UNITS\n'+x+'\n';
+  const time='ITEM: TIME\n0\n';
+  const base='1 atoms\n1 atom types\n0 6 xlo xhi\n0 6 ylo yhi\n0 6 zlo zhi\n\nAtoms # atomic\n\n1 1 1 1 1\n';
+  for(const [a,b] of [['real','metal'],['metal','real']]){
+    for(const prefix of [units(a)+time+units(b),time+units(a)+units(b),units(a)+units(b)+time])
+      assert.throws(()=>parseLammps(prefix+dump()),/conflicting.*unit/i);
+    for(const header of ['# units '+a+' # units '+b,'units: '+a+' units='+b,
+        'units: '+a+', units: '+b,'test\n# units '+a+';units='+b,'test\n# units '+a+' # units '+b])
+      assert.throws(()=>parseLammps(header+'\n'+base,'lammps-data'),/conflicting.*unit/i);
+    const parsed=parseLammps(units(a)+dump()+dump({step:1})+units(b)+dump({step:2})+dump({step:3}));
+    assert.deepEqual([3,0,2,1].map(i=>parsed.getFrame(i).sourceUnits),[b,a,b,a]);
+    assert.equal(parseLammps(units(a)+time+units(a.toUpperCase())+dump()).sourceUnits,a);
+    assert.equal(parseLammps('# units '+a+' # units '+a+'\n'+base,'lammps-data').sourceUnits,a);
+    for(const header of ['units '+a+'\n# units in '+a+'\n# units are '+a,
+        '# units in '+a+'\n# units: '+a,'units = '+a+' # units are '+a,
+        'data of 5 units from source\n# units '+a])
+      assert.equal(parseLammps(header+'\n'+base,'lammps-data').sourceUnits,a);
+    assert.throws(()=>parseLammps('data units '+a+' at t=1\n# units '+b+'\n'+base,'lammps-data'),/conflicting.*unit/i);
+  }
+});
+
+test('ExtXYZ column and step declarations cannot disagree silently',async()=>{
+  const {parseXyz}=await api;
+  const a='Properties=species:S:1:pos:R:3:velocity:R:3';
+  const b='PROPERTIES=species:S:1:velocity:R:3:pos:R:3';
+  const xyz=h=>'1\n'+h+' velocity_units=Angstrom/ps\nSi 3 1 1 .003 0 0\n';
+  for(const h of [a+' '+b,b+' '+a,a+' step=7 step=5',a+' step=5 timestep=7'])
+    assert.throws(()=>parseXyz(xyz(h)),/conflict|duplicate/i);
+  const frame=parseXyz(xyz(a+' step=5 timestep=005 Note="'+b+'"')).getFrame(0);
+  assert.deepEqual([frame.step,frame.atoms[0].position,frame.atoms[0].velocity],[5,[3,1,1],[.003,0,0]]);
+});

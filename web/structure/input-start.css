@@ -92,6 +92,12 @@
 }
 .input-start .is-export {flex-wrap:wrap}
 .input-start .is-export button {flex:1 1 auto}
+:root body dialog.input-start .is-export button:disabled,
+:root body dialog.input-start>footer button[data-start-input="advanced"]:disabled {
+    color:var(--muted);background:color-mix(in srgb,var(--muted) 7%,var(--card));
+    border:1px dashed color-mix(in srgb,var(--muted) 58%,var(--line));
+    opacity:1;box-shadow:none;text-shadow:none;cursor:not-allowed
+}
 .input-start .is-warnings summary {cursor:pointer;color:var(--green);font-weight:600}
 .input-header-buttons {justify-content:end}
 :root body .input-header-buttons button {white-space:normal;min-width:0}

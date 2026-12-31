@@ -1,4 +1,5 @@
 import {tileFileBonds} from './lammps-topology.mjs';
+import {atomOrderWithRemoved} from './atom-table.mjs';
 const MAX_ATOMS = 100_000;
 const MAX_CONDITION = 1e10;
 const AXES = [0, 1, 2];
@@ -314,6 +315,17 @@ function latticeImages(minimum, maximum) {
   return shifts;
 }
 
+// Positions and image bookkeeping are assigned by each caller. Never let
+// mutable site vectors alias the source atom or another periodic copy.
+export function replicaAtom(atom,id) {
+  const copy={...atom,id};
+  for (const key of ['movable','velocity','cp2kVelocity','force','moment']) {
+    if (Array.isArray(atom[key])) copy[key]=atom[key].slice();
+  }
+  if (atom.pdb) copy.pdb={...atom.pdb};
+  return copy;
+}
+
 /** Build an independent, diagonal supercell from the current frame. */
 export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reservedIds, trackCopies=false}={}) {
   const atoms = requireAtoms(frame);
@@ -335,7 +347,7 @@ export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reserve
   const {frame:wrapped,moved}=wrapAxes(frame,atoms,axes,transform);
   const trackImages=wrapped.coordinateKind==='unwrapped' || hasImageHistory(wrapped);
   const histories=trackImages ? wrapped.atoms.map(atom=>imageFlagsFor(atom,transform)) : null;
-  const ids = new Set([...atoms.map(atom => String(atom.id)),...(reservedIds ?? [])]);
+  const ids = new Set([...atoms.map(atom => String(atom.id)),...Array.from(reservedIds ?? [],String)]);
   const copyIds=new Map();
   let nextId = atoms.length + 1;
   const generated = [];
@@ -352,7 +364,7 @@ export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reserve
       }
       ids.add(String(id));
       assigned.push(id);
-      let copy={...atom,id};
+      let copy=replicaAtom(atom,id);
       if (histories && axes.length) {
         // Move the original ID and each replica to its representative in the new cell.
         const offset=histories[index].map((image,i)=>image+shift[i]-start[i]);
@@ -360,7 +372,6 @@ export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reserve
         const position=transform.translate(atom.position,offset.map((value,i)=>start[i]+value-flags[i]*repeats[i]));
         copy=setImagePosition(copy,position,flags,expanded);
       } else copy.position=base ? [...atom.position] : transform.translate(atom.position,shift);
-      if (Array.isArray(atom.movable)) copy.movable=[...atom.movable];
       generated.push(copy);
     }
     if (trackCopies) copyIds.set(key,assigned);
@@ -383,41 +394,151 @@ export function validatePeriodicRange(ranges) {
   return ranges;
 }
 
+// A site deleted before the first expansion is not a template atom. It has
+// one place in the original cell, even if restored while that cell is out of
+// range. Never duplicate it in the other cells or append it as a manual site.
+function copiesWithOriginalSites(expansion,sites) {
+  const {generated,copyIds,originalSlots}=expansion;
+  if (!originalSlots?.size || !sites.size) return generated.atoms;
+  const origin=copyIds.get('0,0,0');
+  const start=origin ? generated.atoms.findIndex(a=>a.id===origin[0]) : generated.atoms.length;
+  const ordered=[];
+  let i=0;
+  for (const [id,slot] of originalSlots) {
+    const site=sites.get(id);
+    if (!site) continue;
+    const at=origin ? start+slot : start;
+    while (i<at) ordered.push(generated.atoms[i++]);
+    ordered.push(site);
+  }
+  return ordered.concat(generated.atoms.slice(i));
+}
+
 /** Resize the current range, keeping edits to atoms in cells which still overlap. */
 export function resizeSupercell(base,ranges,previous,current,removedIds=[]) {
   const bounds=validatePeriodicRange(ranges);
   const start=bounds.map(([lo])=>lo);
-  const reservedIds=[...removedIds,...(previous ? [...previous.copyIds.values()].flat().concat(current.atoms.map(atom=>atom.id)) : [])].map(String);
+  const deleted=Array.from(removedIds,String);
+  const reservedIds=[...deleted,...(previous ? [...previous.copyIds.values()].flat().concat(current.atoms.map(atom=>atom.id)) : [])].map(String);
+  let previousIds=previous?.copyIds;
+  if (previous?.base && previous.base!==base) {
+    // copyIds is indexed in the old base order. Match by site ID after a sort.
+    const prior=new Map(previous.base.atoms.map((atom,i)=>[atom.id,i]));
+    const order=base.atoms.map(atom=>prior.get(atom.id));
+    previousIds=new Map();
+    for (const [key,ids] of previous.copyIds) previousIds.set(key,order.map(index=>ids[index]));
+  }
+  // New replicas start from the original chemistry, but a substitution
+  // invalidates the whole calculation. Do not recycle results from the old
+  // base, or mutate the base still referenced by the undo history.
+  if (previous && current!==previous.generated && current.speciesChanged &&
+      current.forceUnit===undefined && current.momentUnit===undefined &&
+      !current.atoms.some(atom=>atom.force!==undefined || atom.moment!==undefined)) {
+    const {forceUnit,momentUnit,symmetry,standardization,...structure}=base;
+    // Defect previews also discard the source calculation's metadata.
+    for (const key of ['step','time','energy','stress']) if (current[key]===undefined) delete structure[key];
+    const atoms=base.atoms.map(({force,moment,...site})=>site);
+    const losses=[...new Set([...(base.losses ?? []),...(current.losses ?? [])])];
+    base={...structure,atoms,speciesChanged:true,losses};
+  }
   const {frame:generated,copyIds}=buildSupercell(base,bounds.map(([lo,hi])=>hi-lo),{
-    start,trackCopies:true,previousIds:previous?.copyIds,reservedIds});
+    start,trackCopies:true,previousIds,reservedIds});
+  // A legacy draft may have assigned a deleted site's ID to a replica.
+  // Dropping that replica would allow a later restore to bypass the ID
+  // guard, or silently discard the deletion record.
+  if (deleted.length) {
+    const missing=new Set(deleted);
+    for (const atom of generated.atoms) missing.delete(String(atom.id));
+    if (missing.size && current.atoms.some(atom=>missing.has(String(atom.id))))
+      throw new RangeError('原子 ID 与已删除的位点重复。未更改超胞范围，请先撤销扩胞或恢复较早的副本。');
+  }
   const expansion={base,bounds,generated,copyIds};
-  if (!previous || current===previous.generated) return {frame:generated,expansion};
-  const byId=new Map(current.atoms.map(atom=>[atom.id,atom]));
-  const oldCopies=new Map(previous.generated.atoms.map(atom=>[atom.id,atom]));
-  const resultTransform=hasImageHistory(generated) && prepareTransform(generated.cell,generated.origin ?? ZERO);
-  const periodic=knownPeriodicAxes(generated);
+  if (previous?.originalSlots) expansion.originalSlots=previous.originalSlots;
+  let sourceTransform,resultTransform;
+  const images=hasImageHistory(generated),periodic=knownPeriodicAxes(generated);
   function movedAtom(atom,old,next) {
     const similar=next ?? atom;
-    if (resultTransform || generated.coordinateKind==='unwrapped') {
-      const point=atom.unwrappedPosition ?? atom.position;
+    const track=images || atom.imageFlags || atom.unwrappedPosition;
+    if (track || generated.coordinateKind==='unwrapped') {
+      // Deleted sites may carry flags but no cached unwrapped position.
+      // Decode those flags in the old box before wrapping into the new one.
+      const point=atom.unwrappedPosition ?? (atom.imageFlags
+        ? (sourceTransform??=prepareTransform(current.cell,current.origin ?? ZERO)).translate(atom.position,atom.imageFlags)
+        : atom.position);
       const absolute=old ? AXES.map(i=>(similar.unwrappedPosition ?? similar.position)[i]+point[i]-(old.unwrappedPosition ?? old.position)[i]) : point;
       const {imageFlags,unwrappedPosition,...attributes}=atom;
-      const entry={...attributes,id:similar.id,position:absolute};
-      if (!resultTransform) return entry;
+      const entry=replicaAtom(attributes,similar.id);
+      entry.position=[...absolute];
+      if (!track) return entry;
+      resultTransform??=prepareTransform(generated.cell,generated.origin ?? ZERO);
       const wrapped=wrapAxes({coordinateKind:'unwrapped',atoms:[entry]},[entry],AXES.filter(i=>periodic[i]),resultTransform);
       return wrapped.moved ? wrapped.frame.atoms[0] : setImagePosition(entry,absolute,ZERO,resultTransform);
     }
     const position=old ? AXES.map(i=>similar.position[i]+(atom.position[i]-old.position[i])) : atom.position;
-    return {...atom,id:similar.id,position};
+    const entry=replicaAtom(atom,similar.id);
+    entry.position=[...position];
+    return entry;
   }
-  const atoms=generated.atoms.flatMap(atom=>{
+  if (!previous || current===previous.generated) return {frame:generated,expansion,keptAtom:movedAtom};
+  const byId=new Map(current.atoms.map(atom=>[atom.id,atom]));
+  const oldCopies=new Map(previous.generated.atoms.map(atom=>[atom.id,atom]));
+  const originals=new Map();
+  for (const id of expansion.originalSlots?.keys() ?? []) if (byId.has(id)) originals.set(id,movedAtom(byId.get(id)));
+  const atoms=copiesWithOriginalSites(expansion,originals).flatMap(atom=>{
     const old=oldCopies.get(atom.id), existing=byId.get(atom.id);
     if (!old || existing===old) return [atom];
     return existing ? [movedAtom(existing,old,atom)] : [];
   });
-  for (const atom of current.atoms) if (!oldCopies.has(atom.id)) atoms.push(movedAtom(atom));
+  for (const atom of current.atoms) if (!oldCopies.has(atom.id) && !originals.has(atom.id)) atoms.push(movedAtom(atom));
   if (atoms.length>MAX_ATOMS) throw new RangeError('超胞须包含 1 至 100,000 个原子。');
   return {frame:{...generated,atoms,speciesChanged:current.speciesChanged || generated.speciesChanged},expansion,keptAtom:movedAtom};
+}
+
+// A grow operation can prepend cells as well as append them. Anchor each
+// deleted replica in the *new* complete order before hiding any replicas.
+export function remapRemovedAtoms(removed,previous,result) {
+  const next=new Map();
+  if (!removed.size) return next;
+  const {expansion}=result;
+  if (!previous) {
+    // Capture the gaps once, on the new expansion only. A range may move
+    // away from the origin and back before the user restores the site.
+    const slots=new Map();
+    // A legacy draft may already contain a live site with the saved ID.
+    // Keep its conflict record, but never insert a duplicate into the frame.
+    const occupied=new Set(expansion.base.atoms.map(atom=>String(atom.id)));
+    const rows=[...removed.values()].filter(({atom})=>!occupied.has(String(atom.id)));
+    const order=atomOrderWithRemoved(expansion.base.atoms,rows);
+    for (const [i,site] of order.entries()) {
+      if (removed.get(site.id)?.atom===site) slots.set(site.id,i-slots.size);
+    }
+    if (slots.size) expansion.originalSlots=slots;
+  }
+  const originals=new Map();
+  if (expansion.originalSlots?.size) {
+    for (const atom of result.frame.atoms) if (expansion.originalSlots.has(atom.id)) originals.set(atom.id,atom);
+    for (const [id,{atom}] of removed) if (expansion.originalSlots.has(id)) originals.set(id,atom);
+  }
+  const generated=copiesWithOriginalSites(expansion,originals);
+  const old=new Map();
+  for (const atom of previous?.generated.atoms ?? []) if (removed.has(atom.id)) old.set(atom.id,atom);
+  function rewrap({atom},copy) {
+    const prior=old.get(atom.id);
+    if (!result.keptAtom || (!prior && !atom.imageFlags && !atom.unwrappedPosition)) return atom;
+    return result.keptAtom(atom,prior,copy);
+  }
+  for (const [index,copy] of generated.entries()) {
+    const record=removed.get(copy.id);
+    if (!record) continue;
+    const atom=rewrap(record,copy);
+    next.set(copy.id,{...record,atom,index,nextId:generated[index+1]?.id});
+  }
+  // Manual rows follow the template. Shift their full indexes together,
+  // preserving the order of manual additions even when the tail is deleted.
+  const delta=expansion.generated.atoms.length-(previous?.generated.atoms.length ?? expansion.base.atoms.length);
+  for (const [id,record] of removed) if (!next.has(id)&&!old.has(id))
+    next.set(id,{...record,atom:rewrap(record),index:record.index+delta});
+  return next;
 }
 
 /** Bounds are lattice grid lines. The last displayed cell starts one step before the upper bound. */

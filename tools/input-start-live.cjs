@@ -92,7 +92,8 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
         await wait('dialog closes','!document.querySelector('+q(s)+')');
     };
     await wait('home','!!document.querySelector("#homeCalculationInputs")');
-    await require('./potential-fixture.cjs')(cdp);
+    const guidanceOnly=process.env.RDT_INPUT_GUIDANCE_ONLY==='1';
+    if(!guidanceOnly)await require('./potential-fixture.cjs')(cdp);
     await run(()=>{
         fixture.inputArchives=[];fixture.unsolicited=0;
         window.rdtNative.pickLocal=async()=>{fixture.unsolicited++;return {cancelled:true};};
@@ -107,6 +108,59 @@ module.exports=async({assert,cdp,wait,nav,click,screenshot})=>{
     await click('#homeCalculationInputs');await show(b('choose'));
     assert.equal(await cdp.eval('fixture.unsolicited'),0);
     assert.equal(await disabled(rs('input-energy')),true);
+    if(guidanceOnly){
+        const guide=()=>txt(scope+'.is-guide:has(+ .is-warnings)'),note=()=>txt(scope+'.lammps-unit-note');
+        const changeLanguage=async code=>{await run(code=>window.rdtLocale.setLanguage(code),code);await settle();};
+        const xyz='2\nLattice="6 0 0 0 6 0 0 0 6" pbc="T T T" Properties=species:S:1:pos:R:3:velocity:R:3 velocity_units="angstrom/ps"\nSi 1 1 1 1 0 0\nSi 2 2 2 -1 0 0\n';
+        await click(b('lammps'));await pick('Si.xyz',xyz+xyz);
+        await set('job','nve');await click(b('masses'));
+        assert.match(await guide(),/沿用/);
+        assert.match(await txt(scope+'.is-warnings'),/XYZ 未提供原子 ID/);
+        await set('units','real');assert.match(await note(),/重新确认质量/);
+        await click(b('masses'));assert.doesNotMatch(await note(),/重新确认质量/);
+        assert.equal(await preview(),'');assert.equal(await guide(),'');assert.ok(await disabled(b('zip')));
+        await changeLanguage('en');assert.doesNotMatch(await note(),/[\u3400-\u9fff]/);
+        await set('units','metal');assert.match(await note(),/Confirm masses/);
+        await set('masses','28.085');assert.doesNotMatch(await note(),/Confirm masses/);
+        assert.match(await guide(),/uses.*velocities/);
+        assert.match(await txt(scope+'.is-warnings'),/XYZ has no explicit/);
+        const control=await preview();assert.ok(control);
+        await run(s=>document.querySelector(s).focus(),rs('masses'));
+        await changeLanguage('zh-CN');
+        assert.equal(await run(()=>document.activeElement.dataset.rs),'masses');
+        assert.equal(await value(rs('masses')),'28.085');assert.equal(await preview(),control);
+        assert.match(await guide(),/沿用/);
+        await click(b('cp2k'));await set('run','MD');assert.match(await guide(),/当前帧/);
+        await set('steps','');assert.equal(await preview(),'');assert.equal(await guide(),'');
+        await set('steps',80);assert.match(await guide(),/当前帧/);
+        await pick('unknown.xyz',xyz.replace(' velocity_units="angstrom/ps"',''));
+        assert.match(await guide(),/修正/);assert.doesNotMatch(await guide(),/当前帧/);
+        await changeLanguage('en');assert.match(await guide(),/Correct the source/);
+        assert.doesNotMatch(await guide(),/Current frame/);
+        // Invalid files suspend both exports and the full editor. Make
+        // that state recognizable without relying on a change of hue.
+        const actions=()=>run(scope=>['save','zip','advanced'].map(key=>{
+            const button=document.querySelector(scope+'[data-start-input="'+key+'"]');
+            const css=getComputedStyle(button);
+            return [button.disabled,css.borderTopStyle,css.cursor];
+        }),scope);
+        await pick('wrong.xyz','2\nincomplete\nSi 0 0 0\n');
+        for(const [lang,theme] of [['zh','light'],['en','dark']]){
+            await run(theme=>document.documentElement.dataset.theme=theme,theme);
+            await changeLanguage(lang);await fit();
+            assert.equal(await preview(),'');
+            for(const state of await actions())assert.deepEqual(state,[true,'dashed','not-allowed']);
+            await screenshot('input-disabled-'+lang);
+        }
+        await pick('Si.xyz',xyz);
+        assert.match(await preview(),/STEPS 80\b/);
+        for(const [disabled,style] of await actions()){
+            assert.equal(disabled,false);assert.notEqual(style,'dashed');
+        }
+        await click(b('close'));assert.equal(await cdp.eval('fixture.unsolicited'),0);
+        console.log('PASS starter MD unit mismatch, corrected mass, preview recovery, locale focus and CP2K velocity guidance');
+        return;
+    }
     await set('cutoff',410);await set('solver','ot');
     const cp=await preview();
     assert.match(cp,/CUTOFF \[Ry\] 410/);assert.match(cp,/@INCLUDE "subsystem.inc"/);

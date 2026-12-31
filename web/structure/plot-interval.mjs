@@ -33,24 +33,130 @@ export function indexInterval(curve,lo,hi){
     return {curve,lo,hi,spans:spans.subarray(0,2*runs),runs,count,missing,outside,breaks};
 }
 
+// A binary scale changes the exponent only. Dividing by a measured maximum
+// can discard an entire low bit before the compensated sum ever sees it.
+function binaryScale(v){
+    return v ? 2**Math.min(1023,Math.ceil(Math.log2(v))) : 1;
+}
+
+// Dekker's two-product remainder. Balance the operands before splitting
+// when the splitter itself would overflow.
+export function productTail(a,b,product){
+    if(!product||!Number.isFinite(product))return 0;
+    // Rounded high factors can multiply to infinity even when the full
+    // product is finite. Both operands are comfortably normal in this case.
+    if(Math.abs(product)>2**1022)return 4*productTail(a,b*.25,product*.25);
+    if(Math.abs(a)>2**996){a*=2**-28;b*=2**28;}
+    else if(Math.abs(b)>2**996){a*=2**28;b*=2**-28;}
+    const ca=134217729*a,cb=134217729*b;
+    const ah=ca-(ca-a),bh=cb-(cb-b),al=a-ah,bl=b-bh;
+    return (((ah*bh-product)+ah*bl)+al*bh)+al*bl;
+}
+export const differenceTail=(a,b,d)=>Math.abs(a)>=Math.abs(b)?(a-d)-b:(-b-d)+a;
+
+// If subtraction swallowed most of a coordinate, even dividing a saved
+// low bit by the rounded span can change a zero into a nonzero area. Only
+// for this rare case, express each axis in common binary units, evaluate
+// the determinant exactly and round the final ratio once.
+function exactOffset(x0,y0,x1,y1,x,y){
+    const bits=new DataView(new ArrayBuffer(8));
+    function units(values){
+        const parts=values.map(v=>{
+            bits.setFloat64(0,Math.abs(v));
+            const word=bits.getBigUint64(0),e=Number(word>>52n);
+            const mantissa=(word&((1n<<52n)-1n))+(e?1n<<52n:0n);
+            return [v<0?-mantissa:mantissa,Math.max(e,1)-1075];
+        });
+        const scale=Math.min(...parts.map(([m,e])=>m?e:1024));
+        return [...parts.map(([m,e])=>m<<BigInt(e-scale)),scale];
+    }
+    const [a,b,u]=units([x0,x1,x]),[c,d,v,scale]=units([y0,y1,y]);
+    let den=b-a,num=(v-c)*den-(u-a)*(d-c);
+    if(!num)return 0;
+    const sign=(num<0n)===(den<0n)?1:-1;
+    if(num<0n)num=-num;
+    if(den<0n)den=-den;
+    let power=num.toString(2).length-den.toString(2).length;
+    if(power>=0?num<(den<<BigInt(power)):(num<<BigInt(-power))<den)power--;
+    const step=Math.max(-1074,power+scale-52);
+    if(step<scale)num<<=BigInt(scale-step);
+    else den<<=BigInt(step-scale);
+    let q=num/den;
+    const twice=(num%den)*2n;
+    if(twice>den||twice===den&&(q&1n))q++;
+    return sign*Number(q)*2**step;
+}
+
+// Evaluate y minus the line through two measured endpoints. Close to the
+// line use the scaled determinant, retaining the tails of both products and
+// coordinate differences. A fixed epsilon cutoff can erase a real peak.
+export function endpointLine(x0,y0,x1,y1){
+    const span=x1-x0,dy=y1-y0;
+    if(!dy)return {at:()=>y0,residual:(_x,y)=>y-y0};
+    if(x0===y0&&x1===y1)return {at:x=>x,residual:(x,y)=>y-x};
+    if(x0===-y0&&x1===-y1)return {at:x=>-x,residual:(x,y)=>y+x||0};
+    const sx=binaryScale(Math.abs(span)),sy=binaryScale(Math.abs(dy));
+    const width=span/sx,rise=dy/sy;
+    const widthLo=differenceTail(x1,x0,span)/sx,riseLo=differenceTail(y1,y0,dy)/sy;
+    const left=x=>(x-x0)/span<.5;
+    function shift(dx){
+        const ratio=dx/span;
+        return dx&&Math.abs(ratio)<2**-1022?rescaleSlope(dx,dy,span)??0:dy*ratio;
+    }
+    function at(x){
+        if(x===x0)return y0;
+        if(x===x1)return y1;
+        const value=left(x)?y0+shift(x-x0):y1+shift(x-x1);
+        // An interpolation which crosses zero can lose the entire value,
+        // including a representable offset in X. Reuse the determinant.
+        if(Math.abs(value)>=1e-6*Math.abs(dy)||!Number.isFinite(x))return value;
+        return -exactOffset(x0,y0,x1,y1,x,0)||0;
+    }
+    function residual(x,y){
+        const first=left(x),u=first?x0:x1,v=first?y0:y1;
+        const dx=x-u,height=y-v,drift=shift(dx),net=height-drift;
+        if(!dx)return height;
+        if(!Number.isFinite(height)||Math.abs(dx/span)<2**-1022)
+            return exactOffset(x0,y0,x1,y1,x,y);
+        if(Math.abs(net)>1e-6*Math.abs(drift))return net;
+        const a=height/sy,b=dx/sx,p=a*width,q=b*rise;
+        const dxLo=differenceTail(x,u,dx),heightLo=differenceTail(y,v,height);
+        // Losing more than half the significand in one subtraction leaves
+        // too few bits to resolve a one-ULP change in the small coordinate.
+        if((dxLo&&Math.abs(x)<2**-26*Math.abs(u))||(heightLo&&Math.abs(y)<2**-26*Math.abs(v))||
+            (!a&&height)||!b)return exactOffset(x0,y0,x1,y1,x,y);
+        const low=a===b&&width===rise?0:productTail(a,width,p)-productTail(b,rise,q);
+        // Cancel the two endpoint tails before applying the point offsets.
+        // Combining a tiny X offset with either tail can round it away on
+        // a line crossing zero between asymmetric, very distant endpoints.
+        const tail=a*widthLo-b*riseLo;
+        const pointLo=heightLo-(dxLo?rescaleSlope(dxLo,dy,span)??0:0);
+        const corrected=(((p-q)+low)+tail)/width*sy+pointLo;
+        return Number.isFinite(corrected)?corrected:net;
+    }
+    return {at,residual};
+}
+
 // Scale relative to the low end for data with a large common offset. Use zero
 // if the interval straddles it, so even opposite finite extremes are safe.
 function coordinate(min,max){
     const base=min<0&&max>0?0:min;
-    const scale=Math.max(Math.abs(max-base),Math.abs(min-base))||1;
+    const scale=binaryScale(Math.max(Math.abs(max-base),Math.abs(min-base)));
     return {scale,norm:v=>(v-base)/scale,raw:t=>base+scale*t};
 }
-export function accumulator(){
-    let sum=0,correction=0;
-    return {
-        add(v){
-            const next=sum+v;
-            correction+=Math.abs(sum)>=Math.abs(v)?sum-next+v:v-next+sum;
-            sum=next;
-        },
-        get value(){return sum+correction;}
-    };
+// Share the methods across runs. A fresh getter closure for each sum
+// is particularly costly when reading the cumulative area at every row.
+class CompensatedSum {
+    sum=0;
+    correction=0;
+    add(v){
+        const sum=this.sum,next=sum+v;
+        this.correction+=Math.abs(sum)>=Math.abs(v)?sum-next+v:v-next+sum;
+        this.sum=next;
+    }
+    get value(){return this.sum+this.correction;}
 }
+export function accumulator(){return new CompensatedSum();}
 function rescaleSlope(slope,dy,dx){
     if(slope===0)return 0;
     for(const value of [slope*(dy/dx),(slope*dy)/dx,(slope/dx)*dy]){
@@ -130,12 +236,17 @@ export function intervalStats(index,run=0,{shareTurn=false}={}){
     }
     const ax=coordinate(xmin,xmax),ay=coordinate(min,max);
     const sx=accumulator(),sy=accumulator();
+    // Mixed signs can cancel almost completely. Leave the origin at zero
+    // and reserve just enough headroom for n terms, so a tiny remainder
+    // survives even when dividing by the whole Y range would erase it.
+    const mixed=min<0&&max>0;
+    const divisor=mixed&&Math.max(-min,max)>=Number.MAX_VALUE/n?binaryScale(n):1;
     for(let j=start;j<end;j+=2){
         for(let i=intervalStart(out,j);i<spans[j+1];i++){
-            sx.add(ax.norm(x[i]));sy.add(ay.norm(y[i]));
+            sx.add(ax.norm(x[i]));sy.add(mixed?y[i]/divisor:ay.norm(y[i]));
         }
     }
-    const mx=sx.value/n,my=sy.value/n;
+    const mx=sx.value/n,meanY=sy.value/(n/divisor),my=mixed?meanY/ay.scale:meanY;
     const xx=accumulator(),xy=accumulator(),yy=accumulator();
     for(let j=start;j<end;j+=2){
         for(let i=intervalStart(out,j);i<spans[j+1];i++){
@@ -143,26 +254,52 @@ export function intervalStats(index,run=0,{shareTurn=false}={}){
             xx.add(dx*dx);xy.add(dx*dy);yy.add(dy*dy);
         }
     }
-    Object.assign(out,{n,xmin,xmax,min,max,mean:finite(ay.raw(my)),
+    Object.assign(out,{n,xmin,xmax,min,max,mean:finite(mixed?meanY:ay.raw(my)),
         sd:n>1?finite(Math.sqrt(yy.value/(n-1))*ay.scale):null});
     if(end-start>2)return {...out,reason:'split'};
     if(n<3)return {...out,reason:'short'};
     if(!(xx.value>0))return {...out,reason:'precision'};
     const k=xy.value/xx.value,slope=rescaleSlope(k,ay.scale,ax.scale);
-    const at=v=>ay.raw(my+k*(ax.norm(v)-mx));
-    if(![slope,at(xmin),at(xmax)].every(Number.isFinite))return {...out,reason:'precision'};
     const r2=yy.value>0?Math.min(1,Math.max(0,xy.value**2/(xx.value*yy.value))):null;
-    // Use an actual measured abscissa as the origin. A rounded mean X can
-    // fall between adjacent representable values and shift the whole fit.
-    // Subtract in centered coordinates. Rounding both Y values back to a
-    // large common offset first can make every residual appear to be zero.
-    const residual=i=>(ay.norm(y[i])-my)-k*(ax.norm(x[i])-mx);
-    const first=intervalStart(out,start);
+    const first=intervalStart(out,start),last=first+n-1;
+    let residualScale=ay.scale;
+    let at=v=>ay.raw(my+k*(ax.norm(v)-mx));
+    let residual=i=>(ay.norm(y[i])-my)-k*(ax.norm(x[i])-mx);
+    // Removing a straight trend does not change OLS residuals. For almost
+    // linear runs fit the small deviations instead of subtracting two
+    // near-equal fitted and measured heights at full scale.
+    if(r2>.999999 && Number.isFinite(xmax-xmin) && Number.isFinite(y[last]-y[first])){
+        const low=x[first]<x[last]?first:last,high=low===first?last:first;
+        const line=endpointLine(xmin,y[low],xmax,y[high]);
+        // Leave headroom for the sums without necessarily scaling small
+        // deviations all the way down to the size of the original trend.
+        const scale=Math.min(ay.scale,Math.max(1,ay.scale*2**-960));
+        // Reuse the same measured offsets for diagnostics, peak/area
+        // analysis and thinning. Keep the streaming path beyond 2 MiB.
+        const offsets=n>=128&&n<=262144?new Float64Array(n):null;
+        const sum=accumulator(),covariance=accumulator();
+        for(let i=first;i<=last;i++){
+            const v=line.residual(x[i],y[i]);
+            if(offsets)offsets[i-first]=v;
+            const z=v/scale;
+            if(z!==0){sum.add(z);covariance.add(z*(ax.norm(x[i])-mx));}
+        }
+        const corrected=offsets?i=>offsets[i-first]:i=>line.residual(x[i],y[i]);
+        out.trend={at:line.at,corrected};
+        const offset=sum.value/n,tilt=covariance.value/xx.value;
+        if(Number.isFinite(offset)&&Number.isFinite(tilt)){
+            const adjustment=v=>offset+tilt*(ax.norm(v)-mx);
+            residualScale=scale;
+            at=v=>line.at(v)+adjustment(v)*scale;
+            residual=i=>corrected(i)/scale-adjustment(x[i]);
+        }
+    }
+    if(![slope,at(xmin),at(xmax)].every(Number.isFinite))return {...out,reason:'precision'};
     let diagnostics;
-    const diagnose=()=>diagnostics??=fitErrors(first,n,residual,xx.value,ax.scale,ay.scale);
+    const diagnose=()=>diagnostics??=fitErrors(first,n,residual,xx.value,ax.scale,residualScale,ay.scale/residualScale);
     out.fit={slope,r2,origin:xmin,intercept:at(xmin),at,
         residualAt(i){
-            const value=residual(i),raw=value*ay.scale;
+            const value=residual(i),raw=value*residualScale;
             return Number.isFinite(raw)&&(raw!==0||value===0)?raw:NaN;
         },
         get errors(){return diagnose().errors;},
@@ -173,7 +310,7 @@ export function intervalStats(index,run=0,{shareTurn=false}={}){
 // Only requested by diagnostics, the residual view or numeric export. Accumulate
 // scaled squares directly, avoiding subtraction of almost equal total and
 // explained sums of squares when the fit is close to perfect.
-function fitErrors(first,n,residual,xx,dx,dy){
+function fitErrors(first,n,residual,xx,dx,dy,reference){
     let scale=0,squares=0;
     for(let i=first;i<first+n;i++){
         const a=Math.abs(residual(i));
@@ -189,7 +326,7 @@ function fitErrors(first,n,residual,xx,dx,dy){
         slopeSE:rescaleSlope(root/Math.sqrt(df*xx),dy,dx)??null};
     let peak;
     return {errors,get maxResidual(){
-        if(peak===undefined)peak=locateResiduals(first,n,residual,scale,dy);
+        if(peak===undefined)peak=locateResiduals(first,n,residual,scale,dy,reference);
         return peak;
     }};
 }
@@ -197,8 +334,8 @@ function fitErrors(first,n,residual,xx,dx,dy){
 // Compare against a single maximum in normalized Y coordinates. A chain of
 // pairwise comparisons can drift, especially on dense near-linear series.
 // Scan ties in acquisition order without retaining an index per data point.
-function locateResiduals(first,n,residual,scale,dy){
-    const tolerance=16*Number.EPSILON*Math.max(1,scale);
+function locateResiduals(first,n,residual,scale,dy,reference){
+    const tolerance=16*Number.EPSILON*Math.max(reference,scale);
     if(!(scale>tolerance)||!Number.isFinite(scale*dy)||scale*dy===0)return null;
     const end=first+n;
     const has=i=>Number.isSafeInteger(i)&&i>=first&&i<end&&scale-Math.abs(residual(i))<=tolerance;
@@ -254,6 +391,13 @@ export function measurementDat(stats,{comments,columns,units:derived,extra}){
     const chunks=[lines.join('\n')+'\n'];
     let bytes=new TextEncoder().encode(chunks[0]).length,block='';
     for(let j=start;j<end;j+=2){
+        if(!run&&j>start&&previousTurnSample(stats.index,j/2+1)!=null){
+            // Keep break_before for older readers. Only a continuous sweep
+            // may borrow its turning point after importing this summary.
+            const note='# turn_before_sample='+(spans[j]+1)+'\n';
+            bytes+=note.length;
+            block+=note;
+        }
         for(let i=intervalStart(stats,j);i<spans[j+1];i++){
             let line=x[i]+'\t'+y[i]+'\t'+Number(j>start&&i===spans[j])+'\t'+(i+1)+'\t'+(j/2+1);
             if(extra)for(const v of extra(i))line+='\t'+(finite(v)??'NA');

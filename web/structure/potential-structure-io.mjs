@@ -3,6 +3,7 @@ import {inputSource,inputFrame} from './input-start.mjs';
 import {applyLammpsSettings,lammpsConversionIssue} from './lammps-settings.mjs';
 import {parseCp2kInputTree,cp2kInitialSource,readCp2kInput} from './cp2k-input.mjs';
 import {velocityScale,velocityFrame,discardVelocities,hasFrameVelocities} from './potential-velocity.mjs';
+import {xyzClockFields,xyzVelocityUnitsDisagree} from './md.mjs';
 import {calculatorFrame} from './energy-calculator.mjs';
 
 const fail=(zh,english)=>{throw Object.assign(Error(zh),{english});};
@@ -56,33 +57,51 @@ function fromLammps(raw,{boundary='file',units='file',types}){
     fail('元素映射与文件声明不符。','The type map conflicts with the elements in the file.');
   return f;
 }
-function stamp(f){
-  const title=f.title??'';
-  const steps=[...title.matchAll(/\bi\s*=\s*([^,\s]*)/ig)];
-  const times=[...title.matchAll(/\btime\s*=\s*([^,\s]*)/ig)];
-  const step=steps.length?Number(steps[0][1]):f.step,time=times.length?num(times[0][1]):f.timeFs;
-  if(steps.length>1||times.length>1||steps.length&&(!/^\d+$/.test(steps[0][1])||!Number.isSafeInteger(step))||
-      times.length&&!Number.isFinite(time)||f.step!=null&&f.step!==step||f.timeFs!=null&&f.timeFs!==time)
-    fail('步号或时间格式无效、重复或冲突。','Invalid, repeated or conflicting step or time.');
+function stamp(f,raw){
+  let step=f.step,time=f.timeFs;
+  const invalid=()=>fail('步号或时间格式无效、重复或冲突。','Invalid, repeated or conflicting step or time.');
+  // An ExtXYZ display title can repeat the clock but must never hide or
+  // contradict the original header. Ignore clock-like text inside notes.
+  for(const text of new Set([raw,f.title])){
+    if(!text)continue;
+    const seen=new Set();
+    for(const [key,value] of xyzClockFields(text)){
+      if(seen.has(key))invalid();
+      seen.add(key);
+      if(key==='time'||key==='time_fs'){
+        const t=num(value);
+        if(!Number.isFinite(t)||time!=null&&time!==t)invalid();
+        time=t;
+      }else{
+        const n=Number(value);
+        if(!(key==='i'?/^\d+$/:/^[+-]?\d+$/).test(value)||!Number.isSafeInteger(n)||step!=null&&step!==n)invalid();
+        step=n;
+      }
+    }
+  }
   return [step,time];
 }
-function attachSidecar(frame,text,unit){
+function checkVelocityUnits(frame){
+  if(frame.velocityUnitSource==='conflict')
+    fail('同一帧的速度单位声明冲突。请核对文件或仅导入坐标。','Conflicting velocity units in one frame. Check the file or import positions only.');
+}
+function attachSidecar(frame,text,unit,[step,time]){
   if(hasFrameVelocities(frame))fail('结构本身已带速度，请勿重复指定。','This structure already contains velocities.');
   if(!Number.isFinite(velocityScale(unit)))fail('请声明配对速度文件的单位。','Specify the companion velocity unit.');
   // Title can override the raw ExtXYZ header. Remember the schema of each
   // frame, including when plain XYZ and ExtXYZ occur in the same trajectory.
-  const schemas=[];
-  const src=parseStructure(text,'xyz',{onXyzHeader:attrs=>schemas.push(attrs.has('properties'))});
-  const [step,time]=stamp(frame);
+  const headers=[];
+  const src=parseStructure(text,'xyz',{onXyzHeader:(_attrs,extended,raw)=>headers.push({extended,raw})});
   let matches=0,vel,selected;
   for(let k=0;k<src.count;k++){
-    const candidate=src.getFrame(k),[i,t]=stamp(candidate);
+    const candidate=src.getFrame(k),[i,t]=stamp(candidate,headers[k].raw);
     if(step!==i||time!==t||step==null&&time==null&&src.count!==1)continue;
     vel=candidate;selected=k;matches++;
   }
   if(matches!==1)fail('速度文件中找不到唯一对应的步号和时间。','A unique matching step and time are required in the velocity file.');
   if(vel.atoms.length!==frame.atoms.length||vel.atoms.some((a,i)=>a.element!==frame.atoms[i].element))
     fail('速度和结构的原子数或元素顺序不一致。','Atom count or element order differs in the velocity file.');
+  checkVelocityUnits(vel);
   if(vel.unreadVelocity)
     fail('配对文件的速度列或单位未能读取。','Could not read the companion velocity columns or their units.');
   // A plain velocity XYZ stores vectors in x y z. A labelled ExtXYZ
@@ -90,12 +109,14 @@ function attachSidecar(frame,text,unit){
   const columns=hasFrameVelocities(vel);
   if(!columns&&vel.atoms.some(a=>a.force!=null))
     fail('配对文件含力列但没有速度列。','The companion has forces but no velocity column.');
-  if(!columns&&schemas[selected])
+  const {extended,raw}=headers[selected];
+  if(!columns&&extended)
     fail('扩展 XYZ 的坐标列不能当作速度。请提供 velocity:R:3 和 velocity_units，或仅使用坐标。',
       'ExtXYZ positions cannot be used as velocities. Supply velocity:R:3 and velocity_units or use positions only.');
-  const declarations=[...String(vel.title??'').matchAll(/(?:^|[\s,])(?:velocity[_ ]?)?units?\s*[:=]\s*["']?([^"'\s,]*)/ig)];
-  if(columns&&velocityScale(vel.velocityUnit)!==velocityScale(unit)||
-      declarations.some(m=>(!columns||/velocity/i.test(m[0]))&&velocityScale(m[1])!==velocityScale(unit)))
+  const mismatch=columns ? velocityScale(vel.velocityUnit)!==velocityScale(unit) :
+    xyzVelocityUnitsDisagree(raw,unit,false) ||
+    (vel.title && vel.title!==raw && xyzVelocityUnitsDisagree(vel.title,unit,false));
+  if(mismatch)
     fail('配对速度单位与文件声明冲突。','The declared velocity unit disagrees with the selected unit.');
   if(frame.explicitIds&&vel.explicitIds){
     if(vel.atoms.some((a,i)=>a.id!==frame.atoms[i].id))
@@ -118,11 +139,15 @@ export function potentialInputFrame(name,content,ordinal=1,options={}){
   if(format==='xyz'&&/(?:^|[-_.])(?:vel(?:ocities)?|frc|forces?)(?:[-_.]|$)/i.test(name))
     fail('这个文件像是速度或力的记录。请先选坐标，再从「结构与速度」配对速度。','This looks like velocities or forces. Choose positions first, then attach velocities in Structure and velocities.');
   const ignore=options.ignore===true;
-  let selected;
+  const pairing=options.sidecar!==undefined&&!ignore;
+  let selected,rawHeader,index=0;
+  const onXyzHeader=pairing&&format==='xyz'?(_attrs,_extended,raw)=>{
+    if(++index===ordinal)rawHeader=raw;
+  }:undefined;
   if(['cif','pdb','xdatcar'].includes(format)){
     selected=inputFrame(inputSource(name,text),ordinal);
   }else{
-    const source=format==='cp2k-input'?{count:1,getFrame:()=>cp2kInput(text,ignore)}:parseStructure(text,format,{readVelocities:!ignore});
+    const source=format==='cp2k-input'?{count:1,getFrame:()=>cp2kInput(text,ignore)}:parseStructure(text,format,{readVelocities:!ignore,onXyzHeader});
     if(!Number.isSafeInteger(ordinal)||ordinal<1||ordinal>source.count)fail('请选择有效的结构帧。','Choose a valid structure frame.');
     let frame=source.getFrame(ordinal-1);
     if(frame.lammps){
@@ -130,14 +155,16 @@ export function potentialInputFrame(name,content,ordinal=1,options={}){
         fail('LAMMPS 速度列不完整，请同时提供 vx、vy、vz。','Provide vx, vy and vz for every LAMMPS site.');
       frame=fromLammps(frame,options);
     }
+    if(!ignore&&format==='xyz')checkVelocityUnits(frame);
     if(!ignore&&format==='xyz'&&frame.unreadVelocity)
       fail('扩展 XYZ 需要 velocity:R:3 和 velocity_units="Angstrom/fs" 或 "Angstrom/ps"。','ExtXYZ needs velocity:R:3 and velocity_units="Angstrom/fs" or "Angstrom/ps".');
     selected={name,frame,ordinal,count:source.count,basis:format==='poscar'||format==='cp2k-input'?'lattice':'cartesian'};
   }
   let f=selected.frame;
-  if(options.sidecar!==undefined&&!ignore){
-    if(selected.count>1&&stamp(f).every(x=>x==null))fail('多帧坐标缺少步号和时间，无法明确配对。','Multi-frame coordinates need step or time to match velocities.');
-    f=attachSidecar(f,options.sidecar,options.sideUnit);
+  if(pairing){
+    const clock=stamp(f,rawHeader);
+    if(selected.count>1&&clock.every(x=>x==null))fail('多帧坐标缺少步号和时间，无法明确配对。','Multi-frame coordinates need step or time to match velocities.');
+    f=attachSidecar(f,options.sidecar,options.sideUnit,clock);
   }
   f=ignore?discardVelocities(f):velocityFrame(f,options);
   calculatorFrame(f);

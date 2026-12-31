@@ -37,6 +37,18 @@ export function inputFormat(name){
 // Keep low-level parser messages intact for other readers. At the quick entry,
 // explain common mistakes in the selected language without echoing raw rows.
 export function inputSourceDetail(detail,tr){
+    const conflict=detail.match(/^Line (\d+): Conflicting (ExtXYZ Properties|ExtXYZ Title|ExtXYZ step|LAMMPS (?:dump|data) unit) declarations\.$/);
+    if(conflict){
+        const [,at,kind]=conflict;
+        if(kind==='ExtXYZ Properties')return tr('第 '+at+' 行的 Properties 列定义冲突，请核对坐标和速度列的顺序。',
+            'Conflicting Properties at line '+at+'. Check the order of position and velocity columns.');
+        if(kind==='ExtXYZ Title')return tr('第 '+at+' 行有多个不同的 Title，请只保留一个标题。',
+            'Conflicting Title values at line '+at+'. Keep a single title.');
+        if(kind==='ExtXYZ step')return tr('第 '+at+' 行的步号冲突，请核对 step 和 timestep。',
+            'Conflicting steps at line '+at+'. Check step and timestep.');
+        return tr('第 '+at+' 行的 LAMMPS 单位与前文冲突，请核对 units 声明。',
+            'Conflicting LAMMPS units at line '+at+'. Check the units declarations.');
+    }
     const xyz=detail.match(/^Incomplete trailing XYZ frame at line (\d+): expected (\d+) atom rows$/);
     if(xyz)return tr('第 '+xyz[1]+' 行开始的 XYZ 帧不完整，应有 '+xyz[2]+' 行原子坐标。',
         'The XYZ frame starting at line '+xyz[1]+' is incomplete. Expected '+xyz[2]+' rows of coordinates.');
@@ -76,6 +88,9 @@ export function inputFrame(source,ordinal){
     return {frame,basis:source.basis,name:source.name,ordinal,count:source.count};
 }
 
+// Keep the temperature field and the quick preview on the same policy.
+export const quickLammpsDraw=frame=>initializesVelocity('auto',hasFrameVelocities(frame),velocityOrigin(frame));
+
 // Drop inactive numeric fields so an unfinished draft for one task cannot
 // invalidate another task or transfer hidden values to the full editor.
 export function inputFields(engine,values,selected){
@@ -93,7 +108,7 @@ export function inputFields(engine,values,selected){
     if(engine==='lammps')return ['job','units',
         ...(job==='npt'?['pressure']:[]),
         ...(['nve','nvt','npt'].includes(job)?['dt']:[]),
-        ...(['nvt','npt'].includes(job)||job==='nve'&&selected&&initializesVelocity('auto',hasFrameVelocities(selected.frame),velocityOrigin(selected.frame))?['temperature']:[]),
+        ...(['nvt','npt'].includes(job)||job==='nve'&&selected&&quickLammpsDraw(selected.frame)?['temperature']:[]),
         ...(['nve','nvt','npt'].includes(job)?['steps','dump']:[]),
         ...(job==='minimize'?['minStyle','ftol','maxiter']:[]),
         'thermo','epsilon','sigma','cutoff'];

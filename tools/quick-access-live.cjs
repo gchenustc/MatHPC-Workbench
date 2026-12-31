@@ -40,6 +40,16 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
     await key('Enter');await shown();
     await key('Escape');
     assert.equal(await cdp.eval('document.activeElement.id'),'quickAccess');
+    // Scientific names copied from papers and filenames often use Unicode
+    // dashes or a slash. Searching must not trigger the chooser by itself.
+    for(const text of ['HOMO-LUMO','HOMO–LUMO','HOMO/LUMO','HOMO‑LUMO','HOMO−LUMO','HOMO.LUMO']){
+        await key('k',2);await shown();await filtered(text);
+        assert.match(await active()||'',/CP2K/,text);
+        await key('Escape');
+    }
+    await key('k',2);await shown();await filtered('…/—');
+    assert.ok(await cdp.eval('!!'+get('.rdt-quick-empty')));
+    await key('Enter');await shown();await key('Escape');
     await key('k',2);await shown();
     await filtered('VASP');
     await wait('VASP generator is selected',get('#quickOptions [aria-selected=true] strong')+'?.textContent.includes("VASP")');
@@ -70,6 +80,17 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
     await hit('#railToggle');await coordinates('#quickAccess');await hit('#railToggle');
     for (const locale of ['en','zh-CN']){
         await lang(locale);
+        const en=locale==='en';
+        const direct=en?'Open remote path':'输入路径直达';
+        await hit('#quickAccess');await shown();await filtered(direct);
+        assert.equal(await active(),direct);
+        await key('Enter');
+        await wait('remote path input focused','document.activeElement.id==="jumpPath"');
+        assert.equal(await cdp.eval(get('#sheetTitle')+'.textContent'),en?'Open remote path':'路径直达');
+        assert.equal(await cdp.eval(get('#jumpGo')+'.textContent'),en?'Open path':'打开路径');
+        await filtered('relative.txt');await key('Enter');
+        assert.equal(await cdp.eval('document.activeElement.id'),'jumpPath','Keep invalid input open for correction');
+        await hit('#closeSheet');
         for(const [w,h,d] of [[1360,860,1],[960,700,1.25],[747,573,1.5],[600,480,1.5],[448,660,2],[338,580,2]]){
             await size(w,h,d);await settle();
             assert.equal(await cdp.eval('document.documentElement.scrollWidth<=innerWidth+1'),true,'scroll width at '+w+' '+locale);

@@ -277,8 +277,8 @@ export function mountLocalWorkspace(container,api) {
                 ? '从空白晶胞、模板或 COD 条目开始，预览后送入工作台。':'从空白晶胞或模板开始，预览后送入工作台。'),
             picker('localOpenStructureFiles','files','structure','打开结构','fileAdd','单选结构或轨迹可直接打开，多选后从文件列表中选择。'),
             api.openPotential && tool('localPotentialWorkbench',()=>api.openPotential('home'),'通用势计算工作台','pulse',
-                '可扩胞、配对速度，也可比较 2–16 个模型在同一任务和初态下的结果。',false,
-                ['Open the ML potential workbench','Build a supercell, attach velocities or compare 2–16 models on the same task and initial state.'])
+                '可扩胞、配对速度或用同一初态比较 2–16 个模型。扩展 XYZ 配对文件需有速度列与单位。',false,
+                ['Open the ML potential workbench','Build a supercell, attach velocities or compare 2–16 models from the same initial state. ExtXYZ velocity files need velocity columns and units.'])
         ],[
             tool('localTrajectoryStitch',api.stitch,'多段轨迹拼接','layers','预览分段轨迹的接缝，再合并导出。'),
             tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
@@ -296,7 +296,7 @@ export function mountLocalWorkspace(container,api) {
                 '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。用 CP2K 原生 HILLS 估算自由能。未识别的日志可先预览。'),
             api.openPotential && tool('localPotentialResults',()=>api.openPotential('results'),'通用势结果','fileAdd',
                 '打开 .mhresult 或完整对比包，按阶段看动力学数据，按温压看性质曲线。无需下载模型。',false,
-                ['Open a .mhresult or a full comparison to inspect MD stages and thermal curves. No model download required.']),
+                ['ML potential results','Open a .mhresult or a full comparison to inspect MD stages and thermal curves. No model download required.']),
             api.summary && picker('localCompareCases','folder','summary','多算例汇总','compare','选择包含多个算例的目录，对照各算例的计算结果。')
         ],[
             api.openOutputAudit && tool('localOutputAudit',api.openOutputAudit,'输出核查','pulse','核对同帧力、应力和电子迭代，也可查看电荷、BSSE 或分层热图。',false,
@@ -323,13 +323,13 @@ export function mountLocalWorkspace(container,api) {
             tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
         ],'直接打开 CP2K、VASP 或 LAMMPS 生成器。添加结构后可比较快照。也可编辑 CP2K 输入和核对算例。');
     if(api.saveChart)task('plots','chart','plot','科研绘图','DAT · CSV · TSV · .mathpc.zip',
-        ['可粘贴数据表、撤销或重做。图例可单独起名，图外数据可按轴恢复显示，组图可「检查范围」。刻度报错可单轴调整。路径标签可切换为数字刻度。分析表自动选轴，支持数字列名、双 Y 轴、参考线和区间底色。「读点」可查坐标或测两点差值。「放大 X」查看局部。「拖选区间」选定 X 区间后，可在「区间统计」查看趋势、「峰位与半高宽」或「区间积分」。','Paste data tables, undo or redo. Edit legend labels separately. Fit clipped data by axis. In layouts, use Review limits. Fix tick errors per axis. Switch path labels to numbers. Analysis tables suggest X. Import numeric headers and add dual Y axes, reference lines or shaded bands. Read point shows coordinates and two-point deltas. Zoom X magnifies a region. Select X range opens Interval stats for trends, Peak position & FWHM or Integrate.'],[
+        '打开数值表绘制曲线，或重新编辑已保存的图包。',[
             picker('localImportTable','files','table','导入数据表','chart','CP2K、VASP 分析 DAT 自动选轴，支持数字列名，宽表可搜索选列。MD 分块均值取分块中心，回扫可选「按行连接」。「读点」可复制坐标或「固定 A」测差值。「放大 X」只改横轴。「拖选区间」进入「区间统计」，可选「峰位与半高宽」或「区间积分」。'),
             picker('localOpenPlot','files','package','打开图包','folderOpen','打开 .mathpc.zip 继续编辑曲线、误差棒与样式，保留已记录的单位。组图提示截断时，点「检查范围」。')
         ],[
             tool('localPasteTable',api.pasteTable,'粘贴数据表','chart','从表格复制几列，粘贴后直接绘图。'),
             tool('localReactionFreeEnergy',api.reaction,'自定义反应自由能图','chart','输入反应态与各步自由能变化，绘制反应路径。')
-        ]);
+        ],'粘贴或导入数据绘图。拖选区间，查看拟合原点、峰位与半高宽或积分净面积。');
 
     const status=node('p','','local-status');
     status.setAttribute('role','status');

@@ -284,3 +284,142 @@ test('an over-limit DAT is rejected before it can be offered for saving as a re-
     const x=Float64Array.from({length:235000},(_,i)=>i/7),y=Float64Array.from(x,v=>Math.cos(v));
     assert.throws(()=>intervalDat(stats(x,y)),/fileSize/);
 });
+
+test('opposing values retain a representable mean before and after DAT export',()=>{
+    const h=1e16;
+    for(const sign of [-1,1])for(const reverse of [false,true]){
+        for(const [values,mean] of [[[h,h+2,-h,-h],.5],[[h,h,-h+2,-h-4],-.5]]){
+            const y=values.map(v=>v*sign);
+            if(reverse)y.reverse();
+            const s=stats([0,.75,1.5,2.25],y);
+            near(s.mean,mean*sign);
+            assert.ok(intervalDat(s).includes(' mean='+mean*sign+' '));
+        }
+    }
+});
+
+test('OLS diagnostics keep a one-ULP peak above a steep trend without inventing linear residuals',()=>{
+    const h=1e16;
+    for(const sign of [1,-1])for(const reverse of [true,false]){
+        for(const delta of [-2,0,2]){
+            const x=[0,1,2],y=[0,h+delta,2*h].map(v=>sign*v);
+            if(reverse){x.reverse();y.reverse();}
+            const s=stats(x,y),v=sign*delta/3,r=[-v,2*v,-v];
+            const {fit}=s,cols=readPlotTable(intervalDat(s)).columns;
+            r.forEach((value,i)=>{near(fit.residualAt(i),value);near(cols.at(-1)[i],value);});
+            near(fit.intercept,v);near(fit.errors.rmse,Math.abs(v)*Math.sqrt(2));
+            near(fit.errors.slopeSE,Math.abs(v)*Math.sqrt(3));
+        }
+        const x=[0,3,11],y=x.map(v=>v*h*sign);
+        if(reverse){x.reverse();y.reverse();}
+        const s=stats(x,y);
+        near(s.fit.errors.rmse,0);near(s.fit.errors.slopeSE,0);
+    }
+});
+
+test('near-linear fit preserves finite samples and tiny residuals when the range crosses zero',()=>{
+    for(const reverse of [false,true]){
+        const x=[-1e16,1,1e16];
+        if(reverse)x.reverse();
+        const s=stats(x,x,-1e16,1e16);
+        assert.equal(s.fit.at(1),1);assert.equal(s.fit.residualAt(1),0);
+        assert.equal(readPlotTable(intervalDat(s)).columns[5][1],1);
+        const small=stats([0,1,2],[-1e200,1e-150,1e200]);
+        near(small.fit.at(1)/1e-150,1/3);
+        near(small.fit.residualAt(1)/1e-150,2/3);
+        near(small.fit.errors.rmse/1e-150,Math.SQRT2/3);
+    }
+});
+
+test('a straight line across large asymmetric endpoints preserves its measured near-zero point',()=>{
+    for(const reverse of [false,true])for(const m of [1,-1,2,-.5]){
+        for(const x of [[-1e16,1e-16,1e16+2],[-1e36,1,2e36]]){
+            if(reverse)x.reverse();
+            const y=x.map(v=>m*v),s=stats(x,y,-1e37,1e37);
+            const area=areaProfile(s,{baseline:'ends'});
+            assert.equal(area.base.at(x[1]),y[1]);
+            assert.equal(area.base.corrected(1),0);
+            assert.equal(area.net,0);
+            assert.equal(s.fit.at(x[1]),y[1]);
+            assert.equal(s.fit.residualAt(1),0);
+            assert.equal(s.fit.errors.rmse,0);
+        }
+    }
+});
+
+test('a small point on an exact integer slope survives rounded spans and a subnormal position ratio',()=>{
+    for(const reverse of [false,true])for(const sign of [-1,1]){
+        for(const extra of [0,2**-51,-(2**-51)]){
+            const x=[-(2**60),1,2**59+512];
+            const y=x.map(v=>sign*3*v);
+            y[1]+=sign*extra;
+            if(reverse){x.reverse();y.reverse();}
+            const s=stats(x,y,-2e18,2e18),m=areaProfile(s,{baseline:'ends'});
+            assert.equal(m.base.at(1),sign*3);
+            assert.equal(m.base.corrected(1),extra?sign*extra:0);
+            // The only height above the chord is at the middle vertex.
+            assert.equal(m.net,extra?sign*extra*((2**60+2**59+512)/2):0);
+            assert.equal(readPlotTable(areaDat(m)).columns[6][1],extra?sign*extra:0);
+            if(!extra)assert.equal(s.fit.errors.rmse,0);
+        }
+        const x=[-1e-100,0,1e300];
+        if(reverse)x.reverse();
+        const s=stats(x,x.map(v=>sign*v),-1,1e301);
+        const m=areaProfile(s,{baseline:'ends'});
+        assert.equal(m.net,0);
+        assert.equal(m.base.corrected(1),0);
+        assert.equal(s.fit.errors.rmse,0);
+    }
+});
+
+test('a fractional slope through a near-zero sample is not rounded before removing the trend',()=>{
+    for(const [m,p,e,extra] of [[3,5,54,8],[3,7,54,0],[3,5,60,1024],[5,1,60,1024],
+        [9,-7,60,1024],[11,5,60,1024]])for(const reverse of [false,true]){
+        const t=[-(2**e),1,2**(e-1)+extra];
+        if(reverse)t.reverse();
+        const x=t.map(z=>m*z),y=t.map(z=>p*z);
+        for(let i=0;i<3;i++)assert.equal(BigInt(x[i])*BigInt(p),BigInt(y[i])*BigInt(m));
+        const s=stats(x,y,-2e19,2e19),area=areaProfile(s,{baseline:'ends'});
+        assert.equal(area.net,0);
+        assert.equal(s.fit.errors.rmse,0);
+        assert.equal(area.base.at(m),p);
+        y[1]+=2**-50;
+        const peak=areaProfile(stats(x,y,-2e19,2e19),{baseline:'ends'});
+        assert.equal(peak.base.corrected(1),2**-50);
+    }
+});
+
+test('a cancelling pair near the float limit preserves a much smaller mean in either direction',()=>{
+    const h=Number.MAX_VALUE;
+    for(const y of [[-1e308,1.5e-150,1e308],[-h,-h,2.5e-150,h,h],[-h,-h,h,h]]){
+        const x=y.map((_,i)=>i);
+        for(const reverse of [false,true]){
+            if(reverse)y.reverse();
+            assert.equal(stats(x,y).mean,y.length===4?0:5e-151);
+        }
+    }
+});
+
+test('end-line residuals agree with integration on either side of the preview cache threshold',()=>{
+    for(const n of [127,128,129])for(const reverse of [false,true]){
+        const x=Array.from({length:n},(_,i)=>reverse?n-i-1:i);
+        const y=x.map(v=>v+1e12+(v===60 ? .25 : 0));
+        const s=stats(x,y),area=areaProfile(s,{baseline:'ends'});
+        assert.equal(area.net,.25);
+        assert.equal(area.base.corrected(x.indexOf(60)),.25);
+        assert.equal(area.base.corrected(x.indexOf(59)),0);
+        assert.ok(s.fit.errors.rmse>0);
+    }
+});
+
+test('a tiny coordinate on a large asymmetric line is rounded only once',()=>{
+    const x=[-(2**54+8),1,2**53];
+    for(const reverse of [false,true]){
+        if(reverse)x.reverse();
+        const s=stats(x,x.map(v=>v*3),-3e16,3e16);
+        const profile=areaProfile(s,{baseline:'ends'});
+        assert.equal(profile.base.at(1),3);
+        assert.equal(s.fit.at(1),3);
+        assert.equal(profile.net,0);
+    }
+});

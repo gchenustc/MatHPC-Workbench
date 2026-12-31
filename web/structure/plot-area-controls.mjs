@@ -63,7 +63,7 @@ export function areaControls(ui,changed,{number,range},baseline){
             description,valueAt:cumulative,label:tr('累计积分','Cumulative area'),unit:areaUnit(curve),
             curves:[{x:[xmin,xmax],y:[0,0],lineStyle:'dashed',color:'#617790',label:tr('零线','Zero')}]
         };
-        return {description,areaBaseline:at,curves:[{
+        return {description,areaBaseline:at,relativeAt:result.base.corrected,curves:[{
             x:[xmin,xmax],y:[left,right],lineStyle:'dashed',label:tr('基线','Baseline'),color:'#5d6177',strokeWidth:4
         }]};
     }

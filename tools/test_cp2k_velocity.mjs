@@ -431,3 +431,50 @@ test('velocity cadence separates duplicate, nonmultiple, optional last, disabled
   rollback[0].time=1;rollback[1].time=null;rollback[2].time=.5;
   assert.deepEqual(velocityCadence(rollback,{plan}).anomalies.map(item=>item.reason),['reset']);
 });
+
+test('switching from the log to .ener retains the same original velocity evidence, including DAT',async()=>{
+  const vel=file(await velocity(frame(),'m/s')),ener=file(await parseCp2k(input(energies)),'series.ener');
+  const chart=[{key:'maxSpeed',unit:'m/s'}];
+  for(const [rows,code,meta] of [
+    [[sample],'log'],[[{...sample,time:undefined}],'missingTime'],[[sample,sample],'ambiguous'],
+    [[{...sample,time:5}],'time'],[[{...sample,potential:2}],'energy'],[[sample],'atoms',{conflictingHeader:true}]
+  ]){
+    const main=reference(rows,'log',meta),before=structuredClone([main,ener,vel]);
+    const timeline=cp2kTimeline([{caseName:'sources',files:[main,ener,vel]}]);
+    assert.equal(timeline.rows.find(r=>r.role===format).velocityMatch,code);
+    for(const view of [cp2kView(main,[ener,vel],0),cp2kView(ener,[vel,main],0)]){
+      const status=view.matches.get(vel.key);
+      assert.deepEqual(status.matchCodes,[code]);
+      const dat=cp2kDat(view.rows,chart,{segment:1});
+      const [header,...data]=dat.split('\n').filter(s=>s&&!s.startsWith('#')).map(s=>s.split('\t'));
+      for(const record of data){
+        const fields=['maxSpeed [m/s]','velocity_match','velocity_line'].map(k=>record[header.indexOf(k)]);
+        assert.deepEqual(fields,code==='log'?['5','log','1']:['','','']);
+      }
+      assert.equal(view.rows[0].maxSpeed,code==='log'?5:undefined);
+      assert.equal(view.rows[0].refs?.velocity?.line,code==='log'?1:undefined);
+    }
+    assert.deepEqual([main,ener,vel],before);
+  }
+  assert.deepEqual(cp2kView(ener,[vel],0).matches.get(vel.key).matchCodes,['ener']);
+});
+test('an unresolved companion run cannot bypass a conflict, irrespective of the display order',async()=>{
+  const vel=file(await velocity(frame(),'m/s'));
+  const split=file(await parseCp2k(input(energies+'5 9 0.1 25 -1 -0.9 1\n')),'split.ener');
+  assert.equal(split.data.runs.length,2);
+  for(const [segment,code] of [[undefined,'segment'],[0,'log'],[1,'time'],[99,'segment']]){
+    const source={...split,segment};
+    const view=cp2kView(log,[source,vel],0);
+    const timeline=cp2kTimeline([{caseName:'runs',files:[log,source,vel]}]);
+    assert.equal(timeline.rows.find(row=>row.role===format).velocityMatch,code);
+    assert.deepEqual(view.matches.get(vel.key).matchCodes,[code]);
+    assert.equal(view.rows[0].maxSpeed,code==='log'?5:undefined);
+    if(segment===0||segment===1){
+      const swapped=cp2kView(split,[{...log,run:segment},{...vel,run:segment}],segment);
+      assert.deepEqual(swapped.matches.get(vel.key).matchCodes,[code]);
+    }
+  }
+  assert.equal(cp2kView(log,[{...split,run:1},vel],0).rows[0].maxSpeed,5);
+  const other={...split,data:{...split.data,kind:'cell'}};
+  assert.equal(cp2kView(log,[other,vel],0).rows[0].maxSpeed,5);
+});

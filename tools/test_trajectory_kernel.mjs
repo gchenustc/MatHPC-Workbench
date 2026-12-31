@@ -368,3 +368,17 @@ test('bad or short writes replay the whole distance chunk before any state chang
         assert.equal(ce.distances.classified,0);
     }
 });
+
+test('event geometry identifies a bad frame and honors the selected periodic subspace',async()=>{
+    const degenerate=[[8,0,0],[4,0,0],[0,0,12]];
+    const scan=(kind,pbc,periodic=true)=>trajectoryEvents(i=>({
+        units:'angstrom',explicitIds:true,cell:i?degenerate:cell(),pbc,
+        atoms:[{id:1,element:'O',position:[0,0,0]},{id:2,element:'H',position:[1,0,0]},{id:3,element:'O',position:[1,1,0]}]
+    }),{kind,start:0,end:1,ids:kind==='distance'?['1','2']:['1','2','3'],near:1.3,far:1.8,dwell:0,clock:'frame',periodic});
+    for(const [kind,value] of [['distance',1],['angle',90],['transfer',0]]){
+        const all=[true,true,true];
+        await assert.rejects(scan(kind,all),e=>!(e instanceof TypeError)&&/第 2 帧.*晶胞/.test(e.message));
+        for(const ok of [await scan(kind,[true,false,false]),await scan(kind,all,false)])
+            assert.deepEqual(ok.rows.map(r=>r.value),[value,value]);
+    }
+});

@@ -167,6 +167,11 @@ export function velocityCadence(rows,{plan}={}) {
 export const velocityReasons=()=>({noStep:0,time:0,missingTime:0,missingEner:0,energy:0,atoms:0,ambiguous:0,unit:0,segment:0,unknown:0});
 export const velocityMatched=code=>code==='log' || code==='ener';
 
+// A default preview of run zero is not an explicit segment selection.
+export const velocityEvidenceFile=file=>['velocity-xyz','log','ener'].includes(file.data.kind);
+export const ambiguousVelocityRun=file=>velocityEvidenceFile(file) && file.data.runs.length>1 &&
+  (!Number.isInteger(file.segment) || !file.data.runs[file.segment]);
+
 export const velocityPrintProfiles=Object.freeze(['9.1','2026.2']);
 
 // Build this index on original, unmerged rows of ONE explicitly selected
@@ -176,7 +181,8 @@ export function velocityMatcher(sources,tolerance,{native91=false,nativeProfile=
   const steps=new Map();
   const sourceByRow=new WeakMap();
   const knownVersions=new Set(sources.filter(source=>source.role==='log' && source.meta?.version).map(source=>source.meta.version));
-  const confirmedProfile=velocityPrintProfiles.includes(nativeProfile) &&
+  const requestedProfile=velocityPrintProfiles.includes(nativeProfile);
+  const confirmedProfile=requestedProfile &&
     [...knownVersions].every(version=>version===nativeProfile || version===nativeProfile+'.0');
   let atomCount,ambiguousAtoms=false;
   for (const {role,items,meta,file} of sources) {
@@ -226,6 +232,8 @@ export function velocityMatcher(sources,tolerance,{native91=false,nativeProfile=
       if (Math.max(...times)-Math.min(...times)>tolerance) return 'time';
       const energies=evidence.flatMap(item=>[item.potential,item.trajectoryEnergy,item.velocityEnergy]).filter(finite);
       if (energies.length>1 && Math.max(...energies)-Math.min(...energies)>2e-7) return 'energy';
+      // A missing or shortened .ener row cannot override a version mismatch.
+      if (requestedProfile) return 'unknown';
     }
     const counts=new Set([atomCount,...evidence.map(item=>item.atomCount)].filter(Number.isSafeInteger));
     if (ambiguousAtoms || counts.size>1) return 'atoms';
@@ -242,7 +250,8 @@ export function velocityMatcher(sources,tolerance,{native91=false,nativeProfile=
         time:print?.time ?? matched.time,potential:print?.potential ?? matched.potential,role};
     };
     return {result,profile:confirmedProfile ? nativeProfile : undefined,
-      rule:confirmedProfile ? 'native-rounded' : cp2kNativeVelocityFormat(row.velocityPrint,step?.ener?.enerPrint) ? 'native-unconfirmed' : 'legacy',
+      rule:confirmedProfile ? 'native-rounded' :
+        requestedProfile || cp2kNativeVelocityFormat(row.velocityPrint,step?.ener?.enerPrint) ? 'native-unconfirmed' : 'legacy',
       log:step?.duplicate ? undefined : record(step?.log,'log'),ener:step?.duplicate ? undefined : record(step?.ener,'ener')};
   };
   return check;

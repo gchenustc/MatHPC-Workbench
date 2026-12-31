@@ -23,8 +23,8 @@ export function structureControls(ui,reload,invalidate,{endpoint=false}={}){
   const sideControl=field(tr('速度 XYZ 单位','Velocity XYZ units'),sideUnit);
   const companion=row(choose,side,sideInfo,remove);
   const note=el('p','pw-sub',tr('核对原子顺序、步号和时间。扩展 XYZ 须有速度列。','Check atom order, step and time. ExtXYZ needs velocity columns.'));
-  note.title=tr('普通 XYZ 按行读取速度。仅一份文件有 ID 时须从 1 依次编号。单帧无步号时请确认对应。',
-    'Plain XYZ vectors follow row order. IDs in only one file must follow row numbers from 1. Check alignment for single frames without steps.');
+  note.title=tr('普通 XYZ 按行读取速度。仅一份文件有 ID 时须从 1 依次编号。按帧头的步号和时间配对。单帧均未标注时，请手动确认对应。',
+    'Plain XYZ vectors follow row order. IDs in only one file must follow row numbers from 1. Steps and times must match the frame headers. Check alignment if both single frames have neither.');
   const state=el('span','pw-sub');
   let files=[];
   function visibility(){

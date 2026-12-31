@@ -79,6 +79,7 @@ export function discardVelocities(f){
   return out;
 }
 export function needVelocities(f){
-  if(!completeVelocities(f)||f.velocityUnit!=='angstrom/fs')
+  if(f.unreadVelocity||f.velocityUnitSource==='conflict'||velocityClockConflict(f)||
+      !completeVelocities(f)||f.velocityUnit!=='angstrom/fs')
     fail('请先导入每个原子都有速度、且单位明确的结构，或按温度生成初速度。','Load a structure with complete velocities and known units, or initialize by temperature.');
 }

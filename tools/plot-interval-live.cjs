@@ -190,6 +190,35 @@ module.exports=async function intervalLive({assert,lang,exec,wait,no,press,cdp})
         await press('close',child);await no(child);await click('close');await no(root);
         await exec(()=>{delete window.fitSaved;});
 
+        // A seven-digit X origin can move the fitted line by an entire
+        // sample. Use the same band to compare a near-cancelling integral.
+        await exec(async()=>{
+            const {showNumericTable}=await import('/structure/figure-studio.mjs');
+            const text='# units: ps,GPa,GPa\nTime,Trend,Signal\n100000000,0,2\n100000001,1,1\n100000002,3,1e-12\n100000003,5,-1\n100000004,9,2';
+            showNumericTable(document,'offset.csv',{text},r=>{window.fitSaved=r;return true;});
+            const p=document.querySelector('.rs-studio');
+            p.querySelectorAll('[data-rs=series-visible]')[1].click();
+            p.querySelector('[data-rs=references]').open=true;
+        });
+        await click('band-add');await apply({'reference-lo':100000001,'reference-hi':100000003});
+        await click('band-stats');await ready();
+        assert.equal(await get('interval-n'),'3');
+        assert.equal(await get('interval-formula'),'Y ≈ 1 + 2 × (X − 100000001)');
+        await sub('save');
+        assert.match(await exec(()=>window.fitSaved.text),/x0=100000001 a=1 b=2 R2=1/);
+        await sub('svg');
+        const trend=await svg(child);
+        assert.equal(await exec(()=>window.fitSaved.text),trend);
+        assert.match(trend,en?/Linear fit/:/线性拟合/);
+        await selectSeries(1);await sub('area');await ready();
+        assert.equal(await get('area-net','title'),'1e-12');
+        await sub('save');
+        assert.match(await exec(()=>window.fitSaved.text),/100000003\t-1\t0\t4\t1\t0\t-1\t1e-12\n$/);
+        await sub('svg');
+        assert.match(await exec(()=>window.fitSaved.text),/1e-12 GPa · ps/);
+        await press('close',child);await no(child);await click('close');await no(root);
+        await exec(()=>{delete window.fitSaved;});
+
         // A short return contributes two points. Both need to survive as one
         // measured run before and after reopening the exported figure.
         await exec(async()=>{

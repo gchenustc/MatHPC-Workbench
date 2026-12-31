@@ -150,9 +150,12 @@ module.exports=async driver=>{
   await push('applyStructureInfo');await show(selector('structureStatus')+'.rs-problem');
   assert.match(await prop('structureStatus','textContent'),/IDs.*row numbers/);
   assert.ok(await prop('calculate','disabled'));assert.ok(await prop('structurePreview','hidden'));
-  await send([coordinates.replace('positions','Properties=species:S:1:pos:R:3')],'velocityFile','companion.xyz');
-  await push('applyStructureInfo');await show(selector('structureStatus')+'.rs-problem');
-  assert.match(await prop('structureStatus','textContent'),/velocity:R:3/);
+  for(const header of ['Properties=species:S:1:pos:R:3','Lattice="6 0 0 0 6 0 0 0 6" Title="positions"']){
+    await send([coordinates.replace('positions',header)],'velocityFile','companion.xyz');
+    await push('applyStructureInfo');await show(selector('structureStatus')+'.rs-problem');
+    assert.match(await prop('structureStatus','textContent'),/velocity:R:3/);
+    assert.ok(await prop('calculate','disabled'));assert.ok(await prop('structurePreview','hidden'));
+  }
   await send([speeds(1,2)],'velocityFile','companion.xyz');await push('applyStructureInfo');
   await show(selector('structurePreview'));await show(selector('useVelocities'));
   assert.ok(await prop('structureStatus','hidden'));

@@ -43,6 +43,8 @@ test('explicit 2026.2 profile accepts the native precision in both views and res
   const raw=time(e,v).rows.find(r=>r.role==='velocity-xyz');
   assert.deepEqual([raw.velocityMatch,raw.velocityPair.profile,raw.rawTime],['ener','2026.2',3.125]);
   assert.equal(cp2kView(await log('9.1'),[e,v],0).matches.get(v.key).matched,0);
+  assert.equal(cp2kView(e,[await log('9.1'),v],0).matches.get(v.key).matched,0);
+  assert.equal(cp2kView(e,[await log('2026.2'),v],0).matches.get(v.key).matched,1);
   for(const [opts,reason] of [[{profile:'2026.3'},'time'],[{energy:header+row('3.125400','-12.345678902')},'energy'],
     [{vel:xyz(7,'3.125','-12.3456789014','')},'unit'],[{energy:header+row('3.1254')},'unknown']]){
     const [ener,vel]=await make({profile:'2026.2',...opts});
@@ -116,3 +118,17 @@ test('Native 9.1 NVE short water trajectory keeps different 3/6 decimal clocks a
     assert.ok(Number.isFinite(row.maxSpeed));
     assert.equal(row.velocityUnitSource,'user');
  });
+
+test('a native profile conflicting with a log cannot fall back to legacy matching at gaps in .ener',async()=>{
+  const log=await read(' CP2K| version string: CP2K version 9.1\n GLOBAL| Run type MD\n - Atoms: 1\n MD| Step number   7\n MD| Time [fs]   2.5\n MD| Potential energy [hartree]   -1.0   -1.0\n MD| ********\n','md.out');
+  for(const energy of [header+row('2.500000','-1.000000000'),header+row('2.5','-1.000000000'),header+row('2.500000','-1.000000000').replace(/^7 /,'4 '),null]){
+    const [e,v]=await make({profile:'2026.2',energy:energy??header+row(),vel:xyz(7,'2.500','-1.0000000000','m/s')});
+    const attached=energy?[e,v]:[v];
+    const result=cp2kView(log,attached,0),pair=result.matches.get(v.key).matchEvidence[0];
+    assert.equal(result.rows[0].maxSpeed,undefined);
+    assert.deepEqual([pair.result,pair.rule],['unknown','native-unconfirmed']);
+    const raw=cp2kTimeline([{caseName:'gap',files:[log,...attached]}]).rows.find(r=>r.role==='velocity-xyz');
+    assert.deepEqual([raw.maxSpeed,raw.velocityMatch],[5,'unknown']);
+    if(!energy)assert.equal(cp2kView(log,[{...v,velocityPrintProfile:undefined}],0).rows[0].maxSpeed,5);
+  }
+});

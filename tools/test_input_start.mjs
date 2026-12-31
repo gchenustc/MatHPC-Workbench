@@ -7,6 +7,7 @@ import {buildVaspControls,buildVaspProject} from '../web/structure/vasp-project.
 import {buildCp2kControls} from '../web/structure/cp2k-builder.mjs';
 import {unitGuide,unitSummary,unitEquivalent,potentialUnitGuide} from '../web/structure/lammps-input-units.mjs';
 import {calculatorFrame} from '../web/structure/energy-calculator.mjs';
+import {inputGuidance} from '../web/structure/input-start-view.mjs';
 
 const cells='Synthetic\n1\n5.43 0 0\n0 5.43 0\n0 0 5.43\nSi\n2\n';
 const one='0 0 0\n.25 .25 .25\n';
@@ -30,6 +31,9 @@ test('the quick preview and control-only generation agree on structure requireme
 test('structure recovery explains bad files in both languages and keeps the parser location',()=>{
     for(const [name,body,cn,us] of [
         ['bad.xyz','not xyz',/第 1 行的原子数/,/atom count at line 1/],
+        ['bad.xyz','1\nProperties=species:S:1:pos:R:3 Properties=pos:R:3:species:S:1\nSi 1 2 3\n',/第 2 行的 Properties.*速度列/,/Properties at line 2.*velocity columns/],
+        ['bad.xyz','1\nTitle="first" title="second"\nSi 1 2 3\n',/第 2 行.*Title/,/Title values at line 2/],
+        ['bad.xyz','1\nstep=1 timestep=2\nSi 1 2 3\n',/第 2 行的步号.*step/,/steps at line 2.*timestep/],
         ['bad.xyz','1\ncomment\nSi n 0 1\n',/第 3 行的原子坐标/,/coordinates at line 3/],
         ['bad.xyz','2\ncomment\nSi 0 0 1\n',/第 1 行.*2 行原子坐标/,/line 1.*2 rows/],
         ['bad.cif','hello',/数据块/,/data_ block/],['bad.pdb','hello',/坐标记录/,/coordinate records/],
@@ -40,6 +44,11 @@ test('structure recovery explains bad files in both languages and keeps the pars
             assert.match(inputSourceDetail(e.message,en),us);
             return true;
         },name);
+    }
+    for(const kind of ['data','dump']){
+        const message='Line 4: Conflicting LAMMPS '+kind+' unit declarations.';
+        assert.match(inputSourceDetail(message,zh),/第 4 行的 LAMMPS 单位/);
+        assert.match(inputSourceDetail(message,en),/LAMMPS units at line 4/);
     }
     assert.equal(inputSourceDetail('Specific failure',zh),'Specific failure');
 });
@@ -183,4 +192,56 @@ test('selection is one-based, never silently wraps or reuses the previous geomet
     assert.throws(()=>inputFrame({count:1,getFrame:()=>({atoms:[]})},1));
     assert.equal(inputFrame(inputSource('mol.xyz','2\nSi\nSi 0 0 0\nSi 0 0 2\n'),1).basis,'cartesian');
     assert.equal(Si.frame.atoms[0].velocity,undefined);
+});
+
+test('quick MD guidance agrees with the generated velocity policy in both languages',()=>{
+    const pos=inputFrame(inputSource('POSCAR',cells+'Direct\n'+one+'\nCartesian\n.001 0 0\n-.001 0 0\n'),1);
+    const ext=inputFrame(inputSource('sample.xyz','2\nLattice="6 0 0 0 6 0 0 0 6" pbc="T T T" Properties=species:S:1:pos:R:3:velocity:R:3 velocity_units="angstrom/ps"\nSi 1 1 1 1 0 0\nSi 2 2 2 -1 0 0\n'),1);
+    const md={run:'MD',ensemble:'NVE',temperature:333};
+    const options={job:'nve',units:'metal',temperature:333,masses:'28.085'};
+    for(const selected of [pos,ext]){
+        const text=files(build('cp2k',md,selected))['input.inp'];
+        assert.match(text,/TEMPERATURE \[K\]\s+333/);
+        assert.doesNotMatch(text,/&VELOCITY/);
+        assert.match(inputGuidance('cp2k',md,selected,zh),/不写入.*速度/);
+        assert.match(inputGuidance('cp2k',md,selected,en),/velocities.*omitted/i);
+        assert.doesNotMatch(inputGuidance('cp2k',{run:'ENERGY'},selected,en),/velocities/i);
+    }
+    assert.doesNotMatch(inputGuidance('cp2k',md,Si,en),/velocities/i);
+    const unread={...Si,frame:{...Si.frame,unreadVelocity:true}};
+    assert.match(inputGuidance('cp2k',md,unread,en),/velocities.*omitted/i);
+    assert.match(Object.values(files(build('lammps',options,pos))).join('\n'),/velocity all create 333/);
+    assert.match(files(build('lammps',options,ext))['structure.data'],/Velocities/);
+    for(const [tr,init,reuse] of [[zh,/脚本初始化/,/沿用/],[en,/initializes/i,/uses.*velocities/i]]){
+        for(const selected of [pos,Si,unread,{frame:{...ext.frame,velocitySource:'cp2k'}}]){
+            const info=inputGuidance('lammps',options,selected,tr);
+            assert.match(info,init);
+            assert.doesNotMatch(info,reuse);
+        }
+        assert.match(inputGuidance('lammps',options,ext,tr),reuse);
+        assert.doesNotMatch(inputGuidance('lammps',{job:'minimize'},pos,tr),init);
+    }
+    assert.match(inputGuidance('lammps',options,null,en),/Include initial Velocities/);
+});
+
+test('CP2K quick MD points to reuse only for readable frame velocities',()=>{
+    const md={run:'MD',ensemble:'NVE'};
+    const sample=units=>inputFrame(inputSource('pair.xyz',
+        '2\nLattice="6 0 0 0 6 0 0 0 6" pbc="T T T" Properties=species:S:1:pos:R:3:velocity:R:3 '+
+        units+'\nSi 1 1 1 1 0 0\nSi 2 2 2 -1 0 0\n'),1);
+    const units='velocity_units="angstrom/ps"';
+    const good=sample(units),missing=sample(''),conflict=sample(units+' title="velocity units: angstrom/fs"');
+    assert.equal(missing.frame.unreadVelocity,true);
+    assert.equal(conflict.frame.velocityUnitSource,'conflict');
+    for(const [tr,fix,reuse] of [[zh,/修正.*速度列或单位/,/初速度 → 当前帧/],
+        [en,/correct.*velocity columns or units/i,/initial velocities → current frame/i]]){
+        assert.match(inputGuidance('cp2k',md,good,tr),reuse);
+        for(const selected of [missing,conflict,{...good,frame:{...good.frame,velocityUnitSource:'conflict'}}]){
+            assert.doesNotMatch(files(build('cp2k',md,selected))['input.inp'],/&VELOCITY\b/);
+            const guide=inputGuidance('cp2k',md,selected,tr);
+            assert.match(guide,fix);
+            assert.doesNotMatch(guide,reuse);
+            assert.doesNotMatch(inputGuidance('cp2k',{run:'ENERGY'},selected,tr),fix);
+        }
+    }
 });

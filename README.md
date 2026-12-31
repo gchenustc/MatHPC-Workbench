@@ -2,11 +2,11 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-**[Online illustrated guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)** · [中文在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256) · [Changelog](CHANGELOG.md#011--2026-12-29) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+**[Online illustrated guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)** · [中文在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256) · [Changelog](CHANGELOG.md#012--2026-12-31) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[Release 0.1.1](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.1)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+**[Release 0.1.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.2)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
-**New installation?** Download 0.1.1 directly. On 0.1.0, use **Settings → About → Check for updates**. If you use 2.x, [switch manually by edition](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade).
+**New installation?** Download 0.1.2 directly. On 0.1.0 or 0.1.1, use **Settings → About → Check for updates**. If you use 2.x, [switch manually by edition](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade).
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a Windows desktop workbench for materials simulations. Edit structures and trajectories, prepare CP2K, VASP or LAMMPS inputs, and check existing results without SSH. Use Files, Terminal, Jobs and Transfers to work with a selected remote server. The workbench does not run a solver when you generate inputs.
 
@@ -22,6 +22,8 @@ Compare forces on one frame before starting a longer calculation. Under **Local 
 
 **First use.** Download weights on demand or import matching files in the [model library](https://gchenustc.github.io/MatHPC-Workbench/#en/model-library-guide). Verify the version, file integrity and task support before running locally. Element, stress and boundary support vary by model. [See the benchmark scope and errors](https://gchenustc.github.io/MatHPC-Workbench/#en/potential-checks)
 
+To reuse initial velocities, open **Structure and velocities → Attach velocity XYZ**. Check atom order, step, time and units. Extended XYZ files must identify the velocity columns and units. If you only need the structure, select **Ignore velocities**.
+
 To run a [supercell calculation](https://gchenustc.github.io/MatHPC-Workbench/#en/energy-290), choose **Supercell** after loading a structure. Check periodic axes and the expanded atom count before selecting a model.
 
 ## Set up the calculation before choosing a structure
@@ -33,7 +35,7 @@ Choose CP2K, VASP or LAMMPS in **Overview → Calculation input** or [**Local**]
 
 [Create a structure](https://gchenustc.github.io/MatHPC-Workbench/#en/new-structure) · [Overview → Workbench tools](https://gchenustc.github.io/MatHPC-Workbench/#en/workspace-navigation-282) · [30-tool input reference](https://gchenustc.github.io/MatHPC-Workbench/#en/input-tools-280) · Press `Ctrl+K` to find a tool
 
-**[Download the offline bilingual guide](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip.sha256)
+**[Download the offline bilingual guide](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-Guide-0.1.2.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-Guide-0.1.2.zip.sha256)
 
 Extract the entire ZIP, keep the `images` folder and open `English.html`. Press `/` to search or switch languages at the same topic. [What should I save from my first run?](https://gchenustc.github.io/MatHPC-Workbench/#en/choose-run-outputs)
 
@@ -43,12 +45,12 @@ Extract the entire ZIP, keep the `images` folder and open `English.html`. Press 
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
-| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe.sha256) |
-| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip.sha256) |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64.zip.sha256) |
 
-**Keep your settings.** Save work, finish transfers, quit from the tray and back up personal data. For an installed copy of 2.11.0, first run [0.1.0 Setup](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) in its current folder and then update to 0.1.1. For a portable copy, keep the old folder intact, extract to a new empty folder and [copy and verify your data](https://gchenustc.github.io/MatHPC-Workbench/#en/portable-262-to-011).
+**Keep your settings.** Save work, finish transfers, quit from the tray and back up personal data. For an installed copy of 2.11.0, first run [0.1.0 Setup](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) in its current folder and then update to 0.1.2. For a portable 2.x copy, keep the old folder intact, extract to a new empty folder and [copy and verify your data](https://gchenustc.github.io/MatHPC-Workbench/#en/portable-262-to-012).
 
-[Installation and upgrades](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.1) · [Changelog](CHANGELOG.md#011--2026-12-29)
+[Installation and upgrades](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.2) · [Changelog](CHANGELOG.md#012--2026-12-31)
 
 For in-app updates and the official-download fallback, see [Software updates](docs/local-update-notes.md#english).
 
@@ -60,7 +62,7 @@ Both editions include [three offline exercises](docs/examples/README.md). Open a
 
 In **Local → Paste data table**, paste a few columns from a spreadsheet. [Plot studio](https://gchenustc.github.io/MatHPC-Workbench/#en/plot-studio) can display temperature and pressure on separate axes. Click a curve to change its markers, line or legend, or click the frame to change its stroke and grid.
 
-[Select an X range](https://gchenustc.github.io/MatHPC-Workbench/#en/plot-measure) to fit a trend, inspect residuals, measure a peak width or integrate against a baseline. Export the numbers as DAT, save the annotated SVG or reopen a [plot package](https://gchenustc.github.io/MatHPC-Workbench/#en/plot-package) later.
+[Select an X range](https://gchenustc.github.io/MatHPC-Workbench/#en/plot-measure) to fit a trend, inspect residuals, measure a peak width or integrate against a baseline. Check the X origin in the fit equation or compare the areas above and below the baseline with the net integral. Export the numbers as DAT, save the annotated SVG or reopen a [plot package](https://gchenustc.github.io/MatHPC-Workbench/#en/plot-package) later.
 
 ![Select the first peak of a synthetic spectrum in Plot studio](docs/images/manual-011-band-en.png)
 
@@ -72,7 +74,7 @@ Switch between English and Simplified Chinese in **Settings → Appearance & lan
 
 The overview keeps your recent cases, watched jobs, folders and downloads together. Collapse the sidebar for more space. **Ctrl+F** focuses the filter in a file listing or finds text in the reader and editor.
 
-Choose **Quick access** in the sidebar or press **Ctrl+K** to search for pages and available tools. Text fields and the terminal keep their own shortcuts. In Files, click Name, Size or Modified to reverse the sort order. Case tools sit beside the filter. Below a VASP, CP2K or LAMMPS plot, check the selected record and bookmark it to revisit from the case timeline.
+Choose **Quick access** in the sidebar or press **Ctrl+K** to search for pages and available tools. Try pasting `HOMO–LUMO` to find the CP2K input tool, or search for **Open remote path**. Text fields and the terminal keep their own shortcuts. In Files, click Name, Size or Modified to reverse the sort order. Case tools sit beside the filter. Below a VASP, CP2K or LAMMPS plot, check the selected record and bookmark it to revisit from the case timeline.
 
 Jobs shows unrecognized scheduler lines and flags incomplete totals after truncation. Terminal uses the directory reported by the remote shell when available. It labels paths inferred from simple `cd` commands as estimated. After disconnecting by hand, choose Connect to reopen a session.
 
@@ -88,7 +90,7 @@ Open a structure for a large 3D view. Pick a task in the side panel or use **Ctr
 
 ## Prepare inputs and check outputs
 
-When checking MD results, start with the unit style in a LAMMPS run or restart log. For CP2K, pair the velocity XYZ with the original .ener file from the same segment after checking the units and program version. For variable-cell VASP runs, compare OSZICAR with the sum of the ionic and lattice kinetic energies.
+When checking MD results, start with the unit style in a LAMMPS run or restart log. For a [CP2K velocity XYZ](https://gchenustc.github.io/MatHPC-Workbench/#en/cp2k-velocity-interval-check), select the log and original `.ener` file from the same run. Check step numbers, times, velocity units and program version. You can inspect unmatched velocities separately and export them as DAT. For variable-cell VASP runs, compare OSZICAR with the sum of the ionic and lattice kinetic energies.
 
 Open a [CP2K CUBE file](https://gchenustc.github.io/MatHPC-Workbench/#en/cube) directly to inspect the field or export a slice. Keep the original spacing even where a negative value touches the previous column.
 
@@ -225,7 +227,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 
@@ -328,7 +330,7 @@ Open the Structure workbench to preview adsorption candidates, match two periodi
 
 Local and the tool finder provide VASP initial NEB paths and thermal corrections. NEB exports checked linear POSCAR images only, not input parameters or submitted jobs. The frequency tool separates adsorbate and ideal-gas models and keeps excluded or imaginary modes visible. The defect panel enumerates representative symmetry-inequivalent vacancy and substitution candidates; charge states and formation energies are not calculated.
 
-Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. To move from 2.x to 0.1.1, [upgrade manually](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade) instead of selecting **Download and install**. For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
+Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. To move from 2.x to 0.1.2, [follow the manual steps for your edition](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade). For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
 
 ## Feature directory and structure preparation
 

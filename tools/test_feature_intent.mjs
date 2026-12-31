@@ -4,6 +4,18 @@ import {featureGroups,searchFeatures,calculationInputFeatures,featureEntryId,fea
 import {catalogPanel} from '../web/structure/workbench-entry-guidance.mjs';
 import {revealWorkbenchPanel} from '../web/structure/workbench-guide.mjs';
 
+test('copied scientific names keep their feature matches across punctuation variants',()=>{
+    const ids=query=>searchFeatures(query).flatMap(group=>group.items.map(item=>item.id));
+    for(const [a,b,id] of [['HOMO','LUMO','cp2k-input'],['DOS','PDOS','bands'],['multi','origin MSD','msd'],['H','bond','hbond']]){
+        const matches=ids(a+'-'+b);
+        assert.ok(matches.includes(id),matches.join(','));
+        for(const sep of ['‑','‒','–','—','−','－',...(['multi','H'].includes(a)?[]:['/','.','／'])])
+            assert.deepEqual(ids(a+sep+b),matches,a+sep+b);
+    }
+    assert.deepEqual(ids('  …/— '),[]);
+    assert.deepEqual(ids('  '),ids(''));
+});
+
 test('event, shell and displacement queries select their own analysis panels in both languages',()=>{
     for(const [id,panel,queries] of [
         ['atom-coordination','selection',['逐原子配位数','局部配位数','配位数直方图','配位着色','coordination histogram']],
@@ -165,6 +177,7 @@ test('result-analysis terms select the existing folder entries in either languag
         ['bands','DOS 实点 积分核对','DOS samples integration'],
         ['cp2k-output','波函数回退','wavefunction restart'],
         ['cp2k-output','速度采样间隔','velocity sampling cadence'],
+        ['cp2k-output','速度版本冲突','velocity version conflict'],
         ['cp2k-output','HILLS 自由能','MetaD bias'],
         ['cp2k-output','良温元动力学 偏置','CP2K WTGAMMA']
     ]){
@@ -226,7 +239,7 @@ test('ML potential workbench, queue and results are page routes, searchable in b
             assert.match(row.guide[0],/相对能量.*同一对结构.*叠图/);
             assert.match(row.guide[1],/relative energies.*Overlay curves/);
         }
-        const aliases=page==='home'?['终点扩胞','速度配对','endpoint repeats','attach velocities','约束附加能','restraint energy','多势对比 相对能量','多势叠图','overlay curves','查看计划','barostat interval']:page==='jobs'?['通用势 已中断','local jobs retry']:['NVE 最大偏移','NVE excursion','含约束能','重开对比','comparison ZIP','调压试探','barostat_trials','volume trials','阶段统计','common time window','volume fluctuations','温压差分','thermal_slopes','卸压曲线','force_errors','各阶段末帧','velocity units','frames.dat'];
+        const aliases=page==='home'?['终点扩胞','速度配对','速度步号','velocity timestamps','endpoint repeats','attach velocities','约束附加能','restraint energy','多势对比 相对能量','多势叠图','overlay curves','查看计划','barostat interval']:page==='jobs'?['通用势 已中断','local jobs retry']:['NVE 最大偏移','NVE excursion','含约束能','重开对比','comparison ZIP','调压试探','barostat_trials','volume trials','阶段统计','common time window','volume fluctuations','温压差分','thermal_slopes','卸压曲线','force_errors','各阶段末帧','velocity units','frames.dat'];
         for(const alias of aliases)assert.ok(searchFeatures(alias).flatMap(group=>group.items).includes(row));
         assert.equal(featureEntryId(row),id);
         const access=featureAccess(row,{},false);
@@ -488,4 +501,11 @@ test('restart preview evidence terms are searchable while safe restart keeps its
     // when a shared restart-file term is searched from the feature catalog.
     for(const query of ['TAUCAR','TMPCAR','ICHARG'])
         assert.equal(searchFeatures(query).flatMap(group=>group.items)[0]?.id,'vasp-input',query+' keeps the generator shortcut first');
+});
+
+test('remote path action is discoverable by its palette name and absolute path in either language',()=>{
+    for(const query of ['路径直达','绝对路径','Open remote path','absolute path']){
+        const matches=searchFeatures(query).flatMap(group=>group.items);
+        assert.ok(matches.some(item=>item.id==='remote'),query);
+    }
 });

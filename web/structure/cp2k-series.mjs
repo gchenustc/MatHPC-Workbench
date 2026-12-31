@@ -1,4 +1,4 @@
-import {velocityColumns,velocityFields,velocityMatcher,velocityMatched,velocityReasons,velocitySegmentEvidence} from './cp2k-velocity.mjs';
+import {ambiguousVelocityRun,velocityEvidenceFile,velocityColumns,velocityFields,velocityMatcher,velocityMatched,velocityReasons,velocitySegmentEvidence} from './cp2k-velocity.mjs';
 import {cp2kClose} from './cp2k-output.mjs';
 import {tensorFields,fileField,groups} from './cp2k-quantities.mjs';
 
@@ -103,22 +103,28 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
   // A selected velocity file is always an independent, unmodified dataset.
   if (main.data.kind==='velocity-xyz') return {...withSources(),...velocitySegmentEvidence(main.data,runIndex)};
   if (mode!=='steps') return withSources();
-  const files=attached.filter(source=>source.run===runIndex && source.data.runs.length===1);
+  const linked=attached.filter(source=>source.run===runIndex);
+  const files=linked.filter(source=>source.data.runs.length===1);
   files.sort((a,b)=>Number(b.data.kind==='ener')-Number(a.data.kind==='ener') ||
     Number(a.data.kind==='velocity-xyz')-Number(b.data.kind==='velocity-xyz'));
-  const velocities=attached.filter(file=>file.run===runIndex && file.data.kind==='velocity-xyz');
+  const velocities=linked.filter(file=>file.data.kind==='velocity-xyz');
   const velocityChecks=new Map();
   if (velocities.length) {
     const sources=[{role:main.data.kind,items:rows,meta:run.meta,file:main}];
-    for (const file of files) if (['ener','velocity-xyz'].includes(file.data.kind)) {
-      sources.push({role:file.data.kind,items:cp2kSourceRows(file),file});
+    // A display switch must not drop a log, its version, or an unresolved
+    // companion run. Use raw observations, independently of the chart merge.
+    const ambiguousRun=linked.some(ambiguousVelocityRun);
+    for (const file of linked) {
+      if (!velocityEvidenceFile(file)) continue;
+      if (file.data.kind==='velocity-xyz' ? file.data.runs.length!==1 : ambiguousRun) continue;
+      sources.push({role:file.data.kind,items:cp2kSourceRows(file),meta:file.data.runs[file.segment ?? 0]?.meta,file});
     }
-    const check=velocityMatcher(sources,cp2kTimeTolerance,{nativeProfile:velocities.length===1 && velocities[0].velocityPrintProfile});
+    const check=!ambiguousRun && velocityMatcher(sources,cp2kTimeTolerance,{nativeProfile:velocities.length===1 && velocities[0].velocityPrintProfile});
     for (const {role,file,items} of sources) if (role==='velocity-xyz') {
       const mixed=file.data.velocityUnitSource==='conflict';
       // Evaluate against the original rows before any other file adds fields.
       for (const item of items) {
-        item.velocityPair=check.explain(item,mixed);
+        item.velocityPair=ambiguousRun ? {result:'segment'} : check.explain(item,mixed);
         item.velocityMatch=item.velocityPair.result;
       }
       velocityChecks.set(file,items);

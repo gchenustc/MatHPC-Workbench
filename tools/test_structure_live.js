@@ -836,7 +836,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_TERMINAL_TABS_ONLY==='1'||process.env.RDT_TERMINAL_DIRECTORY_ONLY==='1') return require('./terminal-tabs-live.cjs')({cdp,wait,nav,click,assert,sid,screenshot});
     if (process.env.RDT_RESULT_RESIZE_ONLY==='1') return require('./structure-result-resize-live.cjs')({cdp,wait,assert,click,clickText,button,set,listing,openSource,frame,screenshot});
     if (process.env.RDT_WORKSPACE_TABS_ONLY==='1') return require('./workspace-tabs-live.cjs')({cdp,f,wait,until,nav,assert,click,clickText,button,set,field,sid,root,listing,openSource,frame,cp2kFiles,screenshot,chooseAtom,xyz});
-    if (process.env.RDT_INPUT_START_ONLY==='1') return require('./input-start-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText});
+    if (process.env.RDT_INPUT_START_ONLY==='1'||process.env.RDT_INPUT_GUIDANCE_ONLY==='1') return require('./input-start-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText});
     if (process.env.RDT_INPUT_SAVE_ONLY==='1') return require('./input-save-live.cjs')({cdp,wait,assert,click});
     if (process.env.RDT_POTENTIAL_SAVE_ONLY==='1') return require('./potential-save-live.cjs')({cdp,wait,assert,click});
     if (process.env.RDT_ANALYSIS_SAVE_ONLY==='1') return require('./analysis-save-live.cjs')({cdp,wait,assert,click});

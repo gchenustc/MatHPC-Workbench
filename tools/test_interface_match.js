@@ -129,7 +129,7 @@ test('reject incompatible metadata, constraints, boundaries and forged or stale 
     for (const patch of [{units:'bohr'},{pbcKnown:[true,false,true]},{lammpsBonds:[]},
         {cell:[[3,0,0],[0,3,0],[1,0,12]]},{cell:[[3,0,0],[0,3,0],[0,0,-12]]}])
         assert.throws(()=>search({...a,...patch},b,one));
-    for (const patch of [{element:'X'},{charge:1},{movable:[true]},{velocity:[0,0,0]},{position:[0,NaN,0]}])
+    for (const patch of [{element:'X'},{charge:1},{movable:[true]},{velocity:[0,0,0]},{cp2kVelocity:[0,0,0]},{position:[0,NaN,0]}])
         assert.throws(()=>search(a,{...b,atoms:[{...b.atoms[0],...patch}]},one));
     for (const patch of [{maxAtoms:2001},{maxIndex:17},{maxIndex:1.5},{maxStrain:Infinity},{fixed:'both'}])
         assert.throws(()=>search(a,b,patch));

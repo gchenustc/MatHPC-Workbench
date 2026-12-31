@@ -97,7 +97,7 @@ test('refuses ambiguous slab orientation, skew repeats, missing vacuum, partial 
         {cell:[[10,0,0],[3,10,0],[0,0,12]]},{cell:[[10,0,0],[9,1,0],[0,0,25]]}])
         assert.throws(()=>build({...s,...patch},opts));
     for (const patch of [{id:3},{element:'X'},{position:[0,0,24]},{position:[NaN,0,0]},
-        {charge:0},{occupancy:.25},{imageFlags:[0,0,0]},{type:1},{movable:[true]}, {velocity:[1,0,0]}])
+        {charge:0},{occupancy:.25},{imageFlags:[0,0,0]},{type:1},{movable:[true]}, {velocity:[1,0,0]}, {cp2kVelocity:[.001,0,0]}])
         assert.throws(()=>build({...s,atoms:[{...s.atoms[0],...patch},s.atoms[1]]},opts));
     assert.throws(()=>build(s),/确认/);
     for (const settings of [{confirmSlab:'yes'},{waterCount:0},{waterCount:1.5},{waterCount:129},

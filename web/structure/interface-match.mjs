@@ -43,7 +43,7 @@ function slab(frame,name,{confirmSlabs=false,tr=zh}) {
         if (!finite3(atom.position) || atom.position.some(v=>Math.abs(v)>1e7) || !atom.element ||
             normalizeElementSymbol(atom.element)!==atom.element || atom.id==null || ids.has(String(atom.id)))
             fail('需明确元素、有限坐标和唯一原子 ID。','Use resolved elements, finite positions and unique IDs.');
-        if (atom.pdb || atom.imageFlags || atom.unwrappedPosition || atom.molecule!=null || atom.velocity || atom.charge!=null || atom.type!=null)
+        if (atom.pdb || atom.imageFlags || atom.unwrappedPosition || atom.molecule!=null || atom.velocity || atom.cp2kVelocity || atom.charge!=null || atom.type!=null)
             fail('含轨迹、类型或电荷等无法合并的属性，请先转为纯几何结构。','Trajectory, species type or charge data cannot be merged. Convert to geometry only.');
         const mask=atom.movable;
         if (mask!==undefined && (!Array.isArray(mask) || mask.length!==3 || mask.some(v=>typeof v!=='boolean')))

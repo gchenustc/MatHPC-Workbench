@@ -396,3 +396,22 @@ test('variable-cell paths use recorded unwrapped coordinates and reject a later 
     const result=await computePaths(source,{...recipe,coordinates:'file'});
     assert.deepEqual([...result.tracks[0].points],[9.5,0,0,12.5,0,0]);
 });
+
+test('resizing discards styles on retired replicas and keeps surviving rows by site ID',async()=>{
+    const {remapPrimaryAppearance,visibilityAtomKey}=await import('../web/structure/periodic-visibility.mjs');
+    const a=atom(7,'Si',[1,1,1]),b=atom(2,'Si',[2,1,1]),c=atom(3,'Si',[13,1,1]);
+    const keep='["7","2",0,0,0]',retire='["3","2",0,0,0]';
+    const hiddenAtoms=new Set([2,3]),hiddenPrimaryBonds=new Set([keep,retire]);
+    const atomOpacities=new Map([[visibilityAtomKey(a),.3],[visibilityAtomKey(c),.1]]);
+    const bondOpacities=new Map([[keep,.5],[retire,.4]]);
+    const colors=[{kind:'group',explicit:false,color:'#ffff00',items:[a,c].map((site,i)=>({
+        id:String(site.id),element:site.element,index:i*2}))}];
+    const before=structuredClone(colors);
+    const next=remapPrimaryAppearance([b,a],{hiddenAtoms,hiddenPrimaryBonds,atomOpacities,bondOpacities,colors});
+    assert.deepEqual([...hiddenAtoms],[2]);
+    assert.deepEqual([...hiddenPrimaryBonds],[keep]);
+    assert.deepEqual([...atomOpacities],[[visibilityAtomKey(a),.3]]);
+    assert.deepEqual([...bondOpacities],[[keep,.5]]);
+    assert.deepEqual(next[0].items,[{id:'7',element:'Si',index:1}]);
+    assert.deepEqual(colors,before,'the undo snapshot is independent');
+});

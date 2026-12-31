@@ -87,7 +87,7 @@ test('replacement preserves ID and mask but not stale site chemistry, force or c
 });
 
 test('directional masks, mixed decoration and site chemistry preclude unproven equivalence',async()=>{
-    for (const changed of [{movable:[false,false,false]},{label:'different'},{charge:1},{type:2},{moment:1}]) {
+    for (const changed of [{movable:[false,false,false]},{label:'different'},{charge:1},{type:2},{moment:1},{cp2kVelocity:[.001,0,0]}]) {
         const source=sample();Object.assign(source.atoms[3],changed);
         const result=await enumerateDefects(source,vacancy,{run});
         assert.equal(result.conservative,true);
@@ -128,4 +128,21 @@ test('selection bounds and cancellation stop export; an aborted analysis cannot 
     const controller=new AbortController(),signal=controller.signal;
     await assert.rejects(enumerateDefects(sample(),vacancy,{run:async()=>{controller.abort();return {};},signal}),{name:'AbortError'});
     await assert.rejects(packDefects(result,[0],{signal}),{name:'AbortError'});
+});
+
+test('restoring a vacancy and an earlier deletion cannot reattach stale forces or moments',async()=>{
+    const {recordRemovedAtoms,restoreRemovedAtoms}=await import('../web/structure/atom-table.mjs');
+    const source=sample();
+    Object.assign(source,{forceUnit:'eV/Å',momentUnit:'μB',energy:-123,stress:[1,2,3]});
+    for(const atom of source.atoms)Object.assign(atom,{force:[1,2,3],moment:0,velocity:[atom.id,2,3]});
+    const old=recordRemovedAtoms(source.atoms,new Map(),source.atoms.slice(-1));
+    const live=source.atoms.slice(0,-1);
+    const next=defectFrame(await enumerateDefects({...source,atoms:live},vacancy,{run}),0);
+    const deleted=live.filter(atom=>!next.atoms.some(other=>other.id===atom.id));
+    const removed=recordRemovedAtoms(live,old,deleted,{invalidateResults:true});
+    const after=restoreRemovedAtoms(next.atoms,removed,[...removed.values()]);
+    assert.ok(after.atoms.every(a=>a.force===undefined&&a.moment===undefined));
+    assert.deepEqual(after.atoms.map(a=>a.velocity),source.atoms.map(a=>a.velocity));
+    assert.deepEqual([...old.values()][0].atom.force,[1,2,3]);
+    assert.equal(deleted[0].moment,0);
 });

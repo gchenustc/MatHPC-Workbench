@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
-<meta name="guide-version" content="0.1.1">
+<meta name="guide-version" content="0.1.2">
 <title>MatHPC Workbench · 操作图鉴 / Illustrated guide</title>
 <link rel="stylesheet" href="../tools/guide-reader/reader.css">
 </head>
@@ -60,7 +60,7 @@
 
 <section id="workbench-256">
 <h2>From input setup to checking results</h2>
-<p class="guide-nav"><strong>MatHPC Workbench 0.1.1</strong> · Use the task atlas to find a workflow. Upgrading from an older version? Check <a href="#upgrade">Installation and updates</a> first. · <a href="#plot-measure">Measure a peak</a></p>
+<p class="guide-nav"><strong>MatHPC Workbench 0.1.2</strong> · Use the task atlas to find a workflow. Upgrading from an older version? Check <a href="#upgrade">Installation and updates</a> first. · <a href="#plot-measure">Measure a peak</a></p>
 <p class="guide-nav"><a href="#upgrade">Install or upgrade</a> · <a href="#contents">Full contents</a> · <a href="#help">Troubleshooting</a> · <a href="#potential-checks">Benchmark results</a></p>
 <p class="guide-nav"><a href="#task-atlas">Open the task atlas</a> · <a href="#energy-290">Try an ML potential</a> · <a href="#calculation-review-281">Verify outputs</a></p>
 <p><strong>You can start without a structure.</strong> Choose CP2K, VASP or LAMMPS in <strong>Overview → Calculation input</strong> and draft the control files. Already have results? Jump to step 4.</p>
@@ -255,7 +255,8 @@
 
 <section id="attach-structure">
 <h4>Attach a structure and check it</h4>
-<p>Select <strong>Choose structure or trajectory</strong> or <strong>Create structure</strong>. Verify the selected frame, atom order and periodic axes. Use the <a href="#energy-290">Energy &amp; force calculator</a> here or after <strong>Open full generator</strong> to compare single-point predictions on the same frame after verifying the models in the <a href="#model-library-guide">model library</a>. Only geometry and the selected boundaries go into this check. Solver parameters and control files stay unchanged. Review the full preview and required files before exporting. If a replacement fails to load, change or remove it before exporting again. For files over 32 MiB or trajectories requiring type or unit mapping, save your controls first and open the file separately in Structure Workbench.</p>
+<p>Select <strong>Choose structure or trajectory</strong> or <strong>Create structure</strong>. Verify the selected frame, atom order and periodic axes. Use the <a href="#energy-290">Energy &amp; force calculator</a> here or after <strong>Open full generator</strong> to compare single-point predictions on the same frame after verifying the models in the <a href="#model-library-guide">model library</a>. Only geometry and the selected boundaries go into this check. Solver parameters and control files stay unchanged. Review the full preview and required files before exporting. For files over 32 MiB or trajectories requiring type or unit mapping, save your controls first and open the file separately in Structure Workbench.</p>
+<p><strong>If the preview clears.</strong> A failed read blocks saving and export. Check the frame number or use <strong>Choose again</strong> to load a corrected file. Your settings stay in place. For tasks that allow a separate structure, <strong>Remove and restore controls</strong> brings back the control files alone. Check the file tabs before saving.</p>
 </section>
 
 <section id="choose-run-outputs">
@@ -525,8 +526,9 @@
 <ol>
 <li>Open a CP2K output log from <strong>Calculation results → Open output</strong>, or choose <strong>CP2K analysis</strong> beside the log. Under the structure-link panel, select the companion velocity XYZ as a velocity source, not coordinates, forces or restart data. Check that the file belongs to the reported run and explicitly select the matching segment if it is not identifiable. Use the matching input's output settings if available. For original CP2K 9.1 or 2026.2 files, first attach the <code>.ener</code> from the same segment. Select the velocity XYZ and check its unit. If the header omits the unit, use the original input to verify it. In <strong>Confirm the original version of velocity and .ener files from the same segment</strong>, choose the producing version only if both files are unmodified. This allows for the printed precision of time and energy. It does not convert units. Leave the version unconfirmed if unsure. Recheck the selection after changing files or segments.
 If a velocity step has no corresponding <code>.ener</code> row, compare the two output intervals. For example, starting at step 0, velocities every three steps and energies every two steps coincide at step 6 but differ at step 3. Inspect the unmatched velocity on its own.</li>
+<li>Under <strong>Dataset</strong>, choose the <code>.ener</code> file and compare the time, run segment and CP2K version with the log. A missing row or a rounded time cannot resolve a version conflict. To inspect unmatched samples, switch <strong>Dataset</strong> to the velocity XYZ filename. Choose <strong>Atomic speed</strong> under <strong>Plot quantity</strong> to review maximum and RMS speeds, then click <strong>Export all columns to DAT</strong>.</li>
 <li>Open <strong>Velocity sampling intervals</strong> in the analysis, or in the linked calculation timeline. Compare the declared <code>EACH MD</code> plan with the measured stride and inspect the raw frames. If the step number and time disagree with the log, or segment correspondence is ambiguous, check the evidence rather than forcing a match. A missing time is not inferred from neighboring frames. A time reset can start a new segment even after a frame has no time.</li>
-<li>Confirm the unit evidence for the selected segment. A consistent segment can be used independently of another segment with a different unit. Unknown units show raw values; a unit label does not convert the data. Conflicting values within a segment or ambiguous segment identity must be resolved separately.</li>
+<li>Check units within the selected segment. Two segments may use different units. If units conflict within one segment, the combined speed plot is unavailable. Inspect individual frames or export all columns. Unknown units show raw values. Choosing a unit label does not convert the data.</li>
 <li>Use the anomaly's source lines and <strong>Export velocity interval check DAT</strong>. A planned stride of 5 and recorded steps 0, 5, 10, 25, 30 give one gap with two suspected missing samples (15 and 20). That is not proof of frame loss, and the check does not infer frames before the first or after the last sample or across segment boundaries. Confirm <code>ADD_LAST</code>, output settings and the actual tail of the file.</li>
 </ol>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-270-cp2k-velocity-en.png" alt="CP2K velocity interval check: declared and observed stride, frame count and raw-unit status" width="283" height="675"></button><figcaption>CP2K velocity interval check: declared and observed stride, frame count and raw-unit status</figcaption></figure>
@@ -568,7 +570,7 @@ For exact physical-time matching, use up to 8,192 indexed frames per trajectory.
 <li><strong>LAMMPS job progress:</strong> An estimate for the current run is not the scheduler's final status. The estimate stops at the target step; failure before a later segment's first thermodynamic row is reported without deleting prior data.</li>
 <li><strong>Local runtime verification:</strong> In Settings → About, only the current check can show a copy fallback. While diagnosing a mismatch, recheck before sharing the receipt.</li>
 </ul>
-<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round6-reference.md" target="_blank" rel="noopener noreferrer">Validation examples and limits</a> distinguish the independently calculated Si line positions from synthetic fixtures. Neither is a live-cluster or experimental-intensity test.</p>
+<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round6-reference.md" target="_blank" rel="noopener noreferrer">Validation examples and limits</a> distinguish the independently calculated Si line positions from synthetic fixtures. Neither is a live-cluster or experimental-intensity test.</p>
 </section>
 
 <section id="changes-257">
@@ -674,8 +676,31 @@ For exact physical-time matching, use up to 8,192 indexed frames per trajectory.
 </tr>
 </tbody>
 </table></div>
+<p>If you have a separate velocity XYZ for molecular dynamics, <a href="#attach-velocity-xyz">pair it with the selected frame</a> before building a supercell.</p>
 <p><strong>Need a larger cell?</strong> Open <strong>Supercell</strong> after choosing the structure. Try 2 × 2 × 1 for four copies. Each setting is relative to the original cell. A repeat above one requires a confirmed periodic axis in every input. Check the new count against the model limit and the 10,000-atom limit per structure. Imported velocities and fixed flags follow their atoms. If asked to clear manual constraints, record them first and recreate them for the new atom indices.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-supercell-en.png" alt="Repeating the two-atom example twice along a and b gives eight atoms. The source stays unchanged." width="480" height="321"></button><figcaption>Repeating the two-atom example twice along a and b gives eight atoms. The source stays unchanged.</figcaption></figure>
+</section>
+
+<section id="attach-velocity-xyz">
+<h3>Attach a velocity XYZ to a structure</h3>
+<ol>
+<li>In <a href="#energy-290">ML potential workbench</a>, choose one coordinate file and select the frame. If the structure already contains velocities, skip the second file. Otherwise expand <strong>Structure and velocities</strong> and click <strong>Attach velocity XYZ</strong>.</li>
+<li>Choose <strong>Velocity XYZ units</strong> to match the source. In a plain velocity XYZ, the three values after each element are the velocity components. In extended XYZ, check the selected frame’s <code>Properties</code> for <code>velocity:R:3</code> and a unit declaration such as <code>velocity_units="Angstrom/fs"</code>. A file with positions or forces alone cannot supply velocities.</li>
+<li>Check the atom count, element order and IDs. If only one file has IDs, they must follow row numbers starting at 1. Match the step and time in both headers to exactly one frame. If neither single frame has a step or time, verify the pairing yourself. Click <strong>Apply and read</strong>.</li>
+<li>If a match fails, check the original header and title. The step must be an integer. For example, <code>5.75</code> cannot identify step 5. Check LAMMPS units too. <code>real</code> uses Å/fs and <code>metal</code> uses Å/ps. Correct conflicting declarations at the source and reload. To keep just the geometry, select <strong>Ignore velocities</strong> and click <strong>Apply and read</strong> again.</li>
+<li>In <a href="#potential-md-guide">Molecular dynamics</a>, choose <strong>Use structure velocities</strong> after verifying the vectors, or <strong>Draw from temperature</strong> to start with new velocities.</li>
+</ol>
+<p><strong>Try a two-atom example.</strong> Save these two text files locally. Choose <code>synthetic-si.xyz</code> as the structure.</p>
+<pre><code>2
+step=12 time=1.5
+Si 1.000 1.000 1.000
+Si 3.000 3.000 3.000</code></pre>
+<p>Attach <code>synthetic-si-velocity.xyz</code> and select <code>m/s</code>. The two silicon atoms move in opposite directions along X. A speed of 120 m/s equals 0.0012 Å/fs.</p>
+<pre><code>2
+step=12 time=1.5 velocity_units=m/s
+Si 120 0 0
+Si -120 0 0</code></pre>
+<figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-012-velocity-en.png" alt="Two silicon atoms with a velocity XYZ in m/s. The preview reports velocities in Å/fs." width="1360" height="900"></button><figcaption>Choose m/s for the input file and click “Apply and read”. The “Velocities · Å/fs” badge shows the internal unit after conversion. Select “Use velocities for MD” to carry these velocities into the dynamics settings.</figcaption></figure>
 </section>
 
 <section id="model-library-guide">
@@ -794,7 +819,7 @@ For exact physical-time matching, use up to 8,192 indexed frames per trajectory.
 </table></div>
 <p>In stage two, select <strong>Use previous T</strong> and <strong>Hold T</strong>. In stage three, keep the previous starting target, clear <strong>Hold T</strong> and set the end to 300 K. For adjacent NPT stages, choose <strong>Use previous P</strong> and <strong>Hold P</strong> independently or clear them to enter pressure endpoints. Separate equilibration from production when computing averages.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-010-md-plan-en.png" alt="A 48 fs NPT schedule with heating, holding and cooling at 2 GPa" width="640" height="747"></button><figcaption>A 48 fs NPT schedule with heating, holding and cooling at 2 GPa</figcaption></figure>
-<p><strong>Velocities and checkpoints.</strong> Record the seed when generating velocities from temperature. Check units, atom order and frame number before reusing imported velocities. Removing center-of-mass motion subtracts mass-weighted drift without restoring the requested temperature. A new task from the last frame uses only the geometry and velocities that were read. To restore integrator state, use a compatible checkpoint in a supported task.</p>
+<p><strong>Velocities and checkpoints.</strong> Record the seed when generating velocities from temperature. Before reusing velocities, <a href="#attach-velocity-xyz">check units, atom order and frame number</a>. Removing center-of-mass motion subtracts mass-weighted drift without restoring the requested temperature. A new task from the last frame uses only the geometry and velocities that were read. To restore integrator state, use a compatible checkpoint in a supported task.</p>
 <p><strong>Bath controls.</strong> A shorter Langevin τT in fs couples more strongly. Keep it at least one time step long. For MC, set the volume trial amplitude and interval. For a pressure coupling time τP, select SCR under <strong>Sampling</strong> and supply the compressibility. Keep τP at least as long as the time step times the pressure interval. Trial amplitudes and coupling times are specific to each algorithm.</p>
 <p><strong>Try a different step size.</strong> A single 30-step stage at 0.5 fs per step lasts 15 fs. An MC interval of 4 steps gives seven trials at steps 4, 8, 12, 16, 20, 24 and 28. Fewer moves may be accepted. This short example checks scheduling only. It cannot establish equilibration.</p>
 </section>
@@ -913,7 +938,7 @@ For exact physical-time matching, use up to 8,192 indexed frames per trajectory.
 <p><strong>Check unusual intervals.</strong> If internal pressure rises as volume increases, choose <strong>Inspect intervals</strong> to see both endpoints and the pressure change. With both models active, choose <strong>Locate peak pressure gap</strong> to revisit the sample with the largest absolute pressure difference. The scan DAT marks each interval with <code>pressure_rise</code> and records the peak gap. NEP89 can overestimate or underestimate pressure under strong compression. Add samples and compare with a reference calculation before drawing conclusions about stability or phase changes.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/v290-energy-pressure-en.png" alt="Pressure as a function of sampled volume for the same silicon cell" width="1300" height="1240"></button><figcaption>Pressure as a function of sampled volume for the same silicon cell</figcaption></figure>
 <p><strong>Scope.</strong> The NEP89 and MatterSim 1M presets shown here accept 89 elements from H to Bi and Ac to Pu. Expand <strong>Model parameters &amp; elements</strong> for the list. NEP89 is a compact neuroevolution potential. MatterSim 1M supports exploratory bulk and high-pressure calculations. A model can accept every element in a structure and still perform poorly on its bonding, charge state, magnetic order or pressure range. These models use geometry and species. They cannot distinguish electronic states of the same geometry. Check representative points against appropriate reference calculations, particularly for very close contacts, unusual chemistry or phase comparisons. Agreement of two predictions alone cannot establish accuracy.</p>
-<p>These scan presets allow up to 10,000 atoms and 90,000 site evaluations across points and models. Dense periodic neighborhoods can hit a smaller memory limit. Reduce the model count, cell size in atoms or point count as appropriate. Custom scans allow 3–31 points between 10% and 300% of the original volume. The external-pressure field accepts −1000 to 1000 GPa. These input limits do not certify a range of accuracy. See the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">model sources and licenses</a>.</p>
+<p>These scan presets allow up to 10,000 atoms and 90,000 site evaluations across points and models. Dense periodic neighborhoods can hit a smaller memory limit. Reduce the model count, cell size in atoms or point count as appropriate. Custom scans allow 3–31 points between 10% and 300% of the original volume. The external-pressure field accepts −1000 to 1000 GPa. These input limits do not certify a range of accuracy. See the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">model sources and licenses</a>.</p>
 </section>
 
 <section id="potential-checks">
@@ -1057,26 +1082,26 @@ For exact physical-time matching, use up to 8,192 indexed frames per trajectory.
 <tbody>
 <tr>
 <td>First installation</td>
-<td>Download 0.1.1 directly. Choose Setup for bundled Java</td>
+<td>Download 0.1.2 directly. Choose Setup for bundled Java</td>
 </tr>
 <tr>
 <td>Installed 2.11.0</td>
-<td>Back up your data and fully quit. Manually run <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">0.1.0 Setup</a> in the same location first. Then update to 0.1.1</td>
+<td>Fully quit and back up your data. Manually run <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">0.1.0 Setup</a> in the same location first. Then update to 0.1.2</td>
 </tr>
 <tr>
 <td>Portable 2.x</td>
-<td>Keep the original folder and <a href="#portable-262-to-011">move to a new, empty folder</a></td>
+<td>Keep the original folder and <a href="#portable-262-to-012">move to a new, empty folder</a></td>
 </tr>
 <tr>
-<td>Already on 0.1.0</td>
+<td>Already on 0.1.0 or 0.1.1</td>
 <td>Choose <strong>Settings → About → Check for updates</strong>. Review the verified package for your edition before installing</td>
 </tr>
 </tbody>
 </table></div>
 <p><strong>Before switching</strong>　Save edits, finish transfers, close terminals and quit from the tray. Wait for the app and Java backend to exit, then back up your personal data and settings. Keep the same edition.</p>
-<p><strong>After switching</strong>　Start the new copy. Check 0.1.1 and the release identifier in <strong>Settings → About</strong> and confirm your saved settings.</p>
-<p><a href="#workflows-250">Ten workflows</a> · <a href="#updates-240">Check for updates in the app</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/CHANGELOG.md#011--2026-12-29" target="_blank" rel="noopener noreferrer">What changed</a></p>
-<p>Download the Windows package and matching <code>.sha256</code> file from the <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.1" target="_blank" rel="noopener noreferrer">0.1.1 release</a>. A source archive is not an installer.</p>
+<p><strong>After switching</strong>　Start the new copy. Check 0.1.2 and the release identifier in <strong>Settings → About</strong> and confirm your saved settings.</p>
+<p><a href="#workflows-250">Ten workflows</a> · <a href="#updates-240">Check for updates in the app</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/CHANGELOG.md#012--2026-12-31" target="_blank" rel="noopener noreferrer">What changed</a></p>
+<p>Download the Windows package and matching <code>.sha256</code> file from the <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.2" target="_blank" rel="noopener noreferrer">0.1.2 release</a>. A source archive is not an installer.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1087,31 +1112,31 @@ For exact physical-time matching, use up to 8,192 indexed frames per trajectory.
 </thead>
 <tbody>
 <tr>
-<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer">Installer EXE</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
+<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer">Installer EXE</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
 <td>An ordinary Windows account. Includes a private Java 21 runtime.</td>
 <td>Start menu → MatHPC Workbench. Remove it in Windows <strong>Settings → Apps</strong>.</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip" target="_blank" rel="noopener noreferrer">Portable ZIP</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
+<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64.zip" target="_blank" rel="noopener noreferrer">Portable ZIP</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
 <td>A writable folder and Java 11 or later on this PC.</td>
 <td>Extract the complete ZIP. Run <code>MatHPC-Workbench.exe</code>. Keep the folder while it contains settings you need.</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>Verify the download.</strong> Keep the original names and place the package and its <code>.sha256</code> file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with <code>MatHPC-Workbench-0.1.1-Windows-x64.zip</code>. Keep the two spaces between <code>$hash</code> and <code>$file</code>. Continue only if the result is <code>True</code> with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.</p>
-<pre><code class="language-powershell">$file = 'MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe'
+<p><strong>Verify the download.</strong> Keep the original names and place the package and its <code>.sha256</code> file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with <code>MatHPC-Workbench-0.1.2-Windows-x64.zip</code>. Keep the two spaces between <code>$hash</code> and <code>$file</code>. Continue only if the result is <code>True</code> with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.</p>
+<pre><code class="language-powershell">$file = 'MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath &quot;$file.sha256&quot; -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq &quot;$hash  $file&quot;
 </code></pre>
-<p><strong>Offline reading.</strong> Download the <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip" target="_blank" rel="noopener noreferrer">bilingual offline guide</a> separately. Verify the <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a>, extract the entire ZIP and open <code>English.html</code> beside the <code>images</code> folder. The ZIP uses the layout supplied with that release.</p>
+<p><strong>Offline reading.</strong> Download the <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-Guide-0.1.2.zip" target="_blank" rel="noopener noreferrer">bilingual offline guide</a> separately. Verify the <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-Guide-0.1.2.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a>, extract the entire ZIP and open <code>English.html</code> beside the <code>images</code> folder. The ZIP uses the layout supplied with that release.</p>
 </section>
 
-<section id="portable-262-to-011" data-aliases="portable-262-to-010 portable-262-to-281 portable-262-to-282 portable-262-to-290 portable-262-to-2100">
-<h3>Move from portable 2.x to portable 0.1.1</h3>
+<section id="portable-262-to-012" data-aliases="portable-262-to-011 portable-262-to-010 portable-262-to-281 portable-262-to-282 portable-262-to-290 portable-262-to-2100">
+<h3>Move from portable 2.x to portable 0.1.2</h3>
 <p>Keep the two folders separate to avoid mixing program files. Use a manual transfer for this change and keep the original intact for rollback.</p>
 <ol>
-<li><strong>Verify the ZIP.</strong> Download the official 0.1.1 Windows x64 ZIP and its matching <code>.zip.sha256</code> from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns <code>True</code>.</li>
+<li><strong>Verify the ZIP.</strong> Download the official 0.1.2 Windows x64 ZIP and its matching <code>.zip.sha256</code> from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns <code>True</code>.</li>
 <li><strong>Quit and back up.</strong> Save work, finish transfers and close detached windows and terminals. Choose <strong>Quit MatHPC Workbench</strong> from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire original folder intact. Make a separate private backup of your own verified regular files in the old <code>resources/app/runtime/data</code>. Skip missing files and stop at links:
 <ul>
 <li><code>hpc-db.json</code>, <code>known_hosts</code>, <code>profiles.json</code>, <code>settings.json</code>, <code>history.json</code>.</li>
@@ -1120,8 +1145,8 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 </li>
 <li><strong>Extract separately.</strong> With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.</li>
 <li><strong>Copy only your data.</strong> Copy, do not move, the files verified in step 2 from the backup to the new <code>resources/app/runtime/data</code>. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root <code>data</code> folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.</li>
-<li><strong>Check the new copy.</strong> Launch <code>MatHPC-Workbench.exe</code> from the new folder, not an old shortcut. In <strong>Settings → About → Check local runtime</strong>, confirm that the desktop, page and backend report 0.1.1. Compare the release package marker with the commit tagged <code>v0.1.1</code> and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.</li>
-<li><strong>To go back</strong>, save any new work separately. Fully quit 0.1.1, wait for its backend to stop, then run the original executable and check the version and data. Do not copy newer data back over the old files.</li>
+<li><strong>Check the new copy.</strong> Launch <code>MatHPC-Workbench.exe</code> from the new folder, not an old shortcut. In <strong>Settings → About → Check local runtime</strong>, confirm that the desktop, page and backend report 0.1.2. Compare the release package marker with the commit tagged <code>v0.1.2</code> and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.</li>
+<li><strong>To go back</strong>, save any new work separately. Fully quit 0.1.2, wait for its backend to stop, then run the original executable and check the version and data. Do not copy newer data back over the old files.</li>
 </ol>
 </section>
 
@@ -1139,10 +1164,10 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 
 <section id="updates-240">
 <h3>Check for updates in the app</h3>
-<p>For <strong>portable 2.x → 0.1.1</strong>, use the <a href="#portable-262-to-011">manual ZIP procedure</a> instead of step 3.</p>
+<p>For <strong>portable 2.x → 0.1.2</strong>, use the <a href="#portable-262-to-012">manual ZIP procedure</a> instead of step 3.</p>
 <ol>
 <li>Open <strong>Settings → About → Software updates</strong>. Check the installed version and select <strong>Check for updates</strong>. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.</li>
-<li>Starting with 2.5.2, the app displays <strong>Release notes</strong> when a newer version is found. <strong>View release</strong> only opens the official release page. If notes are missing or you see only a version number, see <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/local-update-notes.md#english" target="_blank" rel="noopener noreferrer">Local updates and release notes</a>.</li>
+<li>Starting with 2.5.2, the app displays <strong>Release notes</strong> when a newer version is found. <strong>View release</strong> only opens the official release page. If notes are missing or you see only a version number, see <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/local-update-notes.md#english" target="_blank" rel="noopener noreferrer">Local updates and release notes</a>.</li>
 <li>For a supported in-app upgrade, save edits, finish transfers and close detached windows and terminals. For an in-app update, open <strong>Settings → About → Software updates</strong>. When Workbench has enough official information to verify a package for your installation, <strong>Download and verify automatically</strong> downloads the matching package and checks it before continuing the update. <strong>Select and verify a local package…</strong> is for a matching official package you already downloaded. Workbench still checks its name, format, size and SHA-256 before updating. Earlier versions may label the primary button <strong>Download and install</strong>. This action starts the update workflow; it does not only download a file.</li>
 <li>If Workbench finds only a version tag or cannot retrieve package details, choose <strong>View release</strong> or <strong>View official releases</strong>. The official page lists the release notes and downloads separately. In <strong>Assets</strong>, choose <strong>Windows x64 Setup EXE</strong> for an installed copy or <strong>Windows x64 ZIP</strong> for a portable copy, together with the matching <code>.sha256</code> file. Opening the page does not start an update. If you download manually, check the filename and checksum before using the package. Missing release notes alone do not block a verifiable package.</li>
 <li>Restart when prompted. In <strong>Settings → About → Check local runtime</strong>, compare the desktop, page and backend versions and the program marker. The copied diagnostic summary omits local paths. A local build marker does not prove that a GitHub release is installed.</li>
@@ -1150,7 +1175,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <p><strong>Manual upgrades from older builds, switching editions and removal</strong></p>
 <ol>
 <li>Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.</li>
-<li>For portable copies, use separate folders. See <a href="#portable-262-to-011">portable 2.x → 0.1.1</a> for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.</li>
+<li>For portable copies, use separate folders. See <a href="#portable-262-to-012">portable 2.x → 0.1.2</a> for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.</li>
 <li>The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.</li>
 <li>After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.</li>
 </ol>
@@ -1193,7 +1218,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <ul>
 <li><a href="#new-structure">Build a crystal</a> · <a href="#model-recipes">Cu(111) recipe</a> · <a href="#restart-240">Safe restart</a> · <a href="#modeling-242">Atom numbers, recipe sources and electrolyte counts</a></li>
 </ul>
-<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">Try three offline examples</a> · <a href="#upgrade">Install, update and uninstall</a></p>
+<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">Try three offline examples</a> · <a href="#upgrade">Install, update and uninstall</a></p>
 </section>
 
 <section id="workspace">
@@ -1767,7 +1792,9 @@ Matrix supercells, slabs and termination batches reserve deleted atom IDs for re
 <li>
 <p>Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
 When changing one recognized element to another in <strong>Position &amp; Properties → Element, Type and Label</strong>, choose <strong>Preview atom edits</strong> first. For example, changing C to Au removes the carbon mass without guessing a gold mass. Applying keeps the ID, constraints and any new type or label entered in that edit. It clears the old site type, label, charge and velocity, plus forces and magnetic moments for the whole frame. Editing only coordinates or identifying an unresolved X is not a substitution. For LAMMPS data, supply masses separately if the mass table is incomplete. A partial charge column blocks export.
-In <strong>Rigid selection</strong>, select only primary atoms on a working copy. Deselect replicas and bonds. Define a rotation axis by atom numbers A → B, coordinates P → Q or a positive X, Y or Z axis through P. Preview the affected physical atom IDs, displacement or rotation, any fixed-site warnings, and checks for close contacts before applying. Coordinates are transformed as stored; this does not unwrap a group split across periodic boundaries or change constraints. One undo reverts the whole edit.</p>
+If a substitution leaves an incomplete velocity set, supply a complete set or initialize from temperature before starting dynamics.</p>
+<p>To restore atoms deleted in batches, filter <strong>Atom table</strong> by <strong>Deleted</strong>, check the rows and click <strong>Restore selected atoms</strong>. Check the original row order and LAMMPS image flags before exporting. If an ID is already in use, undo the expansion or reopen an earlier copy. Delete on the canvas only hides atoms. Use the hidden filter to find them.</p>
+<p>In <strong>Rigid selection</strong>, select only primary atoms on a working copy. Deselect replicas and bonds. Define a rotation axis by atom numbers A → B, coordinates P → Q or a positive X, Y or Z axis through P. Preview the affected physical atom IDs, displacement or rotation, any fixed-site warnings, and checks for close contacts before applying. Coordinates are transformed as stored; this does not unwrap a group split across periodic boundaries or change constraints. One undo reverts the whole edit.</p>
 </li>
 <li>
 <p>For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.</p>
@@ -1822,7 +1849,7 @@ Point selection, box selection and clearing the selection are undoable. If you c
 <h3>2.10 Slabs, terminations, vacuum, and matrix supercells</h3>
 <p><strong>Check the direction as well as the total.</strong> Under <strong>Edit → Crystal models → Slabs</strong>, vacuum placement follows the c axis of the cut cell. At a window width of about 520 pixels, the selector still shows the full <strong>Above only (+c)</strong> label. Changing languages preserves the choice without applying the preview. In the side profile, check <strong>Lower vacuum</strong> and <strong>Upper vacuum</strong> separately.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/v256-slab-en.png" alt="Slabs and Above only in a narrow window, with 12 Å entered for a synthetic structure" width="650" height="900"></button><figcaption>Slabs and Above only in a narrow window, with 12 Å entered for a synthetic structure</figcaption></figure>
-<p><strong>Entering 0 Å does not force both margins to zero.</strong> It retains the height of the original plane repeats. One repeat can contain several atomic planes. See <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">three Cu cuts and a hand-checkable one-site cell</a>. To shorten an illustration without changing the model, use vacuum compression under <strong>Display → Cell</strong> instead.</p>
+<p><strong>Entering 0 Å does not force both margins to zero.</strong> It retains the height of the original plane repeats. One repeat can contain several atomic planes. See <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">three Cu cuts and a hand-checkable one-site cell</a>. To shorten an illustration without changing the model, use vacuum compression under <strong>Display → Cell</strong> instead.</p>
 <p><a href="#model-recipes">Worked example: vacuum above Cu(111) and constraints in the middle</a></p>
 <ol>
 <li>Open <strong>Edit → Crystal models → Slabs</strong> on a working copy. In <strong>Cut position</strong>, enter the Miller indices <code>(h k l)</code>. The offset moves a plane along the normal over one repeat of the reduced Miller indices.</li>
@@ -2162,7 +2189,7 @@ To replace a single structure file on this computer (desktop app) or in the remo
 <li>Verify atom IDs, coordinate matches, and units before viewing markers, colors, or signed bond orders.</li>
 <li>Use an RDG or δg CUBE for an isosurface, and a matching sign(λ₂)ρ grid to color it.</li>
 <li>Inspect the scatter plot and export DAT or PNG.</li>
-<li>Check the source file and atom mapping again if you switch frames. See <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/THIRD_PARTY_NOTICES.md#example-data" target="_blank" rel="noopener noreferrer">example data and references</a>.</li>
+<li>Check the source file and atom mapping again if you switch frames. See <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/THIRD_PARTY_NOTICES.md#example-data" target="_blank" rel="noopener noreferrer">example data and references</a>.</li>
 </ol>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/10-multiwfn-en.png" alt="Charges, QTAIM, bond orders and weak interactions, figure 1" width="1170" height="805"></button><figcaption>Charges, QTAIM, bond orders and weak interactions, figure 1</figcaption></figure>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/78-multiwfn-topology-en.png" alt="Charges, QTAIM, bond orders and weak interactions, figure 2" width="1560" height="1000"></button><figcaption>Charges, QTAIM, bond orders and weak interactions, figure 2</figcaption></figure>
@@ -2608,13 +2635,13 @@ Time,Temperature,Pressure
 <p><strong>Check a sample.</strong> Click <strong>Read point</strong> and pick a point near the trace. Move with the arrow keys. For overlapping traces choose a series or enter a data row. Row 1 is the first data row, excluding headers and comments. Gaps still count as rows. Pick a second point in the same run to check a difference or secant slope.</p>
 <p><strong>Select the interval.</strong> Click <strong>Select X range</strong> and drag across the feature. For exact limits open <strong>Reference lines and bands → ＋ Band</strong>, choose X and enter the lower and upper limits. Click <strong>Interval stats</strong> and choose the series. For the synthetic spectrum below, use 0.75–4.05 eV to isolate the first peak.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-band-en.png" alt="The shaded window covers the first peak only. Reselect keeps the band style." width="1397" height="823"></button><figcaption>The shaded window covers the first peak only. Reselect keeps the band style.</figcaption></figure>
-<p><strong>Separate sweeps.</strong> Both endpoints count. Missing values, repeated X, leaving the window and reversals split runs. Start by choosing a continuous run. A turning point normally belongs to the first sweep. Include it in the return sweep only when that point was actually shared. The overall count includes it once.</p>
+<p><strong>Separate sweeps.</strong> Both endpoints count. Missing values, repeated X, leaving the window and reversals split runs. Start by choosing a continuous run. A turning point normally belongs to the first sweep. Include it in the return sweep only when that point was actually shared. The overall count includes it once. To review both sweeps later, export the summary as DAT. Reopen it, choose <strong>Inspect runs</strong> and check whether the return sweep shares the turning point.</p>
 <ol>
-<li><strong>Statistics &amp; trend.</strong> A linear fit needs three or more consecutive points in one run. Check slope units and <strong>View residuals</strong>. <strong>Max |residual|</strong> locates the largest deviations, measured minus fitted. Correlated trajectory samples can make the slope uncertainty look too small.</li>
+<li><strong>Statistics &amp; trend.</strong> A linear fit needs three or more consecutive points in one run. Copy the full X origin in parentheses. With a slope of 2, rounding <code>100000001</code> to <code>100000000</code> raises every predicted Y by 2. Check slope units and <strong>View residuals</strong>. <strong>Max |residual|</strong> locates the largest deviations, measured minus fitted. Correlated trajectory samples can make the slope uncertainty look too small.</li>
 <li><strong>Peak position &amp; FWHM.</strong> Select a peak or valley and a baseline. Leave enough data on both sides. The orange line joins the two half-height crossings. Here the peak is at 2.4 eV and the width is about 1.1333 eV. Interpolated crossings are marked. Enlarge the interval if a crossing is missing.</li>
 </ol>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-peak-en.png" alt="With a zero baseline, the half-height crossings lie at about 1.8334 and 2.9666 eV. Their difference gives the width." width="1050" height="658"></button><figcaption>With a zero baseline, the half-height crossings lie at about 1.8334 and 2.9666 eV. Their difference gives the width.</figcaption></figure>
-<p><strong>Integrate.</strong> Choose zero, fixed Y or the line joining the endpoints. Integration runs from lower to higher X between the first and last measured points. The signed area allows cancellation. Absolute area counts both signs positively. Switch to <strong>Cumulative</strong> to see where the area builds up. Export DAT for numbers or SVG for the current annotation.</p>
+<p><strong>Integrate.</strong> Choose zero, fixed Y or the line joining the endpoints. Integration runs from lower to higher X between the first and last measured points. Compare <strong>Positive</strong> and <strong>Negative</strong> with <strong>Net area</strong>. For example, +5 and −4 give a net area of 1 and an absolute area of 9. Use <strong>Zoom X</strong> to inspect narrow peaks and dips. When the two sides nearly cancel, export DAT to check the values. Switch to <strong>Cumulative</strong> to see where the area builds up. Export DAT for numbers or SVG for the current annotation.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-area-en.png" alt="The same 133 samples give a net area of 4.588322 with a zero baseline. Changing the baseline changes the area." width="1050" height="658"></button><figcaption>The same 133 samples give a net area of 4.588322 with a zero baseline. Changing the baseline changes the area.</figcaption></figure>
 </section>
 
@@ -3025,7 +3052,7 @@ Time,Temperature,Pressure
 <section id="elastic-source">
 <h3>12.1 Verify the tensor before using it</h3>
 <ol>
-<li>Try the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">synthetic elastic example</a>. Open the <code>docs/examples/elastic</code> folder under <strong>Local</strong>, then <code>ELASTIC_TENSOR.in</code>. Alternatively, choose <strong>VASP analysis → Elastic properties</strong> or <strong>Materials analysis → Electrons and elasticity → Calculate → Elastic tensor and directional moduli</strong>.</li>
+<li>Try the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">synthetic elastic example</a>. Open the <code>docs/examples/elastic</code> folder under <strong>Local</strong>, then <code>ELASTIC_TENSOR.in</code>. Alternatively, choose <strong>VASP analysis → Elastic properties</strong> or <strong>Materials analysis → Electrons and elasticity → Calculate → Elastic tensor and directional moduli</strong>.</li>
 <li>Select an OUTCAR run and a complete block, or load or paste six matrix rows. Distinguish the <a href="https://www.vasp.at/wiki/Phonons_from_finite_differences" target="_blank" rel="noopener noreferrer">rigid-ion tensor, ionic correction and total tensor</a>. A correction term alone cannot give the relaxed-ion response. If the last block is incomplete, inspect its message before explicitly selecting an earlier one.</li>
 <li>Confirm GPa or kbar and the printed shear order. The example is in GPa with <strong>XX YY ZZ YZ XZ XY</strong>. Match both rows and columns. The solver uses engineering shear strain. A stiffness matrix and a compliance matrix have different units.</li>
 <li>Read the stability message before interpreting the moduli. Excess asymmetry above 1% of the largest absolute entry, a negative Kelvin eigenvalue or a near-singular response can block the calculation. Recheck units, ordering and convergence. This check applies to three-dimensional bulk material at zero initial stress. Slabs with vacuum, 2D sheets and finite-pressure stability need separate treatment.</li>
@@ -3065,7 +3092,7 @@ Time,Temperature,Pressure
 <p><a href="#xrd-modes">Export a mode as GIF or WebM</a></p>
 <p><strong>Changing files before a thermal calculation.</strong> Once you select or load a file manually, a late folder listing adds choices without replacing yours. To switch from <code>band.yaml</code> to <code>mesh.yaml</code>, load the new file successfully before opening <strong>Thermal &amp; compute</strong>. This separate dialog uses the most recently loaded primary file, then the loaded DOS file, falling back to the initial source. Typing a filename or failing to load it does not switch sources. The direct preview of a built-in result does not offer this shortcut.</p>
 <ol>
-<li>Open the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">sample folder</a> <code>docs/examples/phonons</code> in Local, then open <code>band.yaml</code>. For your own data, choose a <a href="https://phonopy.github.io/phonopy/output-files.html" target="_blank" rel="noopener noreferrer">Phonopy output</a> or the vibration analysis in VASP. Check the q count, branches, units and source cell.</li>
+<li>Open the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">sample folder</a> <code>docs/examples/phonons</code> in Local, then open <code>band.yaml</code>. For your own data, choose a <a href="https://phonopy.github.io/phonopy/output-files.html" target="_blank" rel="noopener noreferrer">Phonopy output</a> or the vibration analysis in VASP. Check the q count, branches, units and source cell.</li>
 <li>Use <code>band.yaml</code> for a path, <code>mesh.yaml</code> for a sampled grid and <code>qpoints.yaml</code> for a list. A vibrational OUTCAR covers Γ of the cell used. Frequency-only data still allow a spectrum and a check for negative frequencies. A clean sampled path cannot rule out instabilities away from that path.</li>
 <li>Pick a point and mode. Check any flagged negative frequencies with the chosen threshold. Inspect the eigenvectors and match the primitive cell, site order and masses. If only frequencies are present, obtain a file containing eigenvectors to enable motion.</li>
 </ol>
@@ -3139,7 +3166,7 @@ Time,Temperature,Pressure
 <section id="cohp-input">
 <h3>14.1 Check sources and identify one periodic contact</h3>
 <ol>
-<li>Open <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">the COHP example</a> from <code>docs/examples/cohp</code>. Select <code>COHPCAR.lobster</code>. In <strong>Materials analysis → Bonds and COHP → Read results</strong>, verify the curve file, <code>ICOHPLIST.lobster</code>, POSCAR and <code>lobsterout</code>. Inspect energy zero, spin channels, projection quality and site order.</li>
+<li>Open <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">the COHP example</a> from <code>docs/examples/cohp</code>. Select <code>COHPCAR.lobster</code>. In <strong>Materials analysis → Bonds and COHP → Read results</strong>, verify the curve file, <code>ICOHPLIST.lobster</code>, POSCAR and <code>lobsterout</code>. Inspect energy zero, spin channels, projection quality and site order.</li>
 <li>A list supplies the reported integrated values. Window integration and spectral comparison require curves. If a companion file cannot be matched, inspect the available data and reselect the matching calculation. Avoid combining results from different structures merely because their labels match.</li>
 <li>Choose <strong>Individual bonds</strong>. Find records <strong>11</strong> and <strong>17</strong>. Both connect N1 and N2 at 1.5 Å. Their translations are (0, 0, 0) and (−1, 0, 0). The latter crosses the cell boundary. Pin one curve, select the other and check the two spin channels. Their listed spin sums at EF are −2.0 eV and −2.6 eV.</li>
 <li>Choose the total bond or an available orbital pair. Read the vertical-axis sign before interpreting <a href="https://digimatchem.github.io/LobsterPy/fundamentals/index.html" target="_blank" rel="noopener noreferrer">bonding and antibonding contributions</a>. In raw COHP, negative values indicate bonding. The −COHP display reverses the plotted sign. A window integral need not equal the reported ICOHP at EF.</li>
@@ -3206,6 +3233,7 @@ Time,Temperature,Pressure
 <p>Selecting the current category again does not close expanded tool details. Switching languages keeps the category, search text and expanded results. Category badges show where the search has matches; keywords in either language still work.</p>
 <ol>
 <li>Choose <strong>Features</strong> between <strong>Transfers</strong> and <strong>Settings</strong> in the sidebar. Search for <code>vacuum</code>, <code>COD</code> or <code>CHE</code>. Expand a title to see its purpose and route. Use the button inside to go there. Searching and expanding a result do not run the tool.</li>
+<li>Try <code>HOMO–LUMO</code> and <code>HOMO/LUMO</code> in Features or <code>Ctrl+K</code>. Both find the same CP2K tool, even with full-width letters. To open a folder on a connected server, search for <strong>Open remote path</strong>.</li>
 <li>If the button opens a picker or a parent page, follow the prerequisites to select a structure, case folder or job. Clear the category or press Esc in the search field to reset an empty search.</li>
 <li>In the structure workbench, hover over a heading or field label for help. Move away to dismiss it, or focus with Tab and dismiss with Esc. Warnings that affect the result, input errors and current status stay visible.</li>
 </ol>
@@ -3315,7 +3343,7 @@ For an unsaved new structure in the main window, including one imported from COD
 <section id="xrd-modes">
 <h3>15.5 Compare powder XRD and export a phonon mode</h3>
 <p><strong>Start with the simulation. A measured trace is optional.</strong> Use a cell in Å with confirmed periodicity in all three directions and 1–2,048 atoms. Set the wavelength to 0.5–3 Å and select at least 1° of 2θ within 0–179°. For example, 127.2°–128.2° is valid. A span of 0.999999° is still rejected and clears the old peaks. If there are too many candidate reflections, use a smaller cell or lower the upper angle.</p>
-<p>You can inspect or export simulated peaks without experimental data. Overlaying or refreshing a measured trace and exporting data keep the current page of the peak table. For a numerical example, see the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">independent Si peak calculation</a>.</p>
+<p>You can inspect or export simulated peaks without experimental data. Overlaying or refreshing a measured trace and exporting data keep the current page of the peak table. For a numerical example, see the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">independent Si peak calculation</a>.</p>
 <ul>
 <li><strong>Powder XRD:</strong> Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose <strong>Analysis → Structure → Powder XRD</strong> and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in strictly increasing or decreasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.</li>
 </ul>
@@ -3367,7 +3395,7 @@ For an unsaved new structure in the main window, including one imported from COD
 
 <section id="review-240">
 <h3>15.10 Resume unfinished work</h3>
-<p>See the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/CHANGELOG.md#source-241-en" target="_blank" rel="noopener noreferrer">2.4.1 change history</a> for the origins of the workflows in sections 15.10 and 15.11.</p>
+<p>See the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/CHANGELOG.md#source-241-en" target="_blank" rel="noopener noreferrer">2.4.1 change history</a> for the origins of the workflows in sections 15.10 and 15.11.</p>
 <p><strong>From search to the tool.</strong> In the main window, press <strong>Ctrl+K</strong>, type <code>XRD</code> and press Enter. Choose a POSCAR, CIF or trajectory with a cell. The workbench reveals <strong>Analysis → Structure → Powder XRD</strong>. Check Å units and periodic boundaries on all three axes before starting a simulation yourself. If you select several files, open the intended structure in the list. For a folder, follow the instructions above the list to find the matching inputs. Buttons in <strong>Features</strong> follow the same route. Cancel the picker, dismiss the hint or open an unrelated file to clear this choice. Searching does not calculate, export or submit anything.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/feature-intent-en.png" alt="Quick access showing Powder XRD in the Local workspace before any file is chosen" width="1170" height="805"></button><figcaption>Quick access showing Powder XRD in the Local workspace before any file is chosen</figcaption></figure>
 <p><strong>Modeling and analysis</strong></p>
@@ -3387,7 +3415,7 @@ For an unsaved new structure in the main window, including one imported from COD
 
 <section id="checks-241">
 <h3>15.11 Check inputs and provenance before continuing</h3>
-<p><strong>Find a file outside the listing.</strong> In <strong>Files</strong>, a truncated folder shows <strong>Partial folder listing</strong>. The filter and sort operate only on the first 20,000 entries read. Enter a literal name fragment (up to 256 characters, no slash) and choose <strong>Search more names</strong>. This reads the current folder again, without recursion. It uses case-insensitive matching and follows the current dotfile setting. The scan checks up to 100,000 entries and returns up to 200 matches. If a limit, timeout or read failure interrupts it, no match is not proof of absence. Narrow the query or use <strong>Go to path</strong> with an absolute path. Search results open separately and do not change bulk selections.</p>
+<p><strong>Find a file outside the listing.</strong> In <strong>Files</strong>, a truncated folder shows <strong>Partial folder listing</strong>. The filter and sort operate only on the first 20,000 entries read. Enter a literal name fragment (up to 256 characters, no slash) and choose <strong>Search more names</strong>. This reads the current folder again, without recursion. It uses case-insensitive matching and follows the current dotfile setting. The scan checks up to 100,000 entries and returns up to 200 matches. If a limit, timeout or read failure interrupts it, no match is not proof of absence. Narrow the query or enter the absolute path in <strong>Open remote path</strong>. Search results open separately and do not change bulk selections.</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/directory-search-en.png" alt="Example: a folder at entry 20,001 appears in the separate search while the loaded list has no match" width="1170" height="805"></button><figcaption>Example: a folder at entry 20,001 appears in the separate search while the loaded list has no match</figcaption></figure>
 <p><strong>Check a log without assuming progress.</strong> In <strong>Local → Text preview</strong>, move between chunks of up to 256 KiB, or jump to the end and refresh the current chunk. Ctrl+F searches just that chunk. A failed refresh leaves the previous text marked as old. In a remote reader, choose <strong>Follow updates</strong> for the latest 64 KiB or <strong>New lines only</strong> to start from your first check. Both are off by default. Click the active button to pause. About every five seconds the reader checks the header and retained tail, not the full file or inode. It stops on a suspected replacement, truncation, an unread gap over 64 KiB or a connection error. Reopen the tail to verify it. A new line is not a scheduler status.</p>
 <p><strong>Check an old job or restart.</strong> If a Slurm job has left the live scheduler, <strong>Jobs → History → Details</strong> can show a unique terminal accounting record for the same user. Review source, state, exit code, signal and available paths. Missing or unresolved output paths are not guessed. History cannot cancel or restart a job. <strong>Restart records</strong> stores the original and new directories, child job, input mapping, settings and checksums in the local app profile by server. Watch the child or, for an uncertain receipt, check the candidate ID against the account, directory and submission time (within two minutes). Confirm the link separately. Missing evidence, including a missing timestamp, prevents linking. Recovery never resubmits.</p>
@@ -3398,7 +3426,7 @@ For an unsaved new structure in the main window, including one imported from COD
 
 <section id="modeling-242">
 <h3>15.12 Number atoms, check a recipe and choose water and salt counts</h3>
-<p>These examples do not require a server. See the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/CHANGELOG.md#source-242-en" target="_blank" rel="noopener noreferrer">2.4.2 change history</a>.</p>
+<p>These examples do not require a server. See the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/CHANGELOG.md#source-242-en" target="_blank" rel="noopener noreferrer">2.4.2 change history</a>.</p>
 <p><strong>Which oxygen is O2?</strong> In the structure workbench, open <strong>Display → Atom → Atom numbers</strong>. The default is <strong>Off</strong>. For a structure ordered <code>O, H, O, H</code>:</p>
 <ul>
 <li><strong>Overall index</strong> gives <code>1, 2, 3, 4</code>.</li>
@@ -3423,8 +3451,8 @@ For an unsaved new structure in the main window, including one imported from COD
 <section id="checks-256">
 <h2>Reference checks and limitations</h2>
 <ul>
-<li><strong>Published data and independent calculations.</strong> <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">Cu and CuO</a> cover eight published Cu spacings and the ideal peak positions and extinctions of a specified CuO cell. For <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">Si</a>, the NIST SRM 640f lattice parameter yields 11 powder lines and 238 signed reflections for each of two origin choices. The certificate lists calculated reference positions, not a measured pattern. These checks do not validate intensities, line widths, phase identification, quantification or refinement. <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">Cu(111), (001) and (110)</a> check ideal cuts, spacings, vacuum placement and a structure round trip, not relaxation, surface energy or vacuum convergence.</li>
-<li><strong>Hand-checkable synthetic fixtures.</strong> In the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">two-atom phonon example</a>, equal x eigenvector components with masses 1 and 4 give normalized squared-displacement weights of 4/5 and 1/5 and a participation ratio of 25/34. This is neither a measured spectrum nor an independent phonon solution. A <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">one-site cube</a> of side 2 Å repeated three times retains 1 Å on each side at zero added vacuum. Splitting 10 Å equally gives 5 Å on each side.</li>
+<li><strong>Published data and independent calculations.</strong> <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">Cu and CuO</a> cover eight published Cu spacings and the ideal peak positions and extinctions of a specified CuO cell. For <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">Si</a>, the NIST SRM 640f lattice parameter yields 11 powder lines and 238 signed reflections for each of two origin choices. The certificate lists calculated reference positions, not a measured pattern. These checks do not validate intensities, line widths, phase identification, quantification or refinement. <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">Cu(111), (001) and (110)</a> check ideal cuts, spacings, vacuum placement and a structure round trip, not relaxation, surface energy or vacuum convergence.</li>
+<li><strong>Hand-checkable synthetic fixtures.</strong> In the <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">two-atom phonon example</a>, equal x eigenvector components with masses 1 and 4 give normalized squared-displacement weights of 4/5 and 1/5 and a participation ratio of 25/34. This is neither a measured spectrum nor an independent phonon solution. A <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">one-site cube</a> of side 2 Å repeated three times retains 1 Å on each side at zero added vacuum. Splitting 10 Å equally gives 5 Å on each side.</li>
 <li><strong>Interface comparisons.</strong> With the same synthetic inputs, adjacent builds showed the English vacuum direction correctly and restored the bond with its selection after Undo. The vacuum test now checks the visible slab panel. The lower label was corrected to <strong>Lower vacuum</strong>. The LOCPOT check distinguishes verified values, missing references and cache reuse. The Undo check distinguishes selection highlighting from the normal bond color. These test corrections do not change vacuum calculations, LOCPOT reads or what Undo restores. 2.5.7 separately keeps keyboard focus in the workbench when the last Undo or Redo disables its button. Synthetic folders, trajectories and loopback services do not establish performance on a live cluster.</li>
 </ul>
 <p><a href="#contents">Back to contents</a> · <a href="#updates-240">Check for updates</a></p>
@@ -3436,7 +3464,7 @@ For an unsaved new structure in the main window, including one imported from COD
 
 <section id="workbench-256">
 <h2>从一份输入到一次核对</h2>
-<p class="guide-nav"><strong>MatHPC Workbench 0.1.1</strong>　从任务图鉴进入常用操作。旧版用户请先看<a href="#upgrade">安装与升级</a>。 · <a href="#plot-measure">测量峰宽</a></p>
+<p class="guide-nav"><strong>MatHPC Workbench 0.1.2</strong>　从任务图鉴进入常用操作。旧版用户请先看<a href="#upgrade">安装与升级</a>。 · <a href="#plot-measure">测量峰宽</a></p>
 <p class="guide-nav"><a href="#upgrade">安装与升级</a> · <a href="#contents">完整目录</a> · <a href="#help">常见故障</a> · <a href="#potential-checks">实测范围与误差</a></p>
 <p class="guide-nav"><a href="#task-atlas">打开任务图鉴</a> · <a href="#energy-290">通用势试算</a> · <a href="#calculation-review-281">核对输出</a></p>
 <p><strong>没有结构也能开始。</strong> 在「概览 → 计算输入」选择 CP2K、VASP 或 LAMMPS，先把控制文件写好。已有计算结果时，直接从第 4 步开始。</p>
@@ -3631,7 +3659,8 @@ For an unsaved new structure in the main window, including one imported from COD
 
 <section id="attach-structure">
 <h4>补结构并试算</h4>
-<p>点「选择结构或轨迹」或「新建结构」，核对当前帧、原子顺序和周期边界。可以在这里或「打开完整生成器」后使用<a href="#energy-290">能量与力计算器</a>，先在<a href="#model-library-guide">势函数中心</a>核验所选模型，再对同一帧做单点比较。计算器只取结构和所选边界，不使用面板里的求解器参数，也不把结果写回控制文件。核对完整预览和自备文件后再导出。若新结构读取失败，请更换或移除，防止误用上一份输入。超过 32 MiB 的文件、需要映射类型或确认单位的轨迹请从结构工作台打开，另开工作台前先保存控制文件。</p>
+<p>点「选择结构或轨迹」或「新建结构」，核对当前帧、原子顺序和周期边界。可以在这里或「打开完整生成器」后使用<a href="#energy-290">能量与力计算器</a>，先在<a href="#model-library-guide">势函数中心</a>核验所选模型，再对同一帧做单点比较。计算器只取结构和所选边界，不使用面板里的求解器参数，也不把结果写回控制文件。核对完整预览和自备文件后再导出。超过 32 MiB 的文件、需要映射类型或确认单位的轨迹请从结构工作台打开，另开工作台前先保存控制文件。</p>
+<p><strong>预览变空时。</strong>读取失败后，保存和导出会暂停。请核对帧号，或点「重新选择」载入修正后的文件，已填参数会保留。若任务允许稍后补结构，点「移除并恢复控制文件」可单独生成控制文件。保存前逐个核对文件标签。</p>
 </section>
 
 <section id="choose-run-outputs">
@@ -3901,8 +3930,9 @@ For an unsaved new structure in the main window, including one imported from COD
 <ol>
 <li>用「计算结果 → 打开输出」打开 CP2K 日志，或在目录里选「CP2K 计算分析」。在「结构关联」中，按速度 XYZ 关联配套文件，不要当成坐标、力或重启数据。确认速度来自同一次运行；不能确定对应段时要显式核对并选段。若有匹配的输入文件，可读取其中的写出设置。使用 CP2K 9.1 或 2026.2 的原始文件时，先关联同段的 <code>.ener</code>，再选择速度 XYZ，核对速度单位。帧头未写单位时请查原始输入。仅当两份文件均未改写时，在「确认同段速度和 .ener 的原始版本」中选择实际版本。配对时会考虑时间和能量的打印精度，速度数值保留原单位。来源不明时保持「未确认」，更换文件或运行段后重新核对。
 如果速度帧在 <code>.ener</code> 中缺少同一步记录，请先核对两种输出的间隔。例如，从第 0 步起每 3 步写速度、每 2 步写能量，第 6 步两者都有记录，第 3 步只能单独查看速度。</li>
+<li>在「数据组」选择 <code>.ener</code> 文件，对照日志核对时间、运行段和 CP2K 版本。即使表中缺行或时间经过舍入，版本冲突仍会阻止配对。要单独查看未配对的速度，将「数据组」切换到速度 XYZ 的文件名。在「绘图项目」选「原子速率」，核对最大速率和均方根速率，再点「导出全部列 DAT」。</li>
 <li>在结果页或联动的算例时间线打开「速度采样间隔核验」，对照 <code>EACH MD</code> 声明和实测步距，并检查原始帧。步号或时间与日志不相容、或段对应不清楚时，不要强行配对。缺失时间不根据相邻帧补值；即使中间有一帧没有时间，明确的时间回退也可开始新段。</li>
-<li>核对所选段的单位证据。某段单位一致时，可独立于其他不同单位的段处理。单位未知时只显示原值，选择单位标签不做数值换算。同段单位冲突、段身份不明，需要另行核查。</li>
+<li>在所选段内核对单位。不同运行段可使用不同单位。若同一段内单位冲突，无法合并绘制速率曲线，可逐帧核对或导出全部列。单位未知时只显示原值，选择单位标签不做数值换算。</li>
 <li>用异常区间的原行定位，并点「导出速度间隔核验 DAT」。举例：计划步距为 5，实际步号为 0、5、10、25、30，则有 1 处间隔异常，疑缺 15 和 20 两个采样点。这不是丢帧证明，不跨段计算，也不推测首尾之外的点。请核对 <code>ADD_LAST</code>、写出设置和文件实际末尾。</li>
 </ol>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-270-cp2k-velocity-zh.png" alt="CP2K 速度采样间隔核验：计划与实测步距、帧数及单位证据" width="283" height="635"></button><figcaption>CP2K 速度采样间隔核验：计划与实测步距、帧数及单位证据</figcaption></figure>
@@ -3944,7 +3974,7 @@ For an unsaved new structure in the main window, including one imported from COD
 <li><strong>LAMMPS 作业进度：</strong> 当前运行段的估时不是调度器的作业状态。达到目标步后停止显示该段估时；后续段在第一条热力学记录之前报错时，会标明本段失败，同时保留历史数据。</li>
 <li><strong>本机运行版本核对：</strong> 在「设置 → 关于」重新核对后，旧的复制请求不能再显示过期回执。排查版本不一致时，请先重新核对再分享回执。</li>
 </ul>
-<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round6-reference.md" target="_blank" rel="noopener noreferrer">验证案例与适用边界</a>区分了独立复算的硅衍射线位置和合成夹具。两者均不代表实测强度或真实超算回归。</p>
+<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round6-reference.md" target="_blank" rel="noopener noreferrer">验证案例与适用边界</a>区分了独立复算的硅衍射线位置和合成夹具。两者均不代表实测强度或真实超算回归。</p>
 </section>
 
 <section id="changes-257">
@@ -4050,8 +4080,31 @@ For an unsaved new structure in the main window, including one imported from COD
 </tr>
 </tbody>
 </table></div>
+<p>若分子动力学所需的速度另存为 XYZ，先<a href="#attach-velocity-xyz">为所选帧配对速度</a>，再按需扩胞。</p>
 <p><strong>想放大晶胞？</strong>选好结构后点「超胞」。试填 2 × 2 × 1，共复制出 4 个晶胞。每次调整都相对原结构计算，只有所有输入都已确认周期性的轴才能扩展。应用前核对模型上限和每份结构 10,000 个原子的限制。速度与固定标记随原子复制。若提示清除手动约束和草稿，先记录设置，再按新原子编号重建约束。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-supercell-zh.png" alt="两原子示例沿 a 和 b 各重复两次，得到 8 个原子。原文件保持不变。" width="480" height="321"></button><figcaption>两原子示例沿 a 和 b 各重复两次，得到 8 个原子。原文件保持不变。</figcaption></figure>
+</section>
+
+<section id="attach-velocity-xyz">
+<h3>为结构配对速度 XYZ</h3>
+<ol>
+<li>在<a href="#energy-290">通用势计算工作台</a>选择一个坐标文件，选好目标帧。若结构已有速度，无需再配文件。否则展开「结构与速度」，点「配对速度 XYZ」。</li>
+<li>按来源选择「速度 XYZ 单位」。普通速度 XYZ 中，元素后的三个数依次为速度分量。扩展 XYZ 要核对所选帧的 <code>Properties</code> 是否含 <code>velocity:R:3</code>，并检查单位声明，例如 <code>velocity_units="Angstrom/fs"</code>。只有坐标或力的文件不能提供速度。</li>
+<li>核对原子数、元素顺序和 ID。若仅一份文件有 ID，须按行从 1 连续编号。对照两份文件的帧头，确认步号和时间只匹配一帧。若两份都是单帧且均未标注步号和时间，请自行确认对应关系。点「应用并读取」。</li>
+<li>配对失败时，检查原始帧头和标题。步号须为整数，<code>5.75</code> 不能当成第 5 步。还要核对 LAMMPS 单位制，<code>real</code> 用 Å/fs，<code>metal</code> 用 Å/ps。遇到冲突，请核实来源，修正文件后重新读取。若只需结构，勾选「仅使用坐标」，再点「应用并读取」。</li>
+<li>进入<a href="#potential-md-guide">分子动力学</a>，核对速度后选「沿用结构速度」。若要重新初始化，选「按温度生成」。</li>
+</ol>
+<p><strong>用两个原子试一遍。</strong>把下面两段分别保存为本地纯文本文件。先选 <code>synthetic-si.xyz</code> 作为结构。</p>
+<pre><code>2
+step=12 time=1.5
+Si 1.000 1.000 1.000
+Si 3.000 3.000 3.000</code></pre>
+<p>再配对 <code>synthetic-si-velocity.xyz</code>，选择 <code>m/s</code>。两个硅原子沿 X 轴反向运动，速率均为 120 m/s，换算后为 0.0012 Å/fs。</p>
+<pre><code>2
+step=12 time=1.5 velocity_units=m/s
+Si 120 0 0
+Si -120 0 0</code></pre>
+<figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-012-velocity-zh.png" alt="两个硅原子配对了单位为 m/s 的速度 XYZ，预览中的速度单位为 Å/fs。" width="1360" height="900"></button><figcaption>输入文件的「速度 XYZ 单位」选 m/s，点「应用并读取」。「已读速度 · Å/fs」显示换算后的内部单位。点「沿用速度做 MD」，即可带着这组初速度进入动力学设置。</figcaption></figure>
 </section>
 
 <section id="model-library-guide">
@@ -4170,7 +4223,7 @@ For an unsaved new structure in the main window, including one imported from COD
 </table></div>
 <p>第二段勾选「接上段末温」和「保持温度」。第三段接上段末温，取消「保持温度」，将终点改为 300 K。相邻 NPT 段可分别选择「接上段末压」「保持压力」，也可取消勾选，自填起止压力。做统计时分开热化段与采样段。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-010-md-plan-zh.png" alt="三段 NPT 计划，共 48 fs，在 2 GPa 下升温、保温和冷却" width="640" height="747"></button><figcaption>三段 NPT 计划，共 48 fs，在 2 GPa 下升温、保温和冷却</figcaption></figure>
-<p><strong>初速度和断点。</strong> 按温度生成时记录随机种子。沿用结构速度前核对单位、原子顺序和帧号。「移除质心平动」按质量扣除整体漂移，不自动调回指定温度。用末帧新建任务只会带入读取到的结构与速度。要恢复积分状态，请在支持的任务中使用匹配的断点。</p>
+<p><strong>初速度和断点。</strong> 按温度生成时记录随机种子。沿用结构速度前<a href="#attach-velocity-xyz">核对单位、原子顺序和帧号</a>。「移除质心平动」按质量扣除整体漂移，不自动调回指定温度。用末帧新建任务只会带入读取到的结构与速度。要恢复积分状态，请在支持的任务中使用匹配的断点。</p>
 <p><strong>温浴与压浴。</strong> Langevin 温浴的 τT 以 fs 计，越短耦合越强，不能小于一步。MC 设置体积试探幅度和间隔。需要压浴时间 τP 时，在「系综采样」选 SCR，设置压缩率，确保 τP 不小于步长乘以调压间隔。不同算法的试探幅度和耦合时间不能互换。</p>
 <p><strong>换一个步长练习。</strong> 单段 30 步、每步 0.5 fs，共 15 fs。MC 每 4 步尝试一次，试探落在第 4、8、12、16、20、24、28 步，共 7 次。接受次数可能更少。这只是用来核对时间和试探次数的短例，不能据此判断平衡。</p>
 </section>
@@ -4289,7 +4342,7 @@ For an unsaved new structure in the main window, including one imported from COD
 <p><strong>核对异常区间。</strong> 如果体积增大时内压也升高，选择「检查区间」即可查看两个端点和压强变化。双模型扫描还可用「定位最大压差」跳到两者内压绝对差最大的采样点。扫描 DAT 用 <code>pressure_rise</code> 标出相关区间，并记录最大压差。强压缩下 NEP89 可能高估或低估内压，请在相关区间加密采样，用参考计算复核。仅凭曲线无法判断结构是否失稳或发生相变。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/v290-energy-pressure-zh.png" alt="同一硅晶胞缩放到不同体积时的两条内压曲线" width="1300" height="1240"></button><figcaption>同一硅晶胞缩放到不同体积时的两条内压曲线</figcaption></figure>
 <p><strong>适用范围。</strong> 本节的 NEP89 和 MatterSim 1M 接受 H 至 Bi、Ac 至 Pu 共 89 种元素。展开「模型参数与元素范围」可看完整列表。NEP89 是轻量的神经演化势，MatterSim 1M 可用于体相和高压初筛。即使所有元素都受支持，模型在特定成键环境、电荷态、磁序或压力范围下仍可能偏差较大。模型只读取几何结构和元素，无法区分同一几何构型的不同电子态。近距离接触、特殊化学环境和物相比选尤其需要用可靠的参考计算抽查。两套模型给出一致结果也不能证明预测准确。</p>
-<p>这些扫描预设中，单个结构最多 10,000 个原子，原子数、点数与模型数的乘积最多 90,000。致密周期结构可能先触及邻居计算的内存限制，可减少模型、原子数或采样点。自定义扫描在原体积的 10% 至 300% 内取 3 至 31 点，外压框可填 −1000 至 1000 GPa。可输入的范围不代表模型精度得到验证的范围。详见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">模型来源和许可</a>。</p>
+<p>这些扫描预设中，单个结构最多 10,000 个原子，原子数、点数与模型数的乘积最多 90,000。致密周期结构可能先触及邻居计算的内存限制，可减少模型、原子数或采样点。自定义扫描在原体积的 10% 至 300% 内取 3 至 31 点，外压框可填 −1000 至 1000 GPa。可输入的范围不代表模型精度得到验证的范围。详见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">模型来源和许可</a>。</p>
 </section>
 
 <section id="potential-checks">
@@ -4433,26 +4486,26 @@ For an unsaved new structure in the main window, including one imported from COD
 <tbody>
 <tr>
 <td>第一次安装</td>
-<td>直接下载 0.1.1。需要随附 Java 时选安装版</td>
+<td>直接下载 0.1.2。需要随附 Java 时选安装版</td>
 </tr>
 <tr>
 <td>2.11.0 安装版</td>
-<td>备份并完全退出，先手动运行 <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">0.1.0 Setup</a>，沿用原安装目录，再更新到 0.1.1</td>
+<td>完全退出并备份后，先手动运行 <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">0.1.0 Setup</a>，沿用原安装目录，再更新到 0.1.2</td>
 </tr>
 <tr>
 <td>2.x 便携版</td>
-<td>保留原目录，按<a href="#portable-262-to-011">便携版迁移步骤</a>解压到新空目录</td>
+<td>保留原目录，按<a href="#portable-262-to-012">便携版迁移步骤</a>解压到新空目录</td>
 </tr>
 <tr>
-<td>已在使用 0.1.0</td>
-<td>在「设置 → 关于 → 检查更新」查看 0.1.1，确认安装类型和校验结果后再安装</td>
+<td>已在使用 0.1.0 或 0.1.1</td>
+<td>在「设置 → 关于 → 检查更新」查看 0.1.2，确认安装类型和校验结果后再安装</td>
 </tr>
 </tbody>
 </table></div>
 <p><strong>切换前</strong>　保存编辑，等待文件传输结束，关闭终端，从系统托盘选择「完全退出」。等桌面程序和 Java 后端都退出，再备份个人数据和配置。保持原安装类型。</p>
-<p><strong>切换后</strong>　从新版本的入口启动，在「设置 → 关于」核对 0.1.1 和发行标记，确认已保存的配置可用。</p>
-<p><a href="#workflows-250">十项操作速查</a> · <a href="#updates-240">在软件中检查更新</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/CHANGELOG.md#011--2026-12-29" target="_blank" rel="noopener noreferrer">版本变更</a></p>
-<p>请从 <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.1" target="_blank" rel="noopener noreferrer">0.1.1 发布页</a> 下载 Windows 程序包和对应的 <code>.sha256</code> 文件。不要把 Source code 当作安装包。</p>
+<p><strong>切换后</strong>　从新版本的入口启动，在「设置 → 关于」核对 0.1.2 和发行标记，确认已保存的配置可用。</p>
+<p><a href="#workflows-250">十项操作速查</a> · <a href="#updates-240">在软件中检查更新</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/CHANGELOG.md#012--2026-12-31" target="_blank" rel="noopener noreferrer">版本变更</a></p>
+<p>请从 <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.2" target="_blank" rel="noopener noreferrer">0.1.2 发布页</a> 下载 Windows 程序包和对应的 <code>.sha256</code> 文件。不要把 Source code 当作安装包。</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -4463,31 +4516,31 @@ For an unsaved new structure in the main window, including one imported from COD
 </thead>
 <tbody>
 <tr>
-<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer">安装版 EXE</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
+<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe" target="_blank" rel="noopener noreferrer">安装版 EXE</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
 <td>普通 Windows 账户即可。自带独立的 Java 21。</td>
 <td>从开始菜单打开 MatHPC Workbench。在 Windows「设置 → 应用」中卸载。</td>
 </tr>
 <tr>
-<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip" target="_blank" rel="noopener noreferrer">便携版 ZIP</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-0.1.1-Windows-x64.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
+<td><a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64.zip" target="_blank" rel="noopener noreferrer">便携版 ZIP</a> · <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-0.1.2-Windows-x64.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a></td>
 <td>本机安装 Java 11 或更高版本，解压目录可写。</td>
 <td>完整解压，运行 <code>MatHPC-Workbench.exe</code>。移除前先保存仍需使用的配置。</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>核对下载文件。</strong> 程序包和同名 <code>.sha256</code> 文件都保留原名，放在同一个目录。在该目录打开 PowerShell。校验便携版时，把第一行的文件名换成 <code>MatHPC-Workbench-0.1.1-Windows-x64.zip</code>。保留 <code>$hash</code> 和 <code>$file</code> 之间的两个空格。只有返回 <code>True</code> 且没有报错才继续。这一步核对文件名和 SHA-256，不能证明发布者身份。安装程序没有 Authenticode 数字签名。</p>
-<pre><code class="language-powershell">$file = 'MatHPC-Workbench-0.1.1-Windows-x64-Setup.exe'
+<p><strong>核对下载文件。</strong> 程序包和同名 <code>.sha256</code> 文件都保留原名，放在同一个目录。在该目录打开 PowerShell。校验便携版时，把第一行的文件名换成 <code>MatHPC-Workbench-0.1.2-Windows-x64.zip</code>。保留 <code>$hash</code> 和 <code>$file</code> 之间的两个空格。只有返回 <code>True</code> 且没有报错才继续。这一步核对文件名和 SHA-256，不能证明发布者身份。安装程序没有 Authenticode 数字签名。</p>
+<pre><code class="language-powershell">$file = 'MatHPC-Workbench-0.1.2-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath &quot;$file.sha256&quot; -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq &quot;$hash  $file&quot;
 </code></pre>
-<p><strong>离线阅读。</strong> 下载<a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip" target="_blank" rel="noopener noreferrer">双语离线图鉴 ZIP</a>，核对 <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.1/MatHPC-Workbench-Guide-0.1.1.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a> 后完整解压，打开 <code>中文手册.html</code>。保留同级 <code>images</code> 目录。手册单独下载，页面采用对应发行版的排版。</p>
+<p><strong>离线阅读。</strong> 下载<a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-Guide-0.1.2.zip" target="_blank" rel="noopener noreferrer">双语离线图鉴 ZIP</a>，核对 <a href="https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.2/MatHPC-Workbench-Guide-0.1.2.zip.sha256" target="_blank" rel="noopener noreferrer">SHA-256</a> 后完整解压，打开 <code>中文手册.html</code>。保留同级 <code>images</code> 目录。手册单独下载，页面采用对应发行版的排版。</p>
 </section>
 
-<section id="portable-262-to-011" data-aliases="portable-262-to-010 portable-262-to-281 portable-262-to-282 portable-262-to-290 portable-262-to-2100">
-<h3>从 2.x 便携版迁移到 0.1.1</h3>
+<section id="portable-262-to-012" data-aliases="portable-262-to-011 portable-262-to-010 portable-262-to-281 portable-262-to-282 portable-262-to-290 portable-262-to-2100">
+<h3>从 2.x 便携版迁移到 0.1.2</h3>
 <p>请将新旧目录分开，避免混用不同版本的程序文件。此次使用手动迁移，保留原目录以便回退。</p>
 <ol>
-<li><strong>校验 ZIP。</strong> 从上表下载官方 0.1.1 Windows x64 便携版 ZIP 和同名 <code>.zip.sha256</code>，保留原文件名。按上方命令校验，第一行填 ZIP 文件名。只有返回 <code>True</code> 才继续。</li>
+<li><strong>校验 ZIP。</strong> 从上表下载官方 0.1.2 Windows x64 便携版 ZIP 和同名 <code>.zip.sha256</code>，保留原文件名。按上方命令校验，第一行填 ZIP 文件名。只有返回 <code>True</code> 才继续。</li>
 <li><strong>完全退出并备份。</strong> 保存工作，等传输结束，关闭独立窗口和终端。从系统托盘选择「完全退出」。仅关闭窗口可能会让程序留在后台。等桌面程序及其 Java 后端都退出，保留整个 原目录。在私密位置备份旧版 <code>resources/app/runtime/data</code> 下已核实属于自己的普通文件，缺少的跳过，遇到链接请停止：
 <ul>
 <li><code>hpc-db.json</code>、<code>known_hosts</code>、<code>profiles.json</code>、<code>settings.json</code>、<code>history.json</code>。</li>
@@ -4496,8 +4549,8 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 </li>
 <li><strong>单独解压。</strong> 确认本机有 Java 11 或更高版本。在旧目录之外新建可写的本机空目录，完整解压 ZIP。先不要启动任一版本，也不要覆盖旧目录或替换单个程序文件。</li>
 <li><strong>只复制自己的数据。</strong> 将第 2 步核实的文件从备份复制到新版 <code>resources/app/runtime/data</code>，不要剪切。目标必须为空，已有数据、遇到链接或无法确认时请停止。启动前核对各文件的 SHA-256 与备份一致。不要复制根目录下的 <code>data</code>、程序文件或 Windows 用户配置目录。此步骤不迁移外部资料，也不保证凭据可用或恢复全部桌面偏好。</li>
-<li><strong>复核新版。</strong> 从新目录启动 <code>MatHPC-Workbench.exe</code>，不用旧快捷方式。点「设置 → 关于 → 核对本机运行版本」，确认桌面程序、页面和后端均为 0.1.1，核对「发行包标记」与 <code>v0.1.1</code> 标签对应的提交一致，再查看保存过的模板等熟悉的记录。如有不符，先停下，核实启动的是哪个目录下的程序。</li>
-<li><strong>需要回退时</strong>，先单独保存新增工作。完全退出 0.1.1，等其后端停止，再从保留的 原目录启动并核对版本和数据。不要将新版数据写回覆盖旧版文件。</li>
+<li><strong>复核新版。</strong> 从新目录启动 <code>MatHPC-Workbench.exe</code>，不用旧快捷方式。点「设置 → 关于 → 核对本机运行版本」，确认桌面程序、页面和后端均为 0.1.2，核对「发行包标记」与 <code>v0.1.2</code> 标签对应的提交一致，再查看保存过的模板等熟悉的记录。如有不符，先停下，核实启动的是哪个目录下的程序。</li>
+<li><strong>需要回退时</strong>，先单独保存新增工作。完全退出 0.1.2，等其后端停止，再从保留的原目录启动并核对版本和数据。不要将新版数据写回覆盖旧版文件。</li>
 </ol>
 </section>
 
@@ -4515,10 +4568,10 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 
 <section id="updates-240">
 <h3>在软件中检查更新</h3>
-<p><strong>2.x 便携版升级到 0.1.1</strong> 时，请按<a href="#portable-262-to-011">手动迁移步骤</a>操作，不要执行下面的第 3 步。</p>
+<p><strong>2.x 便携版升级到 0.1.2</strong> 时，请按<a href="#portable-262-to-012">手动迁移步骤</a>操作，不要执行下面的第 3 步。</p>
 <ol>
 <li>打开「设置 → 关于 → 软件更新」，确认当前版本，点「检查更新」。也可启用启动时检查 GitHub 正式版（每天最多一次）。检查不会下载或安装程序包。</li>
-<li>从 2.5.2 起，发现新版后会显示「更新内容」。「查看发布页」只打开官方页面。没有说明或只有版本号时，见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/local-update-notes.md" target="_blank" rel="noopener noreferrer">本地更新与发布说明</a>。</li>
+<li>从 2.5.2 起，发现新版后会显示「更新内容」。「查看发布页」只打开官方页面。没有说明或只有版本号时，见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/local-update-notes.md" target="_blank" rel="noopener noreferrer">本地更新与发布说明</a>。</li>
 <li>对受支持的软件内升级，先保存编辑，等传输结束，关闭独立窗口和终端。在「设置 → 关于 → 软件更新」检查更新。软件取得足以校验当前安装类型的官方附件信息后，可点「下载并自动核验」；程序先下载、核验，核验通过才继续更新。若已下载匹配的官方包，可用「选择本地包并核验…」。文件名、格式、大小和 SHA-256 仍须通过检查。旧版主按钮可能叫「下载并安装」。这一步会开始更新流程，不只是保存下载文件。</li>
 <li>如果只找到版本标签，或未取得可校验的附件信息，请点「查看发布页」或「查看官方发布列表」。发布页的说明和下载附件分开列出。「Assets」里，安装版选 <strong>Windows x64 Setup EXE</strong>，便携版选 <strong>Windows x64 ZIP</strong>，并下载对应的同名 <code>.sha256</code> 文件。打开页面不会开始更新。手动下载后先核对文件名和摘要。仅缺少更新说明，不影响符合条件的程序包。</li>
 <li>按提示重启后，在「设置 → 关于 → 核对本机运行版本」对照桌面程序、页面、后端和程序标记。复制的诊断摘要不含本机路径。本地构建标记不能证明安装的是 GitHub 正式包。</li>
@@ -4526,7 +4579,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <p><strong>从旧版手动升级、换用另一种版本与卸载</strong></p>
 <ol>
 <li>保存正在编辑的内容，等传输结束，再从系统托盘选择「完全退出」。仅关闭窗口可能仍在后台运行。安装版升级时，运行新版安装器，沿用已登记的安装目录。若提示文件占用，退出后重试。</li>
-<li>便携版请将新旧程序分开存放。有关数据核对及回退，见<a href="#portable-262-to-011">从 2.x 便携版迁移到 0.1.1</a>。请勿把个人数据放在公共目录或转发的压缩包中。</li>
+<li>便携版请将新旧程序分开存放。有关数据核对及回退，见<a href="#portable-262-to-012">从 2.x 便携版迁移到 0.1.2</a>。请勿把个人数据放在公共目录或转发的压缩包中。</li>
 <li>两个版本默认各用自己的运行目录。运行安装器不会自动导入便携版的服务器。卸载安装版会保留连接数据，重装到原目录可以继续使用。以后若要清理，请先核对其中的内容。卸载不会改变远程作业或文件。</li>
 <li>首次读取时部分旧索引会重建。按提示复核 LAMMPS 列映射及轨迹关联。手动修改文件后，如大小和修改时间均未变化，请主动刷新。</li>
 </ol>
@@ -4569,7 +4622,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <ul>
 <li><a href="#new-structure">新建晶体</a> · <a href="#model-recipes">Cu(111) 建模配方</a> · <a href="#restart-240">安全续算</a> · <a href="#modeling-242">原子序号、配方来源与水盐反算</a></li>
 </ul>
-<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">先试三个离线算例</a> · <a href="#upgrade">首次安装、升级与卸载</a></p>
+<p><a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">先试三个离线算例</a> · <a href="#upgrade">首次安装、升级与卸载</a></p>
 </section>
 
 <section id="workspace">
@@ -5136,7 +5189,9 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <li>
 <p>点击「复制当前帧」后选择原子和笛卡尔或分数坐标，录入 X/Y/Z 或 a/b/c，预览并应用。
 在「位置与属性 → 元素、类型与标签」把一种已识别元素换成另一种时，先点「预览原子修改」。例如 C → Au 不会沿用碳的质量，也不会自动填入金的质量。应用后保留 ID 和约束，清除该位点的旧类型、标签、电荷和速度，以及全帧的力和磁矩。同次填入的新类型和标签会保留。只改坐标或给未识别的 X 指定元素不算替位。导出 LAMMPS data 时，缺少完整质量表须另设质量，部分原子缺电荷时不能直接导出。
-「选区刚体」只移动工作副本中的主原子，先取消镜像或键的选择。可用原子总序号 A → B、坐标 P → Q 或过 P 的正向 X／Y／Z 轴定义转轴。应用前核对受影响原子、平移或旋转、固定标记及近接检查。按结构中存储的坐标变换，不自动将分布在周期边界两侧的组展开，也不解除约束。整次编辑可以一步撤销。</p>
+若替位后速度不全，开始动力学前请补齐整套速度，或改用温度初始化。</p>
+<p>分批删除后，在「原子表」筛选「已删除」，勾选需要的行，点「还原选中原子」。导出前核对原有行序和 LAMMPS 镜像标记。若提示 ID 已占用，先撤销扩胞或打开更早的副本。在画布上按 Delete 只会隐藏原子，可用「已隐藏」筛选找回。</p>
+<p>「选区刚体」只移动工作副本中的主原子，先取消镜像或键的选择。可用原子总序号 A → B、坐标 P → Q 或过 P 的正向 X／Y／Z 轴定义转轴。应用前核对受影响原子、平移或旋转、固定标记及近接检查。按结构中存储的坐标变换，不自动将分布在周期边界两侧的组展开，也不解除约束。整次编辑可以一步撤销。</p>
 </li>
 <li>
 <p>没有晶胞的 XYZ 可添加三行晶格矢量并确认，再用分数坐标或周期工具。</p>
@@ -5188,7 +5243,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <h3>2.10 晶面切割、终止层、真空和矩阵超胞</h3>
 <p><strong>核对方向，而不只看总厚度。</strong> 在「编辑 → 晶体建模 → 晶面建模」中，真空层位置以切割后晶胞的 c 轴为准。宽度约 520 像素时，英文选项仍显示完整的 <code>Above only (+c)</code>。切换语言不会修改位置或应用预览。预览后在侧视剖面对照「下方真空」和「上方真空」（<code>Lower vacuum</code>、<code>Upper vacuum</code>）。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/v256-slab-zh.png" alt="窄窗口中的晶面建模入口与仅上方真空选项（合成结构，12 Å 为示例输入）" width="650" height="900"></button><figcaption>窄窗口中的晶面建模入口与仅上方真空选项（合成结构，12 Å 为示例输入）</figcaption></figure>
-<p><strong>输入 0 Å 不等于两侧间隙为零。</strong> 此时保留原晶面周期的总高度。重复层数按晶面周期计，一个周期可含多个原子面。用<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">Cu 三种晶向与单点手算示例</a>核对几何；若只想让图片更紧凑，请用「显示 → 晶胞」下的真空压缩，不要修改模型。</p>
+<p><strong>输入 0 Å 不等于两侧间隙为零。</strong> 此时保留原晶面周期的总高度。重复层数按晶面周期计，一个周期可含多个原子面。用<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">Cu 三种晶向与单点手算示例</a>核对几何；若只想让图片更紧凑，请用「显示 → 晶胞」下的真空压缩，不要修改模型。</p>
 <p><a href="#model-recipes">建模配方实例：Cu(111) 置底与中间固定</a></p>
 <ol>
 <li>在结构工作副本中打开「编辑 → 晶体建模 → 晶面建模」。在「切割位置」输入米勒指数 <code>(h k l)</code>。偏移是沿最简米勒指数对应的晶面法向移动的周期比例。</li>
@@ -5520,7 +5575,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <li>导入与该帧对应的 CHG/PQR 电荷、QTAIM 临界点、键路径或键级文件。</li>
 <li>先核对原子编号、坐标匹配和单位，再查看标记、着色或有符号键级。</li>
 <li>用 RDG 或 δg CUBE 建等值面，选同网格 sign(λ₂)ρ CUBE 着色；可看散点并导出 DAT 或 PNG。</li>
-<li>切换帧后，重新核对源文件与原子映射。参见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/THIRD_PARTY_NOTICES.md#example-data" target="_blank" rel="noopener noreferrer">示例来源与引用</a>。</li>
+<li>切换帧后，重新核对源文件与原子映射。参见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/THIRD_PARTY_NOTICES.md#example-data" target="_blank" rel="noopener noreferrer">示例来源与引用</a>。</li>
 </ol>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/10-multiwfn.png" alt="电荷、QTAIM、键级和弱相互作用，界面 1" width="1170" height="805"></button><figcaption>电荷、QTAIM、键级和弱相互作用，界面 1</figcaption></figure>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/78-multiwfn-topology.png" alt="电荷、QTAIM、键级和弱相互作用，界面 2" width="1560" height="1000"></button><figcaption>电荷、QTAIM、键级和弱相互作用，界面 2</figcaption></figure>
@@ -5946,13 +6001,13 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <p><strong>先读一个点。</strong>点「读点」，在曲线附近单击，再用左右键沿原始数据行移动。曲线重叠时，指定曲线或输入数据行号。第 1 行指首行数据，表头和注释不计，缺测行仍占行号。在同一连续段选第二个点，可核对两点差值和割线斜率。</p>
 <p><strong>框出感兴趣的范围。</strong>点「拖选区间」后横向拖过目标峰。需要精确范围时，打开「参考线与区间 → ＋ 区间底色」，选择 X 轴，输入上下限。点「区间统计」选择要分析的曲线。下面用合成谱线做示范，0.75–4.05 eV 正好框住第一个峰。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-band-zh.png" alt="底色只覆盖第一个峰。点「重选」可以改变区间并保留配色。" width="1397" height="823"></button><figcaption>底色只覆盖第一个峰。点「重选」可以改变区间并保留配色。</figcaption></figure>
-<p><strong>把往返扫描分开。</strong>区间两端都计入。缺测、重复 X、离开区间或折返会分段。先选一段连续数据。折返点默认归前一段，只有确认回扫共用该点时才勾选计入。汇总仍只计一次。</p>
+<p><strong>把往返扫描分开。</strong>区间两端都计入。缺测、重复 X、离开区间或折返会分段。先选一段连续数据。折返点默认归前一段，只有确认回扫共用该点时才勾选计入。汇总仍只计一次。若要保留往返两段，将汇总导出为 DAT。重新打开后点「逐段查看」，核对回扫段是否共用折返点。</p>
 <ol>
-<li><strong>统计与趋势。</strong>一段至少有 3 个连续点才做线性拟合。先核对斜率单位，再点「查看残差」。残差等于实测值减拟合值，点「最大 |残差|」定位偏差最大的样本。轨迹采样点若相关，斜率标准误可能偏小。</li>
+<li><strong>统计与趋势。</strong>一段至少有 3 个连续点才做线性拟合。代入拟合式时，照抄括号里的 X 原点。例如斜率为 2 时，把 <code>100000001</code> 舍入到 <code>100000000</code> 会让每个 Y 预测值都偏高 2。核对斜率单位，再点「查看残差」。残差等于实测值减拟合值，点「最大 |残差|」定位偏差最大的样本。轨迹采样点若相关，斜率标准误可能偏小。</li>
 <li><strong>峰位与半高宽。</strong>选择峰或谷，再选基线。区间两侧都要留足数据。图中橙线连接两个半高交点，示例峰位为 2.4 eV，半高宽约 1.1333 eV。交点由线性插值得到时，界面会标明。缺少一侧交点时先扩大区间。</li>
 </ol>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-peak-zh.png" alt="以零线为基线，左右半高交点约为 1.8334 和 2.9666 eV。两者之差就是半高宽。" width="1050" height="658"></button><figcaption>以零线为基线，左右半高交点约为 1.8334 和 2.9666 eV。两者之差就是半高宽。</figcaption></figure>
-<p><strong>区间积分。</strong>选择零线、固定值或首末点连线作基线。按 X 递增方向从首个实测点积到最后一个实测点。净面积允许正负抵消，绝对面积把两侧贡献都算作正值。切到「累计曲线」查看面积集中在哪一段。数值可导出 DAT，带标注的图可保存 SVG。</p>
+<p><strong>区间积分。</strong>选择零线、固定值或首末点连线作基线。按 X 递增方向从首个实测点积到最后一个实测点。对照「正面积」「负面积」和「净面积」。例如正面积为 5、负面积为 −4，净面积是 1，绝对面积是 9。用「放大 X」查看窄峰和窄谷。两侧接近抵消时，导出 DAT 核对数值。切到「累计曲线」查看面积集中在哪一段。数值可导出 DAT，带标注的图可保存 SVG。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/manual-011-area-zh.png" alt="同一组 133 个采样点，以零线为基线时净面积为 4.588322。改变基线后，面积也会改变。" width="1050" height="658"></button><figcaption>同一组 133 个采样点，以零线为基线时净面积为 4.588322。改变基线后，面积也会改变。</figcaption></figure>
 </section>
 
@@ -6362,7 +6417,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <section id="elastic-source">
 <h3>12.1 先确认刚度张量</h3>
 <ol>
-<li>先试<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">弹性合成示例</a>。在「本地」中打开 <code>docs/examples/elastic</code> 目录，再打开 <code>ELASTIC_TENSOR.in</code>。也可从「VASP 计算分析 → 弹性性质」或「材料分析 → 电子结构与弹性 → 内置计算 → 弹性张量与方向模量」进入。</li>
+<li>先试<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">弹性合成示例</a>。在「本地」中打开 <code>docs/examples/elastic</code> 目录，再打开 <code>ELASTIC_TENSOR.in</code>。也可从「VASP 计算分析 → 弹性性质」或「材料分析 → 电子结构与弹性 → 内置计算 → 弹性张量与方向模量」进入。</li>
 <li>选择 OUTCAR 的运行段和完整数据块，也可从文件读取或粘贴六行矩阵。区分<a href="https://www.vasp.at/wiki/Phonons_from_finite_differences" target="_blank" rel="noopener noreferrer">固定离子项、离子弛豫修正项和总刚度</a>。单独的修正项不能代表弛豫后的响应。若末段不完整，先看原因，再明确选择早先的完整块。</li>
 <li>核对 GPa 或 kbar，以及文件标出的剪切顺序。示例采用 GPa 和 <strong>XX YY ZZ YZ XZ XY</strong>，行列都要对应。计算采用工程剪切应变。请勿把柔度矩阵当作刚度矩阵输入。</li>
 <li>先查看稳定性提示，再解释模量。若非对称差值超过最大分量绝对值的 1%、Kelvin 特征值为负或接近奇异，可能无法继续计算。请复核单位、排序与收敛性。判据适用于零初应力下的三维体相。含真空薄层、二维材料与有限压力下的稳定性需要另行处理。</li>
@@ -6402,7 +6457,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <p><a href="#xrd-modes">振型动画导出 GIF 或 WebM</a></p>
 <p><strong>切换文件后做热力学。</strong> 手动选定或载入文件后，稍后返回的目录列表只补充候选，不会替换你的选择。若从 <code>band.yaml</code> 改用 <code>mesh.yaml</code>，请先成功载入新文件，再打开独立的「热力学与内置计算」。它优先取最近成功载入的主文件，其次取已载入的态密度文件，否则沿用打开面板时的来源。仅修改文件名或载入失败均不会切换来源。内置计算的直接预览不提供这个入口。</p>
 <ol>
-<li>在本地选择<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">示例目录</a> <code>docs/examples/phonons</code>，打开 <code>band.yaml</code>。自己的数据可用 <a href="https://phonopy.github.io/phonopy/output-files.html" target="_blank" rel="noopener noreferrer">Phonopy 输出</a>或 VASP 计算分析中的振动入口。确认 q 点数、分支数、单位和来源晶胞。</li>
+<li>在本地选择<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">示例目录</a> <code>docs/examples/phonons</code>，打开 <code>band.yaml</code>。自己的数据可用 <a href="https://phonopy.github.io/phonopy/output-files.html" target="_blank" rel="noopener noreferrer">Phonopy 输出</a>或 VASP 计算分析中的振动入口。确认 q 点数、分支数、单位和来源晶胞。</li>
 <li><code>band.yaml</code> 用于路径，<code>mesh.yaml</code> 用于网格，<code>qpoints.yaml</code> 用于独立采样点。振动 OUTCAR 对应所用晶胞的 Γ 点。只有频率时仍可查看频谱和筛查负频。所选路径无虚频不能排除其他位置有不稳定模态。</li>
 <li>点选 q 点和模态。用当前阈值查看被标出的负频。核对本征矢、原胞、原子顺序与质量。若文件只有频率，需要补充含本征矢的数据才能播放。</li>
 </ol>
@@ -6476,7 +6531,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <section id="cohp-input">
 <h3>14.1 确认数据来源与周期键</h3>
 <ol>
-<li>选择<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/examples/README.md" target="_blank" rel="noopener noreferrer">COHP 示例</a>目录 <code>docs/examples/cohp</code>，打开 <code>COHPCAR.lobster</code>。在「材料分析 → 化学键与 COHP → 读取结果」中核实曲线文件、<code>ICOHPLIST.lobster</code>、POSCAR 和 <code>lobsterout</code>。检查能量零点、自旋通道、投影质量及原子顺序。</li>
+<li>选择<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/examples/README.md" target="_blank" rel="noopener noreferrer">COHP 示例</a>目录 <code>docs/examples/cohp</code>，打开 <code>COHPCAR.lobster</code>。在「材料分析 → 化学键与 COHP → 读取结果」中核实曲线文件、<code>ICOHPLIST.lobster</code>、POSCAR 和 <code>lobsterout</code>。检查能量零点、自旋通道、投影质量及原子顺序。</li>
 <li>列表可读取已报告的积分值。自定能窗积分与谱线比较需要曲线。配套文件未能匹配时，先确认已有数据，再选回对应的算例。标签相同并不能证明两份数据来自同一结构。</li>
 <li>选择「单键」，找到记录 <strong>11</strong> 和 <strong>17</strong>。两者都是 1.5 Å 的 N1–N2，平移向量分别为 (0, 0, 0) 和 (−1, 0, 0)，后者跨越晶胞边界。固定一条曲线后选另一条，对照两个自旋通道。示例列表中 EF 处两条键的自旋和分别为 −2.0 eV 与 −2.6 eV。</li>
 <li>选择总键或可用的轨道对。解释<a href="https://digimatchem.github.io/LobsterPy/fundamentals/index.html" target="_blank" rel="noopener noreferrer">成键与反键贡献</a>前先看纵轴符号。原始 COHP 负值代表成键，−COHP 显示会翻转图中符号。自选能窗的积分与 EF 处报告的 ICOHP 不一定相同。</li>
@@ -6543,6 +6598,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <p>再次点选当前分类不会收起已展开的功能详情。切换语言时保留当前分类、搜索词和展开项。分类旁的数字显示命中数；中英文关键词都可搜索。</p>
 <ol>
 <li>在侧栏「传输」与「设置」之间点「功能」。试着搜索 <code>真空</code>、<code>COD</code> 或 <code>CHE</code>。点标题展开用途和路径，再点条目中的按钮前往。只搜索或展开不会执行操作。</li>
+<li>在「功能」或 <code>Ctrl+K</code> 中试着输入 <code>HOMO–LUMO</code> 或 <code>HOMO/LUMO</code>。即使用全角字母，也能找到同一项 CP2K 工具。要打开已连接服务器上的目录，请搜索「路径直达」。</li>
 <li>若打开的是文件选择器或上级页面，先按条目的「准备」提示选好结构、算例目录或作业，再进入相应面板。没有结果时清除分类或按 Esc 重置搜索。</li>
 <li>结构工作台中，把鼠标停在标题或字段名上查看说明，移开即收起。也可用 Tab 聚焦，按 Esc 收起。影响结果的警告、输入错误和当前状态仍直接显示。</li>
 </ol>
@@ -6652,7 +6708,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <section id="xrd-modes">
 <h3>15.5 对照粉末 XRD，导出声子振型</h3>
 <p><strong>从模拟开始，实测对照可选。</strong> 用以 Å 为单位、已确认三维周期边界的晶胞（1–2,048 个原子）。波长范围为 0.5–3 Å，2θ 限于 0–179°，跨度至少 1°。例如 127.2°–128.2° 可用；跨度 0.999999° 仍会被拒绝，旧峰表随之清空。若预计反射数过多，换用较小晶胞或降低角度上限。</p>
-<p>不导入实测谱也能查看和导出模拟结果。叠加或刷新实测谱、导出数据时，峰表保留当前页。要核对实际数值，见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">硅的独立峰位复算</a>。</p>
+<p>不导入实测谱也能查看和导出模拟结果。叠加或刷新实测谱、导出数据时，峰表保留当前页。要核对实际数值，见<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">硅的独立峰位复算</a>。</p>
 <ul>
 <li><strong>粉末 XRD</strong>：打开三维周期晶体（用上例的原始 Cu 晶胞，不用加真空的薄膜），进入「分析 → 结构 → 粉末 XRD」。按实际光源设波长，默认 Cu Kα 为 1.5406 Å。实验谱按角度严格递增或递减提供两列：2θ（度）、强度。点曲线或峰表查看 hkl，再导出峰表或曲线 TSV。蓝色模拟谱和橙色实验谱分别归一到 100，不能由此直接推断物相含量或替代精修。</li>
 </ul>
@@ -6704,7 +6760,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 
 <section id="review-240">
 <h3>15.10 继续未完成的工作</h3>
-<p>第 15.10 和 15.11 节的操作背景见 <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/CHANGELOG.md#source-241-zh" target="_blank" rel="noopener noreferrer">2.4.1 变更记录</a>。</p>
+<p>第 15.10 和 15.11 节的操作背景见 <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/CHANGELOG.md#source-241-zh" target="_blank" rel="noopener noreferrer">2.4.1 变更记录</a>。</p>
 <p><strong>从查找到打开。</strong> 在主窗口按 <strong>Ctrl+K</strong>，输入 <code>XRD</code>，按 Enter 选择一个 POSCAR、CIF 或含晶胞的轨迹。工作台会展开「分析 → 结构 → 粉末 XRD」。请先核对长度单位为 Å、三个方向均为周期边界，再手动模拟。选择多个文件时，从列表打开目标结构；选择目录时，按列表上方提示找配套文件。用「功能」页的按钮也可到达同一入口。取消选择、关闭提示或另开无关文件后，不会把上次的目标带到下一次打开。搜索不会计算、导出或提交。</p>
 <figure><button class="view" type="button" aria-haspopup="dialog"><img loading="lazy" decoding="async" src="images/feature-intent-zh.png" alt="在本地工作区按 Ctrl+K 搜索粉末 XRD，按 Enter 后才会选文件" width="1170" height="805"></button><figcaption>在本地工作区按 Ctrl+K 搜索粉末 XRD，按 Enter 后才会选文件</figcaption></figure>
 <p><strong>继续建模和分析</strong></p>
@@ -6735,7 +6791,7 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 
 <section id="modeling-242">
 <h3>15.12 显示原子序号、核对配方来源、反算水盐数量</h3>
-<p>以下操作不需要连接服务器，详见 <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/CHANGELOG.md#source-242-zh" target="_blank" rel="noopener noreferrer">2.4.2 变更记录</a>。</p>
+<p>以下操作不需要连接服务器，详见 <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/CHANGELOG.md#source-242-zh" target="_blank" rel="noopener noreferrer">2.4.2 变更记录</a>。</p>
 <p><strong>O2 是哪一个氧原子？</strong> 在结构工作台打开「显示 → 原子 → 显示原子序号」，默认「不显示」。假设当前结构按 <code>O、H、O、H</code> 排列：</p>
 <ul>
 <li>「总序号」显示 <code>1、2、3、4</code>。</li>
@@ -6760,8 +6816,8 @@ $check.TrimEnd() -eq &quot;$hash  $file&quot;
 <section id="checks-256">
 <h2>对照算例与适用边界</h2>
 <ul>
-<li><strong>公开数据与独立复算。</strong> <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">铜和氧化铜</a>分别核对公开的 8 个 Cu 晶面间距，以及给定 CuO 晶胞的理想峰位和消光。<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">硅</a>用 NIST SRM 640f 的晶格参数，在两种原点下各得到 11 组峰、238 个含正负号的反射。证书中的峰位是计算参考值，不是实测谱。这些检查不能验证峰强、峰宽、鉴相、定量或精修。<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">Cu(111)、(001)、(110)</a>只核对理想切面、层距、真空分配及结构往返，不涉及弛豫、表面能或真空收敛。</li>
-<li><strong>可手算的合成夹具。</strong> <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">双原子声子</a>中，质量为 1 和 4、两个 x 本征分量相等时，按位移平方归一的权重是 4/5 和 1/5，参与率为 25/34。这不是实验谱或外部求解结果。<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.1/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">单点立方胞</a>边长 2 Å、重复三次，输入 0 Å 后上下各余 1 Å；改为 10 Å 平分后各为 5 Å。</li>
+<li><strong>公开数据与独立复算。</strong> <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">铜和氧化铜</a>分别核对公开的 8 个 Cu 晶面间距，以及给定 CuO 晶胞的理想峰位和消光。<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round2-si-reference.md" target="_blank" rel="noopener noreferrer">硅</a>用 NIST SRM 640f 的晶格参数，在两种原点下各得到 11 组峰、238 个含正负号的反射。证书中的峰位是计算参考值，不是实测谱。这些检查不能验证峰强、峰宽、鉴相、定量或精修。<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">Cu(111)、(001)、(110)</a>只核对理想切面、层距、真空分配及结构往返，不涉及弛豫、表面能或真空收敛。</li>
+<li><strong>可手算的合成夹具。</strong> <a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-science-reference.md" target="_blank" rel="noopener noreferrer">双原子声子</a>中，质量为 1 和 4、两个 x 本征分量相等时，按位移平方归一的权重是 4/5 和 1/5，参与率为 25/34。这不是实验谱或外部求解结果。<a href="https://github.com/gchenustc/MatHPC-Workbench/blob/v0.1.2/docs/ui-round3-surface-reference.md" target="_blank" rel="noopener noreferrer">单点立方胞</a>边长 2 Å、重复三次，输入 0 Å 后上下各余 1 Å；改为 10 Å 平分后各为 5 Å。</li>
 <li><strong>界面对照。</strong> 相邻版本在同一合成输入下均能切换真空方向的英文显示，撤销后也都恢复原键及高亮。真空测试改为读取可见的晶面建模面板；英文下方标签改为 <code>Lower vacuum</code>。LOCPOT 测试分别核对有效值、缺失参考和缓存复用；撤销测试区分选中态与普通键色。这些测试修正没有改变真空计算、LOCPOT 读取或撤销还原的内容。合成目录、轨迹及回环服务不能代替真实集群验收。 本轮另修了最后一次撤销或重做后按钮禁用时的键盘焦点，撤销还原的内容不变。</li>
 </ul>
 <p><a href="#contents">返回目录</a> · <a href="#updates-240">检查更新</a></p>

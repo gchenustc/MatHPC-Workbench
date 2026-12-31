@@ -5,7 +5,7 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,atomTableT
   await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
   await nav('概览');
   const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
-  for(const mode of ['matrix','slab','normal','legacy']){
+  for(const mode of ['matrix','slab','normal','legacy','visibility']){
     await call(async mode=>{
       const {mountWorkbench}=await import('/structure/workbench.mjs');
       const {parseStructure}=await import('/structure/index.mjs');
@@ -43,6 +43,40 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,atomTableT
          assert.deepEqual(await atoms(),before,'Do not overwrite the live carbon or restore a duplicate.');
          assert.match(await call(()=>document.querySelector('.swb-status').textContent),/ID 2 已被占用/);
          assert.equal(await call(()=>document.querySelectorAll('.swb-atom-table tr[data-deleted=true]').length),1);
+         await clickText('.swb [role=tab]','显示');await clickText('.swb [data-work-tool=periodic]','周期镜像');
+         await set('a 轴终点',2);
+         const beforeShrink=await atoms();
+         assert.equal(beforeShrink.length,8);
+         await set('a 轴起点',1);
+         assert.deepEqual(await atoms(),beforeShrink,'A rejected legacy shrink must preserve all live atoms.');
+         assert.match(await call(()=>document.querySelector('.swb-periodic-range [role=status]')?.textContent),/原子 ID 与已删除的位点重复/,
+           'The legacy shrink must explain the atomic ID conflict.');
+         await atomTableTab();
+         assert.equal(await call(()=>document.querySelectorAll('.swb-atom-table tr[data-deleted=true]').length),1);
+         continue;
+       }
+       if(mode==='visibility'){
+         const hiddenReplica=()=>call(()=>[...document.querySelectorAll('.swb-atom-table tbody tr')].find(row=>row.children[1]?.textContent.trim()==='4')?.dataset.hidden);
+         await clickText('.swb [role=tab]','显示');await clickText('.swb [data-work-tool=periodic]','周期镜像');
+         await set('a 轴终点',2);
+         await wait('positive replica created','fixture.ids.close.currentFrame().atoms.some(a=>a.id===4)');
+         await atomTableTab();
+         await click('.swb-atom-table button[aria-label="隐藏原子 ID 4"]');
+         assert.equal(await hiddenReplica(),'true','Replica #4 is hidden.');
+         await clickText('.swb [role=tab]','显示');await clickText('.swb [data-work-tool=periodic]','周期镜像');
+         await set('a 轴终点',1);
+         await set('a 轴起点',-1);
+         await wait('negative-side replica recreated','fixture.ids.close.currentFrame().atoms.some(a=>a.id===4)');
+         await atomTableTab();
+         assert.equal(await hiddenReplica(),'false',
+           'A newly created negative-side replica reusing ID #4 must not inherit the old replica hide.');
+         assert.equal(await call(()=>fixture.ids.close.currentFrame().atoms.find(a=>a.id===4).position[0]),-9);
+         await click('.swb-atom-table button[aria-label="隐藏原子 ID 4"]');
+         await button('撤销');
+         assert.equal(await hiddenReplica(),'false','Undo reveals replica #4.');
+         await button('重做');
+         assert.equal(await hiddenReplica(),'true','Redo hides replica #4.');
+         console.log('PASS: hidden replica identity does not leak across shrink and opposite-side expansion; undo/redo remain local.');
          continue;
        }
        await atomTableTab();await click('.swb-atom-table button[aria-label="删除原子 ID 2"]');
@@ -74,6 +108,13 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,atomTableT
        await click('.swb-atom-table tr[data-deleted=true] button[aria-label="还原原子 ID 2"]');
        const restored=['C#1','O#2','N#3','C#4','N#5'];
        assert.deepEqual(await atoms(),restored,mode);
+       if(mode==='normal'){
+         await set('按子胞筛选','0,0,0');
+         assert.equal(await call(()=>document.querySelectorAll('.swb-atom-table tbody tr:not([hidden]) button[data-table-focus^="隐藏:"]').length),3);
+         assert.ok(await call(()=>[...document.querySelectorAll('.swb-atom-table tbody tr')].some(row=>
+           row.children[1]?.textContent.trim()==='2' && row.children[2]?.textContent.trim()==='O')),
+           'The restored O#2 must remain in the [0,0,0] subcell filter.');
+       }
        await button('撤销');assert.deepEqual(await atoms(),expanded,mode);
        await button('重做');assert.deepEqual(await atoms(),restored,mode);
        await clickText('.swb [role=tab]','导出');await set('格式','extxyz');await button('导出');

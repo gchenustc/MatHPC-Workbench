@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildSupercell, coordinateTransform, crystalLayer, mirrorAtomSample, moveAtom, periodicBoundaryImages, periodicDisplayRegion, resizeSupercell, transformCell, wrapPeriodic} from '../web/structure/geometry-edit.mjs';
+import {buildSupercell, coordinateTransform, crystalLayer, mirrorAtomSample, moveAtom, periodicBoundaryImages, periodicDisplayRegion, remapRemovedAtoms, resizeSupercell, transformCell, wrapPeriodic} from '../web/structure/geometry-edit.mjs';
 import {parseLammps,writeLammps} from '../web/structure/md.mjs';
+import {recordRemovedAtoms,restoreRemovedAtoms} from '../web/structure/atom-table.mjs';
 
 const cell = [[4, 0, 0], [2, 6, 0], [-1, 3, 8]];
 const origin = [5, -7, 11];
@@ -405,4 +406,190 @@ test('bulk commands reject nonfinite/sparse positions and enforce the inclusive 
   frame.atoms.push(atom);
   assert.throws(() => edit(frame), /100000 atoms/);
   assert.throws(() => wrapPeriodic(frame), /100000 atoms/);
+});
+
+test('supercell copies isolate editable vectors and numeric reserved IDs in a skew cell',async()=>{
+  const {matrixSupercell}=await import('../web/structure/surface-builder.mjs');
+  const source={cell,pbc:[true,true,true],atoms:[
+    {id:7,element:'Si',position:[1,1,1],velocity:[1,2,3],movable:[true,true,true],moment:[1,0,0]},
+    {id:2,element:'Si',position:[2,1,1],cp2kVelocity:[.05,0,0],force:[0,1,2]}]};
+  const options={reservedIds:[3,4]};
+  const before=structuredClone(source);
+  for(const {frame} of [buildSupercell(source,[2,1,1],options),matrixSupercell(source,[[2,1,0],[0,1,0],[0,0,1]],options)]){
+    assert.equal(frame.atoms.length,4);
+    for(const [i,key] of [[0,'velocity'],[0,'movable'],[0,'moment'],[1,'force'],[1,'cp2kVelocity']]){
+      frame.atoms[i+2][key][0]=99;
+      assert.deepEqual(frame.atoms[i][key],before.atoms[i][key]);
+      assert.notEqual(frame.atoms[i][key],source.atoms[i][key]);
+    }
+    assert.ok(frame.atoms.every(a=>!options.reservedIds.includes(a.id)));
+    assert.deepEqual(source,before);
+  }
+});
+
+test('resizing with a re-ordered base uses source IDs for prior replicas',()=>{
+  const base={cell,pbc:[true,true,true],atoms:[7,2].map((id,i)=>({id,element:'Si',position:[i+1,1,1],velocity:[10+id,0,0]}))};
+  const ranges=[[0,2],[0,1],[0,1]];
+  const first=resizeSupercell(base,ranges,null,base);
+  const seq=f=>f.atoms.map(a=>[a.id,a.velocity[0]]).sort(([a],[b])=>a-b);
+  const second=resizeSupercell({...base,atoms:[...base.atoms].reverse()},ranges,first.expansion,first.frame);
+  assert.deepEqual(seq(second.frame),seq(first.frame));
+});
+
+test('expanding a substituted supercell never revives old force or moment results',async()=>{
+  const {substituteSites}=await import('../web/structure/doping.mjs');
+  const base={cell,pbc:[true,true,true],forceUnit:'eV/Å',momentUnit:'μB',atoms:[7,2].map((id,i)=>({
+    id,element:'Si',position:[i+1,1,1],force:[1,2,3],moment:0,velocity:[id,0,0]}))};
+  const first=resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base);
+  const edited=substituteSites(first.frame,'Si','Ge',[0]);
+  let expansion=first.expansion,frame=edited;
+  for (const width of [3,2,4]) {
+    ({frame,expansion}=resizeSupercell(expansion.base,[[0,width],[0,1],[0,1]],expansion,frame));
+    assert.equal(frame.atoms[0].element,'Ge');
+    assert.ok(frame.atoms.every(atom=>atom.force===undefined && atom.moment===undefined));
+    assert.equal(frame.forceUnit,undefined);assert.equal(frame.momentUnit,undefined);
+    assert.deepEqual(frame.losses,edited.losses);
+    assert.deepEqual(frame.atoms[1].velocity,[2,0,0]);
+    assert.equal(frame.atoms[0].velocity,undefined);
+  }
+  assert.deepEqual(first.expansion.base.atoms[0].force,[1,2,3]);
+  assert.equal(first.expansion.base.atoms[0].moment,0);
+});
+
+test('restoring a tail after left, right and mixed expansion follows generated copy order',()=>{
+  const base={cell,pbc:[true,true,true],atoms:[7,2].map((id,i)=>({id,element:'Si',position:[i+1,1,1],velocity:[id,0,0]}))};
+  const first=resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base);
+  const {atoms}=first.frame;
+  for(const [lo,hi] of [[-1,2],[0,3],[-1,3]])for(const count of [1,2]){
+    const removed=recordRemovedAtoms(atoms,new Map(),atoms.slice(-count));
+    const edited={...first.frame,atoms:atoms.slice(0,-count),speciesChanged:true};
+    const bounds=[[lo,hi],[0,1],[0,1]];
+    const next=resizeSupercell(base,bounds,first.expansion,edited,removed.keys());
+    const migrated=remapRemovedAtoms(removed,first.expansion,next);
+    let state={atoms:next.frame.atoms,removed:migrated};
+    for(const id of [...removed.keys()].reverse())
+      state=restoreRemovedAtoms(state.atoms,state.removed,[state.removed.get(id)]);
+    const expected=resizeSupercell(base,bounds,first.expansion,first.frame);
+    assert.deepEqual(state.atoms,expected.frame.atoms);
+    assert.equal([...removed.values()].at(-1).index,3);
+  }
+});
+
+function rangeEdits(ids=[7,2]) {
+  let frame={cell,pbc:[true,true,true],atoms:ids.map((id,i)=>({id,element:'Si',position:[i+1,1,1],velocity:[i,0,0]}))};
+  let expansion=null,removed=new Map();
+  return {
+    ids:()=>frame.atoms.map(a=>a.id),
+    range(lo,hi) {
+      const result=resizeSupercell(expansion?.base ?? frame,[[lo,hi],[0,1],[0,1]],expansion,frame,removed.keys());
+      const before=structuredClone(removed),previous=removed;
+      removed=remapRemovedAtoms(previous,expansion,result);
+      assert.deepEqual(previous,before);
+      expansion=lo===0&&hi===1 ? null : result.expansion;
+      frame=result.frame;
+    },
+    add(id) { frame={...frame,atoms:[...frame.atoms,{id,element:'C',position:[0,0,0]}],speciesChanged:true}; },
+    drop(...ids) {
+      removed=recordRemovedAtoms(frame.atoms,removed,frame.atoms.filter(a=>ids.includes(a.id)));
+      frame={...frame,atoms:frame.atoms.filter(a=>!ids.includes(a.id)),speciesChanged:true};
+    },
+    restore(...ids) {
+      const next=restoreRemovedAtoms(frame.atoms,removed,ids.map(id=>removed.get(id)));
+      frame={...frame,atoms:next.atoms};removed=next.removed;
+    }
+  };
+}
+
+test('deleted manual sites stay after all copies when growing on either side, even with a deleted replica',()=>{
+  for (const deleted of [[5],[4,5],[5,4]]) {
+    const s=rangeEdits();
+    s.range(0,2);s.add(5);s.drop(...deleted);s.range(-1,2);
+    const expected=[6,8,7,2,3,4,5];
+    for (const [i,id] of deleted.entries()) {
+      s.restore(id);
+      assert.deepEqual(s.ids(),expected.filter(key=>!deleted.slice(i+1).includes(key)));
+    }
+  }
+  const s=rangeEdits();
+  s.range(0,2);s.add(5);s.add(6);s.drop(4,5,6);s.add(8);
+  s.range(0,3);s.range(-1,3);s.range(-1,2);
+  s.restore(6,4);s.restore(5);
+  assert.deepEqual(s.ids().slice(-7),[7,2,3,4,5,6,8]);
+});
+
+test('deletions made before expansion belong to the original cell across range changes and partial restores',()=>{
+  const tail=rangeEdits();
+  tail.drop(2);tail.range(-1,1);tail.restore(2);
+  assert.deepEqual(tail.ids(),[3,7,2]);
+  tail.range(-1,2);
+  assert.deepEqual(tail.ids(),[3,7,2,4]);
+  const s=rangeEdits([7,2,9,4,8]);
+  s.drop(7,9,8);s.range(0,2);s.range(-1,2);s.range(1,2);s.range(-1,2);
+  s.restore(9);s.range(-2,2);s.restore(8,7);
+  assert.deepEqual(s.ids().slice(4,9),[7,2,9,4,8]);
+  s.range(0,1);assert.deepEqual(s.ids(),[7,2,9,4,8]);
+});
+
+test('an occupied legacy deletion ID is not a second copy of the original cell site',()=>{
+  const base={cell,pbc:[true,true,true],atoms:[1,2].map(id=>({id,element:'Si',position:[id,1,1]}))};
+  const earlier={id:2,element:'Ge',position:[2,1,1],velocity:[123,6,7]};
+  const removed=new Map([[2,{atom:earlier,index:1}]]);
+  const first=resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base,removed.keys());
+  const migrated=remapRemovedAtoms(removed,null,first);
+  const edited={...first.frame,atoms:[...first.frame.atoms,{id:5,element:'C',position:[0,0,0]}]};
+  const next=resizeSupercell(base,[[-1,2],[0,1],[0,1]],first.expansion,edited,migrated.keys());
+  assert.deepEqual(next.frame.atoms.map(a=>a.id),[6,7,1,2,3,4,5]);
+  assert.equal(migrated.get(2).atom,earlier);
+});
+
+test('resizing after a vacancy does not recover the original step or other cleared result metadata',async()=>{
+  const {defectFrame}=await import('../web/structure/defect-enumeration.mjs');
+  const base={cell,pbc:[true,true,true],step:100,time:0,energy:-12,stress:[1,2,3],
+    atoms:[7,2].map((id,i)=>({id,element:'Si',position:[i+1,1,1]}))};
+  const first=resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base);
+  const current=defectFrame({source:first.frame,kind:'vacancy',host:'Si',candidates:[{index:1,id:2}]},0);
+  const next=resizeSupercell(base,[[-1,2],[0,1],[0,1]],first.expansion,current,[2]);
+  for (const key of ['step','time','energy','stress']) {
+    assert.equal(current[key],undefined);
+    assert.equal(next.frame[key],undefined,key);
+    assert.equal(next.expansion.base[key],undefined,key);
+  }
+  const kept=resizeSupercell(base,[[-1,2],[0,1],[0,1]],first.expansion,{...current,step:100,time:0},[2]);
+  assert.equal(kept.frame.step,100);assert.equal(kept.frame.time,0);
+  assert.equal(first.frame.step,100);assert.equal(base.energy,-12);
+});
+
+test('a range cannot orphan either half of a legacy live/deleted ID conflict',()=>{
+  const base={cell,pbc:[true,true,true],atoms:[1,2].map(id=>({id,element:'Si',position:[id,1,1]}))};
+  const removed=new Map([[2,{atom:{id:2,element:'Ge',position:[2,1,1]},index:1}]]);
+  const away=[[1,2],[0,1],[0,1]];
+  assert.throws(()=>resizeSupercell(base,away,null,base,removed.keys()),/原子 ID/);
+  const first=resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base,removed.keys());
+  const migrated=remapRemovedAtoms(removed,null,first);
+  assert.throws(()=>resizeSupercell(base,away,first.expansion,first.frame,migrated.keys()),/原子 ID/);
+  assert.equal(migrated.get(2).atom.element,'Ge');
+  assert.deepEqual(first.frame.atoms.map(a=>a.id),[1,2,3,4]);
+});
+
+test('restoring deleted original and manual sites remaps image flags to the resized box',async()=>{
+  const {parseLammps,writeLammps}=await import('../web/structure/md.mjs');
+  const text='Synthetic\n\n2 atoms\n1 atom types\n\n0 12 xlo xhi\n0 12 ylo yhi\n0 12 zlo zhi\n\nMasses\n\n1 28.085 # Si\n\nAtoms # atomic\n\n7 1 1 1 1 1 0 0\n2 1 2 1 1 1 0 0\n';
+  for(const manual of [false,true])for(const flagsOnly of [false,true]){
+    const base={...parseLammps(text,'lammps-data').getFrame(0),pbc:[true,true,true],pbcKnown:[true,true,true],units:'angstrom'};
+    const first=manual?resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base):null;
+    const original=manual?first.frame:base;
+    const atom=manual?{...base.atoms.at(-1),id:8,position:[0,0,0],unwrappedPosition:[24,0,0]}:{...base.atoms.at(-1)};
+    if(flagsOnly)delete atom.unwrappedPosition;
+    const current=manual?original:{...original,atoms:original.atoms.slice(0,1)};
+    const removed=new Map([[atom.id,{atom,index:current.atoms.length}]]);
+    const before=structuredClone(removed);
+    const result=resizeSupercell(first?base:current,[[-1,3],[0,1],[0,1]],first?.expansion,current,removed.keys());
+    const next=remapRemovedAtoms(removed,first?.expansion,result);
+    assert.deepEqual(removed,before);
+    const {atoms}=restoreRemovedAtoms(result.frame.atoms,next,[next.get(atom.id)]);
+    const read=parseLammps(writeLammps({...result.frame,atoms}),'lammps-data').getFrame(0);
+    const site=read.atoms.find(a=>a.id===atom.id);
+    assert.equal(site.unwrappedPosition[0],manual?24:14);
+    assert.deepEqual(site.imageFlags,[0,0,0]);
+  }
 });

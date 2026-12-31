@@ -5,6 +5,7 @@ import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview,cp2kScfEvidence,cp2kWavefunction,cp2kWavefunctionDat} from './result-review.mjs';
 import {cp2kDat,cp2kView,foundCurves} from './cp2k-series.mjs';
+import {velocityEvidenceFile} from './cp2k-velocity.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {cp2kCoverage} from './cp2k-timeline.mjs';
 import {mountCp2kInspector} from './cp2k-inspect-view.mjs';
@@ -773,7 +774,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     if (dataset.value.startsWith('file:')) {
       const [,key,index]=dataset.value.split(':');
       const item=sourceMap().get(key);
-      const compatible=[main,...storage.filter(source=>source!==item && source.run===+runSelect.value && source.data.runs.length===1)]
+      const compatible=[main,...storage.filter(source=>source!==item && source.run===+runSelect.value &&
+          (source.data.runs.length===1 || velocityEvidenceFile(source)))]
         .map(source=>({...source,run:+index,
           data:source===main ? {...source.data,runs:[run]} : source.data}));
       next=cp2kView(item,item.data.kind===velocityKind ? [] : compatible,+index);

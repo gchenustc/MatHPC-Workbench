@@ -42,7 +42,7 @@ function validate(frame,kind,host,tolerance) {
 // breaking a constraint, type or magnetic decoration elsewhere in the crystal.
 // Without the decorated subgroup, splitting just the affected orbit is unsafe.
 const siteKey=a=>JSON.stringify([a.movable,a.type,a.typeLabel,a.label,a.mass,a.charge,a.occupancy,
-    a.moment,a.pdb,a.velocity,a.temperature,a.spin,a.isotope,a.oxidationState]);
+    a.moment,a.pdb,a.velocity,a.cp2kVelocity,a.temperature,a.spin,a.isotope,a.oxidationState]);
 function originalOrbits(atoms,result) {
     const refs=result?.siteOrbits;
     if (!Array.isArray(refs) || refs.length!==atoms.length ||
@@ -56,7 +56,7 @@ function originalOrbits(atoms,result) {
         if (!groups.has(root)) groups.set(root,[]);
         groups.get(root).push(index);
         if (atom.movable?.some(Boolean) && atom.movable.includes(false) ||
-            Array.isArray(atom.moment) || atom.velocity!=null || siteKey(atom)!==siteKey(atoms[root])) conservative=true;
+            Array.isArray(atom.moment) || atom.velocity!=null || atom.cp2kVelocity!=null || siteKey(atom)!==siteKey(atoms[root])) conservative=true;
     }
     if (result.orbits!=null && result.orbits!==groups.size) throw invalidOrbit();
     return {groups,conservative};

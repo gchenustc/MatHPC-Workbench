@@ -18,7 +18,7 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
             return {text,atoms:parseStructure(text,format).getFrame(0).atoms};
         });
     };
-    for (const mode of ['substitution','simultaneous','mapping','same','charge']) {
+    for (const mode of ['substitution','simultaneous','mapping','same','charge','cp2k']) {
         await call(async mode=>{
             const {mountWorkbench}=await import('/structure/workbench.mjs');
             const {parseStructure}=await import('/structure/index.mjs');
@@ -35,9 +35,10 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
                 'Masses\n\n1 12.011 # C\n2 15.999 # O\n3 14.007 # N\n\nAtoms # charge\n\n1 1 0.2 1 2 1\n2 2 -0.2 4 3 4\n3 3 0 6 5 6\n\n'+
                 'Velocities\n\n1 0.1 0 0\n2 0 0 0\n3 0 0 0\n';
             const charge=mode==='charge';
-            const source=charge?parseStructure(data,'lammps-data'):parseStructure(text,'extxyz');
+            const cp2k='&FORCE_EVAL\n&SUBSYS\n&CELL\nABC 10 10 10\n&END CELL\n&COORD\nC 1 2 1\nO 4 3 4\nN 6 5 6\n&END COORD\n&VELOCITY\n0.001 0 0\n-0.001 0 0\n0 0 0\n&END VELOCITY\n&END SUBSYS\n&END FORCE_EVAL\n';
+            const source=mode==='cp2k'?parseStructure(cp2k,'cp2k-input'):charge?parseStructure(data,'lammps-data'):parseStructure(text,'extxyz');
             const state=fixture.sub={saves:[],source,parseStructure};
-            state.close=mountWorkbench(host,{path:charge?'fixture.data':'fixture.extxyz',sessionKey:'sub-'+mode,source,
+            state.close=mountWorkbench(host,{path:mode==='cp2k'?'input.inp':charge?'fixture.data':'fixture.extxyz',sessionKey:'sub-'+mode,source,
                 onClose(){},onExport:x=>{state.saves.push(x);return true;}});
         },mode);
         try {
@@ -75,9 +76,17 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
             assert.deepEqual(a.position,mode==='simultaneous'?[2.75,2,1]:[1,2,1]);
             assert.deepEqual(a.movable,before[0].movable);
             assert.ok(after.every(x=>x.force===undefined&&x.moment===undefined));
-            assert.equal(after[1].mass,15.999);
+            if(mode!=='cp2k')assert.equal(after[1].mass,15.999);
             await button('撤销');assert.deepEqual(await snapshot(),before);
             await button('重做');assert.deepEqual(await snapshot(),after);
+            if(mode==='cp2k'){
+                assert.deepEqual(before[0].cp2kVelocity,[.001,0,0]);
+                assert.equal(a.cp2kVelocity,undefined);
+                assert.deepEqual(after[1].cp2kVelocity,[-.001,0,0]);
+                assert.deepEqual(await call(()=>fixture.sub.source.getFrame(0).atoms),before);
+                console.log('PASS: CP2K velocity removal, undo and redo');
+                continue;
+            }
             assert.equal(await call(()=>fixture.sub.source.getFrame(0).atoms[0].mass),12.011);
             if(mode==='charge') {
                 assert.equal(before[0].charge,.2);assert.deepEqual(before[0].velocity,[.1,0,0]);

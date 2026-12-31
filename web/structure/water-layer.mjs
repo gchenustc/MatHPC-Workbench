@@ -56,7 +56,7 @@ function slab(frame,opts) {
             !(Number.isSafeInteger(atom.id) || (typeof atom.id==='string' && atom.id.trim())) || ids.has(String(atom.id)))
             fail('基底需含明确元素、有效坐标和唯一原子 ID。','Use resolved elements, finite positions and unique atom IDs.');
         if (atom.imageFlags || atom.unwrappedPosition || atom.pdb || atom.molecule!=null || atom.charge!=null ||
-            atom.velocity || atom.force || atom.type!=null || atom.bonds || atom.moleculeId!=null)
+            atom.velocity || atom.cp2kVelocity || atom.force || atom.type!=null || atom.bonds || atom.moleculeId!=null)
             fail('请先转换为不含电荷、原子类型、拓扑或轨迹属性的纯几何结构。','Remove charge, atom-type, topology or trajectory metadata first.');
         if (atom.movable!==undefined && (!Array.isArray(atom.movable) || atom.movable.length!==3 ||
             atom.movable.some(flag=>typeof flag!=='boolean')))

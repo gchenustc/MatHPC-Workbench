@@ -1,8 +1,55 @@
+// Keep the full order across delete/restore cycles. A missing tail needs
+// its original position as well as a neighbour when atoms are appended.
+function reanchorRemoved(order,removed) {
+  order.forEach((atom,index)=>{
+    const record=removed.get(atom.id), nextId=order[index+1]?.id;
+    if (record?.atom===atom && (record.index!==index || record.nextId!==nextId))
+      removed.set(atom.id,{...record,index,nextId});
+  });
+  return removed;
+}
+
+export function recordRemovedAtoms(live,previous,deleted,{invalidateResults=false}={}) {
+  const removed=new Map(previous);
+  if (removed.size) {
+    const occupied=new Set([...removed.keys()].map(String));
+    if (deleted.some(atom=>occupied.has(String(atom.id)))) return null;
+  }
+  const order=removed.size ? atomOrderWithRemoved(live,[...removed.values()]) : live;
+  for (const atom of deleted) removed.set(atom.id,{atom});
+  reanchorRemoved(order,removed);
+  return invalidateResults ? removedAfterCompositionChange(removed) : removed;
+}
+
+export function restoreRemovedAtoms(live,previous,records) {
+  const removed=new Map(previous);
+  for (const {atom} of records) removed.delete(atom.id);
+  // Resolve all anchors before hiding the rows that remain deleted. Compare
+  // object identity so legacy records cannot hide a live replica with its ID.
+  const order=atomOrderWithRemoved(live,[...previous.values()]);
+  const atoms=order.filter(atom=>removed.get(atom.id)?.atom!==atom);
+  return {atoms,removed:reanchorRemoved(order,removed)};
+}
+
+export function removedAfterCompositionChange(previous) {
+  if (!previous?.size) return previous;
+  const removed=new Map(previous);
+  for (const [id,record] of previous) {
+    const {force,moment,...atom}=record.atom;
+    if (force!==undefined || moment!==undefined) removed.set(id,{...record,atom});
+  }
+  return removed;
+}
+
 export function atomOrderWithRemoved(live,records) {
   const available=new Set([...live.map(atom=>atom.id),...records.map(record=>record.atom.id)]);
   const before=new Map();
-  for (const {atom,index,nextId} of records) {
-    const anchor=available.has(nextId) ? nextId : live[index]?.id;
+  // Legacy drafts may contain several records anchored to the same site,
+  // inserted in deletion order. Convert full indexes to live indexes only
+  // when the original next neighbour is unavailable.
+  const ordered=[...records].sort((a,b)=>a.index-b.index);
+  for (const [rank,{atom,index,nextId}] of ordered.entries()) {
+    const anchor=available.has(nextId) ? nextId : live[Math.max(0,index-rank)]?.id;
     if (!before.has(anchor)) before.set(anchor,[]);
     before.get(anchor).push(atom);
   }
